@@ -1101,7 +1101,6 @@ for an existing kubectl-managed suite; use Helm for normal Helm releases.
 Application configuration and data are separate. See the
 [Servarr deployment guide](../deployments/servarr/README.md) for VPN limitations,
 verification and updating the pinned upstream chart.
-
 For Dockerbot, save the target namespace and values, create that namespace,
 then use **Create / update Secret** to submit the token directly to the cluster.
 The dashboard does not store it in its configuration or Helm values; Kubernetes

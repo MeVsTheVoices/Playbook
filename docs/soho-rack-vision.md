@@ -1,24 +1,20 @@
-# The SOHO Rack Vision
+# Small-Rack Infrastructure Operations
 
-### Small computers. Big plans. Surprisingly little YAML.
+### A documented control plane for small distributed environments.
 
-I dreamed of a day when my computers could talk to each other without making
-me feel like their unpaid network therapist.
+Playbook provides a graphical management desk for bootstrapping machines,
+monitoring their state, applying configuration, and operating Kubernetes when
+one computer is not enough. Cloud-init and Ansible handle repeatable host
+configuration; the portal makes those workflows observable and accessible.
 
-Playbook is a graphical management desk for booting machines, checking in on
-them, changing what they do, and running Kubernetes when one computer just
-isn't enough. Cloud-init and Ansible do the repetitive bits. The browser gives
-the repetition a button.
-
-The small version is one Pi. The big version is a rack of little computers,
-each doing a job and finding its friends over Tailscale. Kubernetes is invited;
-it is not mandatory.
+The deployment can be one Pi or a rack of computers, each assigned a role and
+connected over Tailscale. Kubernetes is optional.
 
 [Project home](../README.md) · [Operator guide](../callback_site/README.md)
 
-> **Reality check:** This is the direction, not a magic wand. Playbook helps
-> manage the machines; it does not configure every router, flash every card,
-> or make a broken network feel bad about itself.
+> **Scope:** Playbook manages the workflows implemented here. It does not
+> configure every router, flash every card, or replace network operations,
+> backups, access control, and review.
 
 ## The control desk
 
@@ -26,9 +22,9 @@ A mini PC runs the portal. Open a browser to prepare boot media, watch new
 nodes call home, inspect hardware, apply configuration, and troubleshoot.
 Cloud-init gets a node started; Ansible helps it settle into a job.
 
-Docker Compose is plenty for a simple service. Docker Desktop Kubernetes is a
-local workbench. K3s is for workloads spread across the rack. Pick the amount
-of orchestration that matches the amount of machine you have.
+Docker Compose supports a simple service. Docker Desktop Kubernetes is a
+local workbench. K3s supports workloads spread across the rack. Choose the
+orchestration model appropriate to the environment.
 
 ## Kubernetes, with a way back in
 
@@ -60,25 +56,23 @@ subnet route. A route advertisement is not a permission slip.
 
 Use Tailscale for private remote access. Keep the router's admin page and the
 portal off the public internet. Back up the router before changing it, and
-keep a local way back in—especially before experimenting remotely. The network
-is infrastructure, not a piñata.
+keep a local recovery path before making remote changes.
 
 Playbook has OpenWrt SSH onboarding, but it does not automatically configure
 your router, switch, firewall, or remote desktop. Tailscale also does not
-replace authentication, access rules, or backups. Security remains a group
-project.
+replace authentication, access rules, or backups.
 
 ## Bring-up journey
 
-1. **Start the desk.** Run the portal. Confirm it opens and keeps its data.
-2. **Make the network boring.** Give the desk and nodes a path to each other.
-   Boring is the highest compliment a network can get.
-3. **Boot one node.** Prepare its image, power it on, and wait for its callback.
-4. **Give it a job.** Check the hardware and access, then apply the configuration.
-5. **Add Kubernetes if useful.** Try a local cluster, or build the rack K3s
-   cluster. Not every container needs a committee.
-6. **Back it up.** Save the router config and important data somewhere besides
-   the machine that is currently having a day.
+1. **Start the control plane.** Run the portal and verify persistent data.
+2. **Establish connectivity.** Provide a path between the control plane and
+   nodes, with private access and recovery paths.
+3. **Bootstrap a node.** Prepare its image, power it on, and verify its callback.
+4. **Apply a role.** Confirm hardware and access, then apply the intended
+   configuration.
+5. **Add Kubernetes where needed.** Use a local cluster or the rack K3s
+   cluster according to workload requirements.
+6. **Protect recovery.** Back up router configuration and persistent data off-host.
 
 SD-card access depends on the host setup. Docker cannot read a card reader it
 was never given.
@@ -96,9 +90,10 @@ was never given.
   already contain data.
 - **Network:** Tailscale-related node setup and OpenWrt SSH onboarding.
 
-The operator still has to prepare the host, network, access rules, and backups.
-Playbook can make the computers cooperate; it has not yet negotiated with the
-laws of physics.
+The operator remains responsible for host preparation, network design, access
+rules, and backups. For separately managed workloads, the approved deployment
+path and current authorization boundaries are in the
+[workload operations guide](./workload-operations.md).
 
 ---
 

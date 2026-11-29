@@ -1090,8 +1090,12 @@ Kubernetes page and replaces the archived upstream Kubernetes Dashboard.
 
 Servarr is no longer managed here. Existing saved Servarr configurations remain
 visible but cannot be edited or deployed; removing this integration does not
-change cluster resources or data. Manage the suite in its new repository and
-verify its VPN guard and egress before changing a running workload.
+change cluster resources or data. The Servarr workloads and volumes have since
+been removed; the namespace and separately managed credentials were retained.
+The private deployment repository now owns workload Actions, with preview by
+default and explicit removal confirmation. See the
+[workload operations guide](../docs/workload-operations.md) for what remains
+running and which Actions are authorized.
 
 For Dockerbot, save the target namespace and values, create that namespace,
 then use **Create / update Secret** to submit the token directly to the cluster.

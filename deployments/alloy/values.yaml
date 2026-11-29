@@ -1,0 +1,76 @@
+crds:
+  create: false
+
+global:
+  podSecurityContext:
+    fsGroup: 10001
+
+controller:
+  type: deployment
+  replicas: 1
+  updateStrategy:
+    type: Recreate
+  volumes:
+    extra:
+      - name: alloy-data
+        emptyDir: {}
+
+alloy:
+  enableReporting: false
+  mounts:
+    extra:
+      - name: alloy-data
+        mountPath: /tmp/alloy
+  configMap:
+    content: |-
+      logging {
+        level = "info"
+      }
+
+      prometheus.exporter.self "alloy" {}
+
+      prometheus.scrape "alloy" {
+        targets         = prometheus.exporter.self.alloy.targets
+        forward_to      = [prometheus.remote_write.local.receiver]
+        scrape_interval = "30s"
+      }
+
+      prometheus.remote_write "local" {
+        endpoint {
+          url = "http://alloy-prometheus:9090/api/v1/write"
+        }
+      }
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+rbac:
+  create: false
+
+serviceAccount:
+  automountServiceAccountToken: false
+
+configReloader:
+  enabled: false
+
+service:
+  enabled: false
+
+serviceMonitor:
+  enabled: false
+
+ingress:
+  enabled: false

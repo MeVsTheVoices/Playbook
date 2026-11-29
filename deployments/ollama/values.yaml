@@ -1,0 +1,77 @@
+replicaCount: 1
+
+ollama:
+  gpu:
+    enabled: false
+  mountPath: /var/lib/ollama/.ollama
+  models:
+    pull: []
+    run: []
+    create: []
+    clean: false
+
+extraEnv:
+  - name: HOME
+    value: /var/lib/ollama
+  - name: OLLAMA_NO_CLOUD
+    value: "1"
+  - name: OLLAMA_NUM_PARALLEL
+    value: "1"
+  - name: OLLAMA_MAX_LOADED_MODELS
+    value: "1"
+  - name: OLLAMA_MAX_QUEUE
+    value: "8"
+
+serviceAccount:
+  automount: false
+
+podSecurityContext:
+  fsGroup: 10001
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+  seccompProfile:
+    type: RuntimeDefault
+
+service:
+  type: ClusterIP
+
+ingress:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 3Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+
+persistentVolume:
+  enabled: true
+  storageClass: longhorn
+  accessModes: [ReadWriteOnce]
+  size: 20Gi
+
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - jd-shorty-rack-charlie-06aa7736
+                - jd-shorty-rack-delta-9a5d3922
+                - jdizzle-nucboxg5
+
+updateStrategy:
+  type: Recreate
+
+tests:
+  enabled: false

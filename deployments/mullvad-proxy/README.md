@@ -18,8 +18,15 @@ exit node, rather than cluster DNS. The Tailscale bootstrap itself uses
 Kubby's cluster DNS (`10.43.0.10`) and can use the underlying network. The
 guard routes replies to Kubby's pod CIDR (`10.42.0.0/16`) locally; adjust both
 addresses if the cluster configuration changes. The proxy process can only
-connect outward through `tailscale0`; its IPv6 traffic is blocked. The pod is
-removed from the Service when its exit node is not online.
+connect outward through `tailscale0`; its IPv6 traffic is blocked. Readiness
+requires an online exit, an IPv4 default route through Tailscale, and an
+authenticated HTTP CONNECT to `am.i.mullvad.net:443` through the local proxy.
+If the check fails, the pod is removed from the Service. A persistent missing
+route or offline exit eventually restarts the sidecar; transient failures of
+the external endpoint affect readiness but do not restart it. Tailscale state
+is retained across sidecar restarts within the same pod, but not pod replacement.
+Replacement pods register new ephemeral devices and may take time to receive
+Mullvad exit nodes or may be blocked by the subscription's device limit.
 
 ## Setup and credentials
 
@@ -44,6 +51,10 @@ Generate a reusable, ephemeral, preauthorized Tailscale auth key tagged
 The tailnet policy must grant that tag access to Mullvad exit nodes and
 internet traffic. Each active proxy consumes a Mullvad device slot. Initial
 registration may take several minutes.
+If a new device remains unready and has no Mullvad exit nodes, check the
+[Mullvad license allocation](https://tailscale.com/docs/features/exit-nodes/mullvad-exit-nodes#mullvad-licensing)
+and review stale proxy devices in the Tailscale admin console. Do not remove
+active devices to make room.
 
 Auth keys expire: replace the namespace Secret before its expiration, and
 restart the Deployments one at a time to use the replacement. When rotating

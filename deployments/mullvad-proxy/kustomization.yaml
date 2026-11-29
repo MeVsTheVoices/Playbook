@@ -10,3 +10,4 @@ configMapGenerator:
   - name: mullvad-proxy-guard
     files:
       - network-guard.sh
+      - healthcheck.sh

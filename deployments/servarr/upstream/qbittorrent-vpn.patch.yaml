@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: servarr-qbittorrent
+  namespace: servarr
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: vpn-network-guard
+          image: tailscale/tailscale:latest
+          securityContext:
+            capabilities:
+              add:
+                - NET_ADMIN
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              ip rule add priority 5260 to 10.43.0.10/32 lookup main
+              ip rule add priority 5261 to 10.42.0.0/16 lookup main
+              ip rule add priority 5262 to 10.43.0.0/16 lookup main
+              ip -6 rule add priority 5275 unreachable
+              iptables -P OUTPUT DROP
+              iptables -A OUTPUT -o lo -j ACCEPT
+              iptables -A OUTPUT -o tailscale0 -j ACCEPT
+              iptables -A OUTPUT -d 10.42.0.0/16 -j ACCEPT
+              iptables -A OUTPUT -d 10.43.0.0/16 -j ACCEPT
+              iptables -A OUTPUT -d 10.43.0.10/32 -p udp --dport 53 -j ACCEPT
+              iptables -A OUTPUT -d 10.43.0.10/32 -p tcp --dport 53 -j ACCEPT
+              iptables -A OUTPUT -m owner --uid-owner 1000 -j DROP
+              iptables -A OUTPUT -m mark --mark 0x80000/0xff0000 -j ACCEPT
+              iptables -A OUTPUT -m owner --uid-owner 0 -p tcp --dport 443 -j ACCEPT
+      containers:
+        - name: tailscale
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - /bin/sh
+                  - -ec
+                  - |
+                    attempts=0
+                    until tailscale status --json | grep -A 6 '"ExitNodeStatus"[[:space:]]*:[[:space:]]*{' | grep -Eq '"Online"[[:space:]]*:[[:space:]]*true'; do
+                      attempts=$((attempts + 1))
+                      if [ "$attempts" -ge 300 ]; then
+                        echo "Tailscale exit node did not become available" >&2
+                        exit 1
+                      fi
+                      sleep 1
+                    done
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  tailscale status --json | grep -A 6 '"ExitNodeStatus"[[:space:]]*:[[:space:]]*{' | grep -Eq '"Online"[[:space:]]*:[[:space:]]*true'
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+        - name: mullvad-check
+          image: lscr.io/linuxserver/qbittorrent:4.6.7
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              set -o pipefail
+              sleep 60
+              while :; do
+                if curl --noproxy '*' --fail --silent --show-error --connect-timeout 10 --max-time 20 --interface tailscale0 https://am.i.mullvad.net/json | jq -e '.mullvad_exit_ip == true' >/dev/null; then
+                  echo "$(date -u +%FT%TZ) Mullvad connectivity verified"
+                  sleep 43200
+                else
+                  echo "$(date -u +%FT%TZ) ERROR: Mullvad connectivity check failed; retrying in 5 minutes" >&2
+                  sleep 300
+                fi
+              done
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi

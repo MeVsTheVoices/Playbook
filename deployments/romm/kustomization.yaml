@@ -1,0 +1,96 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: romm
+resources:
+  - namespace.yaml
+  - ingress.yaml
+  - network-policy.yaml
+helmCharts:
+  - name: romm
+    repo: https://henriqzimer.github.io/romm-helm-chart/
+    version: 1.5.5
+    releaseName: romm
+    namespace: romm
+    valuesFile: values.yaml
+patches:
+  - target:
+      kind: Deployment|Service|PersistentVolumeClaim
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: romm
+  - target:
+      kind: Deployment
+      name: romm
+    patch: |-
+      - op: add
+        path: /spec/progressDeadlineSeconds
+        value: 1800
+      - op: replace
+        path: /spec/strategy
+        value:
+          type: Recreate
+      - op: add
+        path: /spec/template/spec/initContainers
+        value:
+          - name: wait-for-dependencies
+            image: docker.io/rommapp/romm:5.2.0
+            command:
+              - /bin/bash
+              - -ec
+              - |
+                for endpoint in romm-db:3306 romm-redis:6379; do
+                  host="${endpoint%:*}"
+                  port="${endpoint#*:}"
+                  until (echo >"/dev/tcp/$host/$port") 2>/dev/null; do
+                    echo "Waiting for $endpoint"
+                    sleep 5
+                  done
+                done
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+            resources:
+              requests: {cpu: 10m, memory: 32Mi}
+              limits: {memory: 128Mi}
+  - target:
+      kind: Deployment
+      name: romm-db
+    patch: |-
+      - op: add
+        path: /spec/template/spec/securityContext
+        value:
+          runAsNonRoot: true
+          runAsUser: 999
+          runAsGroup: 999
+          fsGroup: 999
+      - op: add
+        path: /spec/template/spec/nodeSelector
+        value:
+          kubernetes.io/arch: arm64
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe
+        value:
+          exec:
+            command: [healthcheck.sh, --connect, --innodb_initialized]
+          periodSeconds: 10
+          timeoutSeconds: 5
+  - target:
+      kind: Deployment
+      name: romm-redis
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe
+        value:
+          exec:
+            command: [valkey-cli, ping]
+          periodSeconds: 10
+          timeoutSeconds: 5
+  - target:
+      kind: Deployment
+      labelSelector: app.kubernetes.io/instance=romm
+    patch: |-
+      - op: add
+        path: /spec/template/spec/automountServiceAccountToken
+        value: false

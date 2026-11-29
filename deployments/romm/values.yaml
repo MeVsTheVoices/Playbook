@@ -1,0 +1,84 @@
+replicaCount: 1
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+secrets:
+  enabled: false
+
+romm:
+  image:
+    tag: "5.2.0"
+  ingress:
+    enabled: false
+  env:
+    - name: ROMM_BASE_URL
+      valueFrom:
+        configMapKeyRef:
+          name: romm-site
+          key: base-url
+    - name: DB_NAME
+      value: romm
+    - name: DB_USER
+      value: romm
+    - name: ROMM_SESSION_SECURE_COOKIE
+      value: "true"
+    - name: DB_PASSWD
+      valueFrom:
+        secretKeyRef:
+          name: romm-credentials
+          key: database-password
+    - name: ROMM_AUTH_SECRET_KEY
+      valueFrom:
+        secretKeyRef:
+          name: romm-credentials
+          key: auth-secret-key
+  startupProbe:
+    tcpSocket:
+      port: http
+    periodSeconds: 10
+    failureThreshold: 120
+  persistence:
+    config:
+      storageClass: longhorn
+      size: 1Gi
+    library:
+      storageClass: longhorn
+      accessMode: ReadWriteOnce
+      size: 32Gi
+    resources:
+      storageClass: longhorn
+      size: 2Gi
+    assets:
+      storageClass: longhorn
+      size: 2Gi
+
+mariadb:
+  image:
+    tag: "11.4"
+  env:
+    - name: MARIADB_DATABASE
+      value: romm
+    - name: MARIADB_USER
+      value: romm
+    - name: MARIADB_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: romm-credentials
+          key: database-password
+    - name: MARIADB_ROOT_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: romm-credentials
+          key: database-root-password
+  persistence:
+    storageClass: longhorn
+    size: 4Gi
+
+redis:
+  image:
+    tag: "8-alpine"
+  persistence:
+    storageClass: longhorn
+    size: 1Gi

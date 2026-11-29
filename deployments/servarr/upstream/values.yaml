@@ -1,0 +1,229 @@
+jellyfin:
+  enableDLNA: false
+  readinessProbe:
+    enabled: true
+    timeoutSeconds: 3
+  persistence:
+    config:
+      enabled: true
+      storageClass: longhorn
+      size: 2Gi
+    media:
+      enabled: true
+      storageClass: longhorn
+      accessMode: ReadWriteMany
+      size: 64Gi
+  extraEnvVars:
+    - name: TZ
+      value: America/Los_Angeles
+  tailscale:
+    enabled: true
+    sidecar:
+      enabled: false
+    ingress:
+      enabled: true
+      host: jellyfin
+
+sonarr:
+  readinessProbe:
+    httpGet: {path: /ping, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: sonarr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [sonarr]
+        secretName: sonarr-tls
+
+radarr:
+  livenessProbe:
+    httpGet: {path: /ping, port: http}
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    httpGet: {path: /ping, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: radarr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [radarr]
+        secretName: radarr-tls
+
+prowlarr:
+  readinessProbe:
+    httpGet: {path: /ping, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: prowlarr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [prowlarr]
+        secretName: prowlarr-tls
+
+qbittorrent:
+  readinessProbe:
+    httpGet: {path: /, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: qbittorrent
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [qbittorrent]
+        secretName: qbittorrent-tls
+
+bazarr:
+  readinessProbe:
+    httpGet: {path: /, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: bazarr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [bazarr]
+        secretName: bazarr-tls
+
+seerr:
+  readinessProbe:
+    httpGet: {path: /api/v1/status, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  podSecurityContext:
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+    runAsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: seerr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [seerr]
+        secretName: seerr-tls
+
+flaresolverr:
+  readinessProbe:
+    httpGet: {path: /, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+
+lidarr:
+  enabled: true
+  livenessProbe:
+    httpGet: {path: /ping, port: http}
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    httpGet: {path: /ping, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: lidarr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [lidarr]
+        secretName: lidarr-tls
+
+cleanuparr:
+  enabled: true
+  livenessProbe:
+    tcpSocket: {port: http}
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    tcpSocket: {port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: cleanuparr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [cleanuparr]
+        secretName: cleanuparr-tls

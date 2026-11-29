@@ -1,0 +1,50 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: romm-ingress
+  namespace: romm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: romm
+      app.kubernetes.io/component: romm
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/parent-resource: romm
+              tailscale.com/parent-resource-ns: romm
+              tailscale.com/parent-resource-type: ingress
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: romm-databases-ingress
+  namespace: romm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: romm
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [mariadb, redis]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: romm
+              app.kubernetes.io/component: romm
+      ports:
+        - protocol: TCP
+          port: 3306
+        - protocol: TCP
+          port: 6379

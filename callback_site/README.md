@@ -272,7 +272,10 @@ Open:
   Reset also deletes saved named configurations, connection history and boot
   logs; neither maintenance action clears the archive registry.
 - `/openwrt` — redirects to `/nodes#module-configuration`; select an `openwrt` node to see router tools.
-- `/tailscale-acl` — rack tailnet policy builder (grants, K3s ports, SSH, routes, tests).
+- `/tailscale-acl` — rack tailnet policy builder (grants, K3s ports, SSH, routes, tests, and an opt-in external NFS storage tag).
+
+For slow, off-cluster bulk storage, see the [external NFS CSI guide](../docs/external-storage.md).
+This is a separate, opt-in StorageClass; it does not change Longhorn or migrate existing volumes.
 
 ## Longhorn Notes
 
@@ -1085,22 +1088,10 @@ access. Headlamp settings are nested under `headlamp:` in the values editor.
 Login tokens must not be stored in Helm values. This is separate from Playbook's
 Kubernetes page and replaces the archived upstream Kubernetes Dashboard.
 
-The bundled **Servarr (media suite)** wraps the public Kubito chart, pinned by
-`Chart.lock`. Import, configure, save and preview it like the other Helm
-charts. Upstream values are nested under `servarr:`. The qBittorrent Tailscale
-VPN sidecar and network guard are optional and off by default; deployment with
-the VPN off requires a separate direct-egress confirmation. The VPN needs an
-existing Kubernetes Secret and cluster-specific network settings; see the
-included guide. Do not put credentials in the values editor.
-
-For Kubby's existing suite, **Load existing Kubby preset** fills its reconstructed
-settings and enables the VPN. Save, preview, and use **Compare live** before
-applying. Its **kubectl apply** method does not create a Helm release, does not
-prune, and refuses Helm-owned resources or rendered PVCs and Secrets. It is
-for an existing kubectl-managed suite; use Helm for normal Helm releases.
-Application configuration and data are separate. See the
-[Servarr deployment guide](../deployments/servarr/README.md) for VPN limitations,
-verification and updating the pinned upstream chart.
+Servarr is no longer managed here. Existing saved Servarr configurations remain
+visible but cannot be edited or deployed; removing this integration does not
+change cluster resources or data. Manage the suite in its new repository and
+verify its VPN guard and egress before changing a running workload.
 
 For Dockerbot, save the target namespace and values, create that namespace,
 then use **Create / update Secret** to submit the token directly to the cluster.

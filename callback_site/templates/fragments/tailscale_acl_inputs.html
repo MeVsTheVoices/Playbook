@@ -70,6 +70,19 @@
   </div>
 </div>
 
+<h3 class="group-title">External slow storage</h3>
+<div class="grid input-grid">
+  <div class="field-card check-card">
+    <label class="check-row"><input id="external_storage" type="checkbox"> Allow rack nodes to an external NFS host</label>
+    <p class="field-hint">Opt in to a dedicated NAS tag and TCP 2049 from rack tags. This does not discover a NAS, set up NFS, or install a storage controller.</p>
+  </div>
+  <div class="field-card">
+    <label for="storage_tag">External storage tag</label>
+    <input id="storage_tag" value="tag:external-storage">
+    <p class="field-hint">Apply this separate tag to the external NAS. Configure its Tailscale address, export, and permissions separately.</p>
+  </div>
+</div>
+
 <h3 class="group-title">🌐 Subnets and exit nodes</h3>
 
 <div class="subnet-block">

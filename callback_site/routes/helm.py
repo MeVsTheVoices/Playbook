@@ -28,14 +28,10 @@ def register_helm_routes(app: Any) -> None:
                 result = {"configuration": helm.import_chart(payload)}
             elif request.method == "PUT":
                 result = {"configuration": helm.save_configuration(record_id, payload)}
-            elif action in {"preview", "diff", "deploy"}:
+            elif action in {"preview", "deploy"}:
                 if action == "deploy" and payload.get("confirm") is not True:
                     raise ValueError("Deployment requires explicit confirmation.")
-                result = helm.run_configuration(
-                    record_id, payload.get("revision"), deploy=action == "deploy",
-                    compare=action == "diff",
-                    confirm_direct_egress=payload.get("confirm_direct_egress") is True,
-                )
+                result = helm.run_configuration(record_id, payload.get("revision"), deploy=action == "deploy")
             elif action == "refresh-source":
                 if payload.get("confirm") is not True:
                     raise ValueError("Refreshing the chart source requires explicit confirmation.")

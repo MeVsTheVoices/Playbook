@@ -63,8 +63,7 @@ must use the new credentials. Use protected files and avoid exposing secrets
 in command history, process arguments, or logs. Kubernetes Secret access is
 sensitive; restrict RBAC and enable encryption at rest as appropriate.
 
-The proxy uses its own scoped auth key, separate from the qBittorrent OAuth
-credential.
+The proxy uses its own scoped auth key.
 
 ## Client example
 

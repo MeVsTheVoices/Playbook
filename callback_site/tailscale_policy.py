@@ -52,6 +52,7 @@ K3S_ETCD_PORTS = ("tcp:2379-2380", "etcd between servers")
 
 OPERATOR_TAG = "tag:k8s-operator"
 OPERATOR_PROXY_TAG = "tag:k8s"
+EXTERNAL_STORAGE_TAG = "tag:external-storage"
 K8S_CAPABILITY = "tailscale.com/cap/kubernetes"
 # Kubernetes groups the API server proxy impersonates for the admin, by access level.
 K8S_API_GROUPS = {"admin": "system:masters", "view": "tailnet-readers"}
@@ -235,6 +236,13 @@ def build_policy(options: Mapping[str, Any]) -> Dict[str, Any]:
     include_tests = _bool(options.get("tests"), True)
     deny_tests = _bool(options.get("deny_tests"), False)
     toolkit_funnel = _bool(options.get("toolkit_funnel"), False)
+    external_storage = _bool(options.get("external_storage"), False)
+    storage_tag = str(options.get("storage_tag") or EXTERNAL_STORAGE_TAG).strip()
+    if external_storage:
+        if not _TAG_RE.match(storage_tag):
+            errors.append("External storage tag must look like tag:name.")
+        elif storage_tag in {*used_board_tags.values(), homelab, admin, "tag:network-toolkit", OPERATOR_TAG, OPERATOR_PROXY_TAG}:
+            errors.append("External storage tag must be separate from rack and appliance tags.")
     if toolkit_funnel and ssh_user == "network-console":
         errors.append("Use a separate administrative SSH user, not the browser's network-console account.")
     if toolkit_funnel and "tag:network-toolkit" in (*used_board_tags.values(), homelab):
@@ -310,6 +318,15 @@ def build_policy(options: Mapping[str, Any]) -> Dict[str, Any]:
         rack_ports = _dedupe(rack_ports)
     grants.append({"src": rack_tags, "dst": rack_tags, "ip": rack_ports})
     rules.append({"name": "Rack to rack", "src": rack_tags, "dst": rack_tags, "ports": rack_ports, "why": why})
+
+    if external_storage:
+        policy["tagOwners"][storage_tag] = [admin]
+        grants.append({"src": rack_tags, "dst": [storage_tag], "ip": ["tcp:2049"]})
+        rules.append({
+            "name": "External NFS storage", "src": rack_tags, "dst": [storage_tag], "ports": ["tcp:2049"],
+            "why": "NFSv4 from rack nodes to an external storage host; configure its export and CSI driver separately.",
+        })
+        warn("The storage tag does not discover a NAS or configure an export. Verify node routing, NFS permissions and backups.", "info")
 
     if subnet_access and subnets:
         grants.append({"src": rack_tags, "dst": subnets, "ip": ["*"]})
@@ -404,6 +421,9 @@ def build_policy(options: Mapping[str, Any]) -> Dict[str, Any]:
         for tag in _dedupe(list(used_board_tags.values())):
             if tag != homelab:
                 tests.append({"src": tag, "proto": "tcp", "accept": [f"{homelab}:6443"]})
+        if external_storage:
+            for tag in rack_tags:
+                tests.append({"src": tag, "proto": "tcp", "accept": [f"{storage_tag}:2049"]})
         if traffic == TRAFFIC_K3S:
             tests.append({"src": homelab, "proto": "icmp", "accept": [f"{homelab}:0"]})
         if deny_tests and traffic == TRAFFIC_K3S:

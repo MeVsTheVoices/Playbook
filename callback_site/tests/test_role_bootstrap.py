@@ -114,6 +114,22 @@ class RoleBootstrapStructureTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_longhorn_prerequisites_can_run_without_storage_changes(self) -> None:
+        tasks = by_name(load_tasks("rack_node"))
+        packages = tasks["Ensure Longhorn prerequisite packages are installed"]
+        load = tasks["Load the Longhorn dm-crypt kernel module"]
+        persist = tasks["Load the Longhorn dm-crypt kernel module at boot"]
+        self.assertTrue({"open-iscsi", "nfs-common", "cryptsetup", "dmsetup"}.issubset(packages["ansible.builtin.apt"]["name"]))
+        self.assertEqual(load["ansible.builtin.command"]["creates"], "/sys/module/dm_crypt")
+        self.assertEqual(load["ansible.builtin.command"]["argv"], ["modprobe", "dm_crypt"])
+        self.assertEqual(persist["ansible.builtin.copy"]["content"], "dm_crypt\n")
+        for task in (packages, load, persist):
+            self.assertIn("longhorn-prerequisites", task["tags"])
+            self.assertIn("rack_node_supports_longhorn | bool or rack_node_board == 'x64'", task["when"])
+            self.assertIn("provision_profile | default('') == 'longhorn'", task["when"])
+        self.assertNotIn("longhorn-prerequisites", tasks["Prepare the Longhorn storage disk"]["tags"])
+        self.assertNotIn("longhorn-prerequisites", tasks["Label this node for a Longhorn default disk"]["tags"])
+
     def test_control_plane_readiness_checks_the_local_server_after_install(self) -> None:
         for board, info in BOARDS.items():
             tasks = load_tasks(info["role_dir"])
@@ -210,6 +226,30 @@ class RoleBootstrapRenderTests(unittest.TestCase):
         self.assertNotIn("--ssh=", output)
         self.assertNotIn("--advertise-exit-node=", output)
         self.assertNotIn("--advertise-tags=", output)
+        self.assertNotIn("--report-posture=", output)
+
+    def test_tailscale_posture_preference_is_explicit_and_never_reconnects(self) -> None:
+        names = by_name(load_tasks("rack_node"))
+        validate = copy.deepcopy(names["Validate Tailscale device identity reporting input"])
+        apply = copy.deepcopy(names["Apply explicit Tailscale inputs on connected nodes"])
+        apply["ansible.builtin.command"]["argv"] = apply["ansible.builtin.command"]["argv"].replace(
+            "['tailscale', 'set']", "['/bin/echo', 'set']",
+        )
+        apply["register"] = "applied"
+        variables = {
+            "rack_manage_with_ansible": True, "provision_profile": "tailscale",
+            "rack_node_tailscale_manage": True, "rack_node_tailscale_needs_up": False,
+            "rack_node_tailscale_force_reconfigure": False,
+        }
+        for value in ("true", "false"):
+            with self.subTest(value=value):
+                current = {**variables, "provision_inputs": {"report_posture": value}}
+                code, output = self.run_play([validate, apply, {"ansible.builtin.debug": {"var": "applied.stdout"}}], current)
+                self.assertEqual(code, 0, output[-1500:])
+                self.assertIn(f"set --report-posture={value}", output)
+        code, output = self.run_play([validate], {**variables, "provision_inputs": {"report_posture": "invalid"}})
+        self.assertNotEqual(code, 0)
+        self.assertIn("must be unchanged, true, or false", output)
 
     def test_new_tailscale_connection_uses_inputs_or_group_defaults(self) -> None:
         role = BOARDS["pi5"]["role_dir"]
@@ -231,6 +271,7 @@ class RoleBootstrapRenderTests(unittest.TestCase):
             (None, ("--hostname=default-name", "--ssh", "--advertise-exit-node"), ()),
             ({"hostname": "custom", "enable_ssh": "false", "advertise_exit_node": "false", "auth_key": "secret-should-not-log"},
              ("--hostname=custom",), ("--ssh", "--advertise-exit-node", "secret-should-not-log")),
+            ({"report_posture": "true"}, ("--report-posture=true",), ()),
         ):
             with self.subTest(inputs=inputs):
                 current = dict(variables)

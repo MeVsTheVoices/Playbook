@@ -107,6 +107,8 @@ out("advertise_tags", ",".join(prefs.get("AdvertiseTags") or []))
 if prefs:
     out("advertise_exit_node", "true" if "0.0.0.0/0" in (prefs.get("AdvertiseRoutes") or []) else "false")
     out("enable_ssh", "true" if prefs.get("RunSSH") else "false")
+    if "PostureChecking" in prefs:
+        out("report_posture", "true" if prefs["PostureChecking"] else "false")
 out("tailnet", (status.get("CurrentTailnet") or {}).get("MagicDNSSuffix"))
 ' 2>/dev/null
   emit node_ip "$(tailscale ip -4 2>/dev/null | head -n1)"

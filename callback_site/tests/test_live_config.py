@@ -94,7 +94,7 @@ class ParseTests(BaseCallbackSiteTest):
         self.assertLessEqual({"node_role", "server_endpoint", "k3s_taint", "k3s_ingress"}, kube)
         self.assertNotIn("k3s_config", kube)
         self.assertNotIn("server_token", kube)
-        self.assertLessEqual({"hostname", "enable_ssh", "node_ip", "tailnet"}, live.readable_ids("tailscale"))
+        self.assertLessEqual({"hostname", "enable_ssh", "report_posture", "node_ip", "tailnet"}, live.readable_ids("tailscale"))
         self.assertEqual(live.readable_ids("docker"), {"docker_data_root", "registry_mirror"})
         self.assertEqual(live.readable_ids("nothing"), set())
 

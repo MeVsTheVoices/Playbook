@@ -31,7 +31,7 @@ const CLOUD_INIT_PROFILE_MATRIX = {
       "toolkit_wifi_ssid", "toolkit_wifi_password", "toolkit_wifi_country", "wifi_networks",
       "toolkit_extra_packages",
       "full_name", "timezone", "locale", "username", "shell", "extra_ssh_keys",
-      "tailscale_ssh", "tailscale_auth_key", "tailscale_hostname",
+      "tailscale_ssh", "tailscale_report_posture", "tailscale_auth_key", "tailscale_hostname",
       "enable_power_restore_callback", "boot_summary", "enable_unattended_upgrades",
       "install_nfs_client",
     ],

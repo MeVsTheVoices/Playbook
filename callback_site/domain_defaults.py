@@ -403,6 +403,15 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
                 "input_type": "checkbox",
                 "required": False,
             },
+            {
+                "id": "report_posture",
+                "label": "Tailscale device identity reporting",
+                "input_type": "select",
+                "options": ["unchanged", "true", "false"],
+                "default": "unchanged",
+                "hint": "Opt in to identity reporting without changing access rules. Tailscale may collect device identifiers; an existing client may need a later reconnect.",
+                "required": False,
+            },
         ],
     },
     {

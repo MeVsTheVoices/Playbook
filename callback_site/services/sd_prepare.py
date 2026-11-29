@@ -118,8 +118,9 @@ def _sanitize_sd_prepare_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     cleaned["sd_options_profile"] = str(cleaned.get("sd_options_profile", "")).strip()
     cleaned["pi_only"] = bool(cleaned.get("pi_only", False))
     cloud_options = cleaned["cloud_init_options"]
-    if "install_nfs_client" in cloud_options and not isinstance(cloud_options["install_nfs_client"], bool):
-        cleaned["config_errors"] = ["install_nfs_client must be true or false."]
+    for key in ("install_nfs_client", "tailscale_report_posture"):
+        if key in cloud_options and not isinstance(cloud_options[key], bool):
+            cleaned.setdefault("config_errors", []).append(f"{key} must be true or false.")
     if cleaned.get("profile") != TOOLKIT_PROFILE:
         option_errors = []
         try:
@@ -427,6 +428,9 @@ def _map_cloud_init_options_to_env(env: Dict[str, str], distribution: str, cloud
         if cloud_init_options.get("tailscale_ssh"):
             env["CLOUD_INIT_TAILSCALE_SSH"] = "true"
             enabled_options.append("tailscale_ssh")
+        if cloud_init_options.get("tailscale_report_posture"):
+            env["CLOUD_INIT_TAILSCALE_REPORT_POSTURE"] = "true"
+            enabled_options.append("tailscale_report_posture")
         for option_key, env_key in {
             "tailscale_auth_key": "CLOUD_INIT_TAILSCALE_AUTH_KEY",
             "tailscale_hostname": "CLOUD_INIT_TAILSCALE_HOSTNAME",

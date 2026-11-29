@@ -20,8 +20,8 @@ the assigned `https://romm.<your-tailnet>.ts.net` hostname; configure this
 in the separately managed `romm-site` ConfigMap. HTTPS terminates at the operator
 proxy; proxy-to-app traffic is HTTP. No Funnel is configured. Review tailnet
 grants, operator proxy tags and HTTPS certificate availability first. The
-first visitor can create the administrator account, so restrict access and
-complete setup immediately.
+first visitor can create the administrator account, so do not expose ingress
+until administrator setup is complete.
 
 Ingress NetworkPolicies restrict the app to the operator proxy for this
 ingress and the database services to the RomM pod. Valkey has **no password**;
@@ -119,15 +119,23 @@ fi
 # Review the complete diff. For a fresh install, apply everything except
 # the ingress while setting up the initial admin:
 ruby -ryaml -rjson -e 'items=YAML.load_stream(File.read(ARGV[0])).compact.reject { |x| x["kind"] == "Ingress" }; puts JSON.generate({"apiVersion"=>"v1", "kind"=>"List", "items"=>items})' deployments/romm/rendered.yaml | kubectl apply -f -
-kubectl rollout status -n romm deployment/romm --timeout=20m
-# Create the initial admin through a trusted port-forward, or temporarily
-# restrict tailnet grants to the intended administrator before applying the
-# ingress and completing the setup wizard. Never expose a fresh wizard broadly.
-# Once the admin account is secured, apply the complete reviewed manifest:
-kubectl apply -f deployments/romm/rendered.yaml
 kubectl rollout status -n romm deployment/romm-db --timeout=10m
 kubectl rollout status -n romm deployment/romm-redis --timeout=10m
 kubectl rollout status -n romm deployment/romm --timeout=20m
+```
+
+The private deployment repository's manually dispatched **Configure RomM
+credentials** Action creates or verifies the administrator using its `USER`
+and `PASSWORD` Actions secrets. It does not deploy RomM. Review and apply its
+namespace-scoped setup Role and configure the Tailscale deployment identity
+before running it. For an existing administrator with different credentials,
+provide temporary bootstrap credentials as described in that repository's
+README. Do not expose a fresh setup wizard before the Action succeeds.
+
+After the Action succeeds, apply the complete reviewed manifest:
+
+```sh
+kubectl apply -f deployments/romm/rendered.yaml
 kubectl get pvc,pods,ingress -n romm
 ```
 
@@ -137,10 +145,3 @@ and upload/download and scan behavior. Large transfers and WebSockets have not
 been verified through this proxy. The TCP readiness probe only checks that the
 port is listening. Inspect logs and actual functionality as well. If the
 operator labels differ, adjust the policy before expecting access.
-
-The initial deployment's administrator is `admin`; its generated password is
-stored as `admin-password` in the `romm-credentials` Kubernetes Secret. A
-trusted cluster administrator can retrieve it locally with
-`kubectl get secret -n romm romm-credentials -o go-template='{{index .data "admin-password" | base64decode}}'`.
-Change it in RomM and remove the bootstrap key from the Secret after safely
-recording the new password. Do not put either password into GitHub Actions.

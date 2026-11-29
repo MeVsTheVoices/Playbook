@@ -36,6 +36,10 @@ in the `servarr` namespace. Its OAuth credential requires Auth Keys write
 access and the `tag:needs-exit` tag. The Secret also stores `client_id`.
 Local credential files can be kept in the ignored `upstream/.secrets/`
 directory; they are not automatically loaded into Kubernetes or the chart.
+For GitHub Actions, store the OAuth values as repository secrets named
+`TAILSCALE_CLIENT_ID` and `TAILSCALE_CLIENT_SECRET`. A deployment workflow
+must explicitly use them to populate the Kubernetes Secret; this overlay does
+not include such a workflow. Never commit the secret values.
 Keep both values out of Git and command arguments. To create or replace the
 Secret using protected files without trailing newlines:
 

@@ -28,19 +28,19 @@ is retained across sidecar restarts within the same pod, but not pod replacement
 Replacement pods register new ephemeral devices and may take time to receive
 Mullvad exit nodes or may be blocked by the subscription's device limit.
 
-## Setup and credentials
+## Deployment and credentials
 
-Create the namespace and two namespace-local Secrets before applying the
-project:
+The running proxy workloads are managed by deploy/remove Actions in the
+private deployment repository, using rendered Kubernetes manifests. Those
+Actions are not yet authorized to run: administrator review and application
+of their role are pending, and GitHub previews were blocked until then. The
+existing proxies remain running; do not apply or remove them with ad-hoc
+`kubectl` commands. See the [workload operations guide](../../docs/workload-operations.md)
+for the current status and deployment controls.
 
-```sh
-kubectl apply -f deployments/mullvad-proxy/namespace.yaml
-# Create mullvad-proxy-auth with keys username and password.
-# Create mullvad-proxy-tailscale with key authkey.
-kubectl apply -k deployments/mullvad-proxy
-kubectl rollout status -n mullvad-proxy deployment/mullvad-proxy-los-angeles
-kubectl rollout status -n mullvad-proxy deployment/mullvad-proxy-seattle
-```
+The namespace-local Secrets are managed separately from the workload Actions.
+Do not delete or recreate them during workload removal. Initial credential
+provisioning or rotation remains an administrator operation:
 
 Proxy credentials must be nonempty and contain only letters, digits, dot,
 underscore, or hyphen, without trailing newlines. Create them from protected

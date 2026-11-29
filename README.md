@@ -1,12 +1,13 @@
 # Playbook
 
-### Distributed compute, without the syntax headache.
+### Distributed compute, operated with repeatable workflows.
 
-**Raspberry Pis · Mini PCs · Routers · K3s · Tailscale · one browser tab**
+**Raspberry Pis · Mini PCs · Routers · K3s · Tailscale · one control plane**
 
-Playbook is a one-stop shop for one thing: **getting compute onto your
-hardware and talking to each other**, without spending your evening reading
-YAML indentation errors.
+Playbook is an infrastructure control plane for **bootstrapping, configuring,
+and operating small distributed compute environments**. It combines a web
+portal, Ansible provisioning, Kubernetes tooling, and documented operational
+boundaries.
 
 The big version is a **distributed mesh of distributed compute clusters**:
 racks of small machines in different places, each its own K3s cluster, all
@@ -84,9 +85,10 @@ carry a cluster dashboard it will never use.
 The portal itself runs from Docker Compose (below) or, once you have a cluster,
 from the [Playbook Helm chart](charts/playbook/).
 
-**Honest limits:** this is a growing homelab toolkit, not a turnkey router
-installer or a production HA platform. It automates what it knows about and
-shows you the rest.
+**Operational scope:** Playbook automates documented host and cluster
+workflows; it is not a turnkey router installer or a production HA platform.
+Workload changes use the ownership and review controls documented in the
+[workload operations guide](docs/workload-operations.md).
 
 ## Start the portal
 
@@ -114,6 +116,8 @@ For host setup, Kubernetes connectivity, credentials, and device-access limits,
 follow the [operator deployment guide](callback_site/README.md#deployment-notes).
 For a Pi deployment preflight and callback troubleshooting, see the
 [callback checklist](callback_site/README.md#pi-deployment-and-callback-checklist).
+For workload ownership, deployment controls, and current authorization status,
+see the [workload operations guide](docs/workload-operations.md).
 For the generic x86_64 host baseline and its separately authorized UEFI USB
 installer workflow, see the [Generic Linux x86_64 profile](docs/generic-linux-x64.md).
 For the Linux K3s cluster connection, see
@@ -127,6 +131,7 @@ Before committing deployment changes, install the
 | I want to... | Read |
 | --- | --- |
 | **Understand the purpose and intended architecture** | [SOHO rack vision](docs/soho-rack-vision.md) |
+| **Understand workload ownership and deployment controls** | [Workload operations](docs/workload-operations.md) |
 | **Run the portal with Docker Desktop** | [Docker Compose setup](callback_site/README.md#docker-compose) |
 | **Connect the local Kubernetes cluster** | [Linux K3s](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard) · [Docker Desktop Kubernetes and Helm](callback_site/README.md#docker-desktop-kubernetes-and-helm) |
 | **Use a dedicated network toolkit device** | [Network Toolkit setup](callback_site/README.md#network-toolkit-pi-3b) |
@@ -139,7 +144,8 @@ Before committing deployment changes, install the
 | Location | What belongs here |
 | --- | --- |
 | [callback_site/](callback_site/) | Web portal, services, templates, and tests. |
-| [docs/](docs/) | Project vision, rack operations, and functional reference. |
+| [docs/](docs/) | Architecture, workload operations, rack operations, and functional reference. |
+| [deployments/](deployments/) | Version-controlled Kubernetes manifests and workload-specific operating notes. |
 | [scripts/](scripts/) | Bootstrap, SD preparation, validation, and local Kubernetes connection helpers. |
 | [roles/](roles/) | Ansible provisioning: one `rack_node` role for every Pi board and x86_64 host, the generic x86_64 baseline, OpenWrt and the network toolkit. |
 | [inventory.yml](inventory.yml) · [site.yml](site.yml) | Device inventory and the main provisioning playbook. |

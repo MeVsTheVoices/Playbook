@@ -11,6 +11,12 @@
   padding: 1rem 1.1rem;
   @include mixins.action-row(0.75rem, center);
   justify-content: space-between;
+  transition: background 0.15s ease;
+}
+
+.collapsible-panel > summary:hover,
+details > summary:hover {
+  background: palette.$slate-50;
 }
 
 .collapsible-panel > summary::-webkit-details-marker {

@@ -26,6 +26,30 @@ body.sidebar-collapsed .content {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+  scroll-margin-top: 1rem;
+}
+
+.panel:target {
+  border-color: palette.$teal-500;
+  box-shadow: 0 0 0 3px rgba(palette.$teal-500, 0.22), var(--shadow);
+}
+
+.panel > :first-child.section-head,
+.panel > .section-head {
+  margin-bottom: 0.7rem;
+}
+
+.panel .section-copy > .note:last-child {
+  margin-bottom: 0;
+}
+
+.section-head {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.65rem;
+}
+
+.section-head h2 {
+  margin-bottom: 0.25rem;
 }
 
 .hero,

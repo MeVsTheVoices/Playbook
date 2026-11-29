@@ -24,7 +24,7 @@
           <h1>Operator Activity Dock 🐣✨</h1>
           <span class="status-chip"><span class="status-dot"></span> Live operational status</span>
         </div>
-        <p class="small-note">Waiting on long-running tasks should feel clear, friendly, and a little silly.</p>
+        <p class="small-note">Track active media, callback, and device activity from one place.</p>
         <div class="activity-grid">
           <a class="activity-card waiting" id="activity-sd-card" href="#job-log">
             <p class="k">SD Imager 🧰</p>
@@ -690,14 +690,17 @@ server: https://local-machine-ip:6443
 
       <div class="panel" id="callback-dashboard">
         <div class="section-head">
-          <h1>Rack Cloud-Init Callback Dashboard 📡🙂</h1>
+          <div class="section-copy">
+            <p class="section-kicker">Callback intake</p>
+            <h1>Rack Cloud-Init Callback Dashboard 📡</h1>
+          </div>
           <div class="actions-row callback-toolbar" style="margin-top: 0;">
             <button type="button" id="events-toggle-older" class="secondary" style="width:auto; padding:0.3rem 0.75rem; font-size:0.82rem;" title="The newest callback per host is always shown in full">Expand history (0)</button>
             <a class="mini-link" id="open-terminal-link" href="/test-terminal" target="_blank" rel="noopener noreferrer">Open node terminal</a>
             <span class="status-chip"><span class="status-dot"></span> Live Event Feed</span>
           </div>
         </div>
-        <p>Inbound callback events from first boot and cloud-init phone-home. If this stays empty, your Pis are still being mysterious 🤨</p>
+        <p>Inbound callback events from first boot and cloud-init phone-home. Use the filters and host history to identify missed or repeated stages.</p>
 
         <div class="stats-grid">
           <div class="stat-card">
@@ -737,7 +740,7 @@ server: https://local-machine-ip:6443
           </div>
         </div>
         <p class="small-note" id="event-meta">Waiting for callback updates...</p>
-        <p class="small-note">Click a callback to inspect it. Expand a host's older callbacks, then a callback type, to see its history. Archive a retired node from its newest callback; restore it in <a href="/settings#archived-nodes">Settings</a>.</p>
+        <p class="small-note">Select a callback to inspect it. Expand a host, then a callback stage, to review older history. Archive a retired node from its newest callback; restore it in <a href="/settings#archived-nodes">Settings</a>.</p>
         <div class="table-wrap">
         <table class="events-table">
           <thead>

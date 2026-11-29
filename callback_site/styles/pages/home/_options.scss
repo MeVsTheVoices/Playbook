@@ -13,6 +13,7 @@
   @include mixins.outlined;
   padding: 0.9rem;
   margin-top: 0.9rem;
+  background: linear-gradient(180deg, palette.$white, palette.$slate-50);
 }
 
 .fieldset > summary {
@@ -23,8 +24,15 @@
   justify-content: space-between;
   gap: 0.8rem;
   margin: 0;
+  padding: 0.35rem 0.15rem 0.55rem;
   font-weight: 800;
   color: palette.$slate-900;
+  border-bottom: 1px solid transparent;
+}
+
+.fieldset[open] > summary {
+  border-bottom-color: var(--line);
+  margin-bottom: 0.75rem;
 }
 
 .fieldset > summary::marker {
@@ -89,6 +97,12 @@
   @include mixins.outlined(tokens.$radius-control);
   background: palette.$slate-50;
   padding: 0.35rem 0.85rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.segment:hover {
+  border-color: palette.$teal-500;
+  background: palette.$teal-50;
 }
 
 .segment > summary {

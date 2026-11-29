@@ -11,6 +11,7 @@
   border-radius: 12px;
   padding: 0.9rem;
   margin-top: 0.9rem;
+  background: linear-gradient(180deg, #ffffff, #f8fafc);
 }
 
 .fieldset > summary {
@@ -21,8 +22,15 @@
   justify-content: space-between;
   gap: 0.8rem;
   margin: 0;
+  padding: 0.35rem 0.15rem 0.55rem;
   font-weight: 800;
   color: #0f172a;
+  border-bottom: 1px solid transparent;
+}
+
+.fieldset[open] > summary {
+  border-bottom-color: var(--line);
+  margin-bottom: 0.75rem;
 }
 
 .fieldset > summary::marker {
@@ -88,6 +96,12 @@
   border-radius: 10px;
   background: #f8fafc;
   padding: 0.35rem 0.85rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.segment:hover {
+  border-color: #14b8a6;
+  background: #f0fdfa;
 }
 
 .segment > summary {
@@ -500,11 +514,16 @@
 }
 
 .top-link {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   margin-bottom: 0.8rem;
   text-decoration: none;
   color: var(--accent);
   font-weight: 600;
+  border: 1px solid #c9d8ea;
+  border-radius: 999px;
+  background: #eaf2fb;
+  padding: 0.42rem 0.72rem;
 }
 
 .mini-link {
@@ -778,7 +797,7 @@
   background: #ffffff;
   padding: 0.7rem;
   box-shadow: 0 8px 24px rgba(9, 30, 66, 0.07);
-  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
 }
 
 .activity-card:hover {

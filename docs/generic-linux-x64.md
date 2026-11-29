@@ -20,7 +20,8 @@ alone. The default tags are `tag:linux-x64` and `tag:homelab`
 (`group_vars/linux_x64/all.yml`); the Tailscale policy builder lists the x86_64
 tag beside the Pi tags. OAuth uses `vault_linux_x64_tailscale_oauth_client_*`,
 falling back to the Pi 5 client. Longhorn stays Pi 5-only because its disk
-preparation is NVMe-specific.
+preparation is NVMe-specific: SD cards and USB disks are never used for replica
+data, and the storage module preserves disks that already contain data.
 
 The role is limited to Debian-family x86_64. Group-level `common_packages` and
 `timezone` can be reused or overridden; the Node Ops inputs override those

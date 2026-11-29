@@ -91,6 +91,9 @@ was never given.
   Ansible, and boot logs.
 - **Kubernetes:** local Docker Desktop helpers, rack K3s roles, Helm, and a
   Tailscale operator workflow.
+- **Storage:** optional Pi 5 Longhorn provisioning keeps replica data on NVMe,
+  refuses non-NVMe and nonempty targets, and does not overwrite disks that
+  already contain data.
 - **Network:** Tailscale-related node setup and OpenWrt SSH onboarding.
 
 The operator still has to prepare the host, network, access rules, and backups.

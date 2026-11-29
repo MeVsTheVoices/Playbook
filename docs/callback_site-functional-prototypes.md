@@ -315,9 +315,11 @@ Node Ops workflow and provisioning launch. Pulls from:
 
 > [!NOTE]
 > 🐄 Optional node profiles can add storage-oriented behavior such as Longhorn. The
-> first-pass implementation assumes Pi 5 nodes still boot from SD card, but the Longhorn
-> storage path remains configurable so future NVMe-backed data paths can be swapped in
-> without changing the operator flow.
+> Pi 5 profile supports SD and NVMe boot media, but Longhorn data remains NVMe-only.
+> The Storage Disk setting defaults to `auto` and mounts a blank or already-labelled
+> NVMe; it never formats or mounts a disk containing data and refuses to mount over a
+> nonempty directory. The storage path stays configurable so an SD-boot to NVMe-storage
+> migration does not change the operator flow.
 
 <a id="callback_sitetemplatesmonitorhtml"></a>
 ### 📊 callback_site/templates/monitor.html

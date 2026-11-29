@@ -9,3 +9,11 @@ body {
   radial-gradient(circle at 89% 9%, rgba(19, 119, 176, 0.09), transparent 42%),
   linear-gradient(165deg, var(--bg-accent), var(--bg));
 }
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+}

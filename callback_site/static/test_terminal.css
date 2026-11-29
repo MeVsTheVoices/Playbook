@@ -227,6 +227,7 @@
   padding: 1rem;
   border: 1px solid #dce6e1;
   background: #fbfdfc;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 .task-card strong {
@@ -245,6 +246,8 @@
 button.task-card:hover:not(:disabled) {
   border-color: #0b8b6e;
   background: #f0fdfa;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(51, 65, 85, 0.08);
 }
 
 .task-card[aria-pressed=true] {

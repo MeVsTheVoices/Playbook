@@ -111,6 +111,9 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
         self.assertEqual(record["deploy_method"], "helm")
         preset = yaml.safe_load(record["kubby_values"])["servarr"]
         self.assertEqual(preset["qbittorrent"]["persistence"]["existingClaim"], "servarr-qbittorrent")
+        for app in ("bazarr", "flaresolverr", "prowlarr", "qbittorrent", "radarr", "seerr", "sonarr"):
+            self.assertEqual(preset[app]["readinessProbe"]["httpGet"]["port"], "http")
+        self.assertTrue(preset["jellyfin"]["readinessProbe"]["enabled"])
         snapshot = helm._snapshot_path(record["id"])
         self.assertEqual(helm._chart_digest(snapshot), record["commit"])
         self.assertEqual(

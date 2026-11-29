@@ -267,6 +267,11 @@
             <div class="kube-card"><div class="k">Running %</div><div class="v" id="kube-running-percent">0%</div></div>
             <div class="kube-card"><div class="k">Last Error</div><div class="v" id="kube-last-error">none</div></div>
           </div>
+          <details>
+            <summary>Longhorn NAS backups</summary>
+            <p class="kube-subtle">Pod readiness does not confirm backups. For an NFSv4 NAS, configure the default target in Longhorn under Backup and Restore → Backup Targets, for example <code>nfs://NAS-IP:/export/longhorn</code>. Use the NAS Tailscale IP for a tailnet connection; allow TCP 2049 and NFS export access from every Longhorn node. Verify actual source addresses, routing and NAS permissions.</p>
+            <p class="kube-subtle">Create a test backup and restore it to a separate volume, then assign a recurring backup job to the volumes you want protected. K3s etcd snapshots are separate. No target is configured by this guide. <a href="https://longhorn.io/docs/1.13.0/snapshots-and-backups/backup-and-restore/set-backup-target/" target="_blank" rel="noopener noreferrer">Longhorn backup target guide</a></p>
+          </details>
         </section>
 
         <section class="kube-layout kube-section">

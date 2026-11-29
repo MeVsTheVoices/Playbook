@@ -241,7 +241,10 @@ def build_policy(options: Mapping[str, Any]) -> Dict[str, Any]:
         errors.append("tag:network-toolkit must remain separate from the board and homelab tags.")
 
     k8s_operator = _bool(options.get("k8s_operator"), False)
+    k8s_workloads = _bool(options.get("k8s_workloads"), False)
     k8s_api_role = str(options.get("k8s_api_role") or "admin").strip().lower()
+    if k8s_workloads and not k8s_operator:
+        errors.append("Kubernetes workload access requires the Tailscale Kubernetes operator option.")
     if k8s_operator and k8s_api_role not in K8S_API_GROUPS:
         errors.append("Kubernetes API access must be 'admin' (cluster-admin) or 'view' (read-only).")
     if k8s_operator and {OPERATOR_TAG, OPERATOR_PROXY_TAG} & {*used_board_tags.values(), homelab}:
@@ -336,6 +339,18 @@ def build_policy(options: Mapping[str, Any]) -> Dict[str, Any]:
             "and HTTPS certificates enabled for the tailnet. Save this policy before installing the operator.",
             "info",
         )
+        if k8s_workloads:
+            grants.append({"src": [admin], "dst": [OPERATOR_PROXY_TAG], "ip": ["tcp:443"]})
+            rules.append({
+                "name": "Kubernetes workload HTTPS",
+                "src": [admin], "dst": [OPERATOR_PROXY_TAG], "ports": ["tcp:443"],
+                "why": "Admin access to HTTPS workloads using the operator's default proxy tag.",
+            })
+            warn(
+                "This covers all proxies tagged tag:k8s on tcp 443, not custom tags or other ports. "
+                "Review application authentication and add narrower grants if needed.",
+                "info",
+            )
 
     if exit_node:
         grants.append({"src": [admin], "dst": ["autogroup:internet"], "ip": ["*"]})
@@ -382,6 +397,8 @@ def build_policy(options: Mapping[str, Any]) -> Dict[str, Any]:
             warn(f"Tests with {admin} as the source were skipped: Tailscale tests need a user, group or tag source.", "info")
         if k8s_operator and admin_testable:
             tests.append({"src": admin, "proto": "tcp", "accept": [f"{OPERATOR_TAG}:443"]})
+        if k8s_workloads and admin_testable:
+            tests.append({"src": admin, "proto": "tcp", "accept": [f"{OPERATOR_PROXY_TAG}:443"]})
         tests.append({"src": homelab, "proto": "tcp", "accept": [f"{homelab}:6443", f"{homelab}:10250"]})
         tests.append({"src": homelab, "proto": "udp", "accept": [f"{homelab}:8472"]})
         for tag in _dedupe(list(used_board_tags.values())):

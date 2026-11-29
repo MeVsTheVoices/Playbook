@@ -105,6 +105,10 @@
     </select>
     <p class="field-hint">The proxy impersonates the admin as this Kubernetes group. Read-only needs a ClusterRoleBinding, which the Kubernetes page can create.</p>
   </div>
+  <div class="field-card check-card">
+    <label class="check-row"><input id="k8s_workloads" type="checkbox"> Admin access to Kubernetes HTTPS workloads</label>
+    <p class="field-hint">Requires the operator option. Allows the admin to reach every default <code>tag:k8s</code> proxy on tcp 443, including Headlamp and other published apps. Custom tags and other ports need separate grants; application login is still required.</p>
+  </div>
 </div>
 
 <h3 class="group-title">🔑 SSH and tests</h3>

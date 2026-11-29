@@ -70,6 +70,15 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan["action"], "mount")
         self.assertEqual(plan["node"]["uuid"], "aaaa-bbbb")
 
+    def test_refuses_to_hide_existing_data_before_format_or_mount(self) -> None:
+        for devices, selected in (([sd_card(), blank_nvme()], "auto"),
+                                  ([sd_card(), prepared_nvme()], "auto"),
+                                  ([sd_card(), blank_nvme()], "/dev/nvme0n1")):
+            with self.subTest(selected=selected, devices=devices):
+                with self.assertRaisesRegex(disk.PlanError, "contains data"):
+                    disk.make_plan(devices, selected, PATH, "longhorn", nvme_only=True,
+                                   root_fallback=True, path_has_data=True)
+
     def test_an_existing_mount_is_reported_as_present(self) -> None:
         plan = disk.make_plan([sd_card(), prepared_nvme(PATH)], "auto", PATH, "longhorn")
         self.assertEqual(plan["action"], "present")

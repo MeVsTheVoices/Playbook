@@ -14,6 +14,9 @@ compare the entire manifest against the live cluster before deploying. It uses
 and enables the VPN. The existing suite was applied with kubectl, not installed
 as a Helm release. Choose kubectl apply for it; this does not create a Helm
 release or prune resources. Do not mix it with a Helm-managed release.
+The preset includes application readiness probes. The upstream chart leaves
+several probes disabled by default; readiness checks do not restart containers
+or prove that the applications are configured.
 
 Use Refresh chart source after Playbook updates the pinned wrapper; it preserves
 saved values and target without deploying. Preview and compare before applying.

@@ -27,5 +27,9 @@
 		<span class="step-index">5</span>
 		<p><strong>Save and check.</strong> Tailscale rejects a policy if its tests fail. Deny tests can only pass after the default allow-all grant is removed. Tags keep rules working when a reimaged node gets a new tailnet IP.</p>
 	</article>
+	<article class="guide-step">
+		<span class="step-index">6</span>
+		<p><strong>Device identity reporting.</strong> Enable Device Identity Collection in the Tailscale admin console as well as on each node. It may send device identifiers and does not add posture restrictions; existing clients may need a later reconnect. Playbook does not reconnect them automatically.</p>
+	</article>
 	</div>
 </details>

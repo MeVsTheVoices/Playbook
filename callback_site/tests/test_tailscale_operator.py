@@ -258,6 +258,18 @@ class TailscaleOperatorPolicyTests(BaseCallbackSiteTest):
         self.assertFalse(build_policy({**self.BASE, "k8s_operator": True, "k8s_api_role": "root"})["ok"])
         self.assertFalse(build_policy({**self.BASE, "k8s_operator": True, "homelab_tag": "tag:k8s"})["ok"])
 
+    def test_https_workload_access_is_explicit_and_requires_operator(self) -> None:
+        plain = build_policy({**self.BASE, "k8s_operator": True})["policy"]
+        self.assertFalse(any(g["dst"] == ["tag:k8s"] for g in plain["grants"]))
+        result = build_policy({**self.BASE, "k8s_operator": True, "k8s_workloads": True})
+        self.assertTrue(result["ok"], result["errors"])
+        policy = result["policy"]
+        self.assertIn({"src": ["group:admins"], "dst": ["tag:k8s"], "ip": ["tcp:443"]}, policy["grants"])
+        self.assertIn({"src": "group:admins", "proto": "tcp", "accept": ["tag:k8s:443"]}, policy["tests"])
+        invalid = build_policy({**self.BASE, "k8s_workloads": True})
+        self.assertFalse(invalid["ok"])
+        self.assertIn("requires", invalid["errors"][0])
+
 
 class KubernetesRbacBindingTests(BaseCallbackSiteTest):
     URL = "/api/kubernetes/rbac/bindings"

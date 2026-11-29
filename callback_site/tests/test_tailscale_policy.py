@@ -286,6 +286,7 @@ class TailscalePolicyApiAndPageTests(BaseCallbackSiteTest):
         self.assertNotIn("Save Tailscale API Settings", html)
         for field in ("traffic", "pi_servers", "extra_ports", "subnets", "subnet_access", "exit_node", "ssh", "ssh_root", "ssh_user", "tests", "deny_tests", "admin_members"):
             self.assertIn(f'id="{field}"', html, field)
+        self.assertIn('id="k8s_workloads"', html)
 
     def test_homelab_tag_default_is_the_real_tag_not_derived_from_the_rack_name(self) -> None:
         self.client.post("/api/settings", json={"rack_name": "Rack Prime"})
@@ -305,7 +306,7 @@ class TailscalePolicyApiAndPageTests(BaseCallbackSiteTest):
 
     def test_apply_guide_covers_the_rollout_gotchas(self) -> None:
         guide = self.client.get("/fragments/tailscale-acl/apply-guide").get_data(as_text=True)
-        for phrase in ("tagOwners", "first advertised", "--ssh", "allow-all"):
+        for phrase in ("tagOwners", "first advertised", "--ssh", "allow-all", "Device Identity Collection"):
             self.assertIn(phrase, guide)
         page = self.client.get("/tailscale-acl").get_data(as_text=True)
         self.assertLess(page.index('id="acl-apply-guide-section"'), page.index('id="acl-inputs-section"'))
@@ -323,3 +324,30 @@ check(guide.open && guide.textContent.includes("Merge, do not replace"), "guide 
         self.assertNotIn("rpi5_tag", script)
         self.assertNotIn("pi5_subnets", script)
         self.assertNotIn("tailscale_api_key", script)
+
+    def test_workload_option_is_sent_and_restored_in_browser(self) -> None:
+        inputs = self.client.get("/fragments/tailscale-acl/inputs").get_data(as_text=True)
+        output = self.client.get("/fragments/tailscale-acl/output").get_data(as_text=True)
+        bootstrap = """
+document.getElementById("acl-inputs-section").innerHTML = %s;
+document.getElementById("acl-output-section").innerHTML = %s;
+localStorage.removeItem("tailscale-acl-draft-v2");
+let sent;
+window.fetch = async (_, options) => {
+  sent = JSON.parse(options.body);
+  return {json: async () => ({ok: true, policy_text: "{}", warnings: [], rules: [],
+    summary: {tags: [], grants: 0, routes: 0, tests: 0}})};
+};
+""" % (json.dumps(inputs), json.dumps(output))
+        self.browser_probe("/tailscale-acl", ["tailscale_acl.js"], bootstrap, """
+bindAclInputEvents();
+document.getElementById("k8s_operator").checked = true;
+document.getElementById("k8s_workloads").checked = true;
+await generatePolicy();
+check(sent.k8s_operator && sent.k8s_workloads, "workload option reaches the policy endpoint");
+document.getElementById("k8s_workloads").checked = false;
+restoreAclDraft();
+check(document.getElementById("k8s_workloads").checked, "workload choice restored");
+resetToDefaults();
+check(!document.getElementById("k8s_workloads").checked, "workload access is off by default");
+""")

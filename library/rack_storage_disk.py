@@ -16,6 +16,7 @@ description:
     and returns the mount path with the disk's UUID and by-id names.
   - Never touches a disk that has partitions, a filesystem or a mount. The one exception is a filesystem that
     already carries I(label), which is reused and only mounted, so reruns change nothing.
+  - Refuses to mount over a nonempty directory, except when retaining the existing allowed root filesystem.
 options:
   path:
     description: Mount point, for example /var/lib/longhorn.
@@ -200,6 +201,13 @@ def make_plan(devices, device, path, label, nvme_only=False, root_fallback=False
             raise PlanError("%s is mounted from %s, which is not an NVMe disk" % (path, mounted[0]["name"]))
         return {"action": "present", "node": mounted[0], "disk": mounted[1]}
 
+    root = root_of(nodes) if root_fallback else None
+    use_root = can_use_root(root, nvme_only)
+    if path_has_data:
+        if device == "auto" and use_root:
+            return {"action": "root", "node": root[0], "disk": root[1]}
+        raise PlanError("%s contains data; refusing to mount another filesystem over it" % path)
+
     def labelled(disk_filter):
         return next(
             ((n, d) for n, d in nodes if n.get("fstype") and n.get("label") == label and not mounts_of(n) and disk_filter(d)),
@@ -221,12 +229,6 @@ def make_plan(devices, device, path, label, nvme_only=False, root_fallback=False
     hit = labelled(lambda d: d.get("type") == "disk" and allowed(d))
     if hit:
         return {"action": "mount", "node": hit[0], "disk": hit[1]}
-
-    root = root_of(nodes) if root_fallback else None
-    use_root = can_use_root(root, nvme_only)
-    if use_root and path_has_data:
-        # Formatting a newly added disk and mounting it here would hide the data already in the directory.
-        return {"action": "root", "node": root[0], "disk": root[1]}
 
     spare = [d for d in devices if is_spare(d) and allowed(d)]
     if not spare and use_root:

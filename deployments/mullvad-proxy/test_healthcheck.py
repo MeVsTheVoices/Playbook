@@ -1,8 +1,11 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
+
+import yaml
 
 
 SCRIPT = Path(__file__).with_name("healthcheck.sh")
@@ -71,6 +74,26 @@ class HealthCheckTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("test-password", result.stdout + result.stderr)
                 self.assertEqual(self.check("route").returncode, 0)
+
+    def test_overlays_set_each_named_exit_without_losing_auth(self):
+        if not shutil.which("kubectl"):
+            self.skipTest("kubectl is required to render the proxy overlays")
+        rendered = subprocess.run(
+            ["kubectl", "kustomize", str(SCRIPT.parent)],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        deployments = {
+            obj["metadata"]["name"]: obj
+            for obj in yaml.safe_load_all(rendered.stdout)
+            if obj and obj.get("kind") == "Deployment"
+        }
+        for location, address in (("los-angeles", "100.92.247.43"), ("seattle", "100.96.176.46")):
+            pod = deployments[f"mullvad-proxy-{location}"]["spec"]["template"]["spec"]
+            sidecar = next(c for c in pod["containers"] if c["name"] == "tailscale")
+            env = {item["name"]: item for item in sidecar["env"]}
+            self.assertIn(f"--exit-node={address}", env["TS_EXTRA_ARGS"]["value"])
+            self.assertEqual(env["TS_AUTHKEY"]["valueFrom"]["secretKeyRef"]["name"], "mullvad-proxy-tailscale")
+            self.assertIn("readinessProbe", sidecar)
 
 
 if __name__ == "__main__":

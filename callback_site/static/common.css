@@ -63,10 +63,20 @@ body {
 }
 
 .sidebar-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
   font-size: 0.95rem;
   font-weight: 700;
   color: #f8fafc;
   letter-spacing: 0.02em;
+}
+
+.sidebar-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 0.3rem;
+  flex: none;
 }
 
 .sidebar-subtitle {

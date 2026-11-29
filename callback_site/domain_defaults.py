@@ -409,7 +409,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
                 "input_type": "select",
                 "options": ["unchanged", "true", "false"],
                 "default": "unchanged",
-                "hint": "Opt in to identity reporting without changing access rules. Tailscale may collect device identifiers; an existing client may need a later reconnect.",
+                "hint": "Opt in to identity reporting without changing access rules. Enable Device Identity Collection in the Tailscale admin console too. Tailscale may collect device identifiers; an existing client may need a later reconnect.",
                 "required": False,
             },
         ],

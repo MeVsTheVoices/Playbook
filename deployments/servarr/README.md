@@ -8,6 +8,8 @@ from `https://charts.kubito.dev` by Helm; its downloaded cache is not committed.
 Local values preserve the existing applications, Tailscale ingresses, and PVC
 bindings. Local patches add qBittorrent's Tailscale sidecar and VPN guard; Seerr
 keeps its non-root security context. Secrets and PVCs remain separately managed.
+The Kubby preset adds readiness checks for each application. Upstream leaves
+several probes disabled; these checks do not automatically restart the apps.
 
 The original Kustomize source was not found. If it is recovered, reconcile it
 with this overlay before using it: another apply could overwrite these patches.

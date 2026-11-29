@@ -103,6 +103,7 @@ owners/mixins; avoid page-specific copies of the shell or controls.
 - Optional Pi 5 Longhorn provisioning for k3s nodes, with a configurable storage path so a later SD-boot to NVMe-boot/storage move can be handled by changing the path value instead of rewriting the workflow.
 - New SD/cloud-image and UEFI deployments install NFS client support by default (`nfs-common` on Debian/Ubuntu, `nfs-utils` on Rocky). Disable **Cloud-Init Settings > NFS Client** when preparing media, or set `CLOUD_INIT_INSTALL_NFS_CLIENT=false` when using the SD preparation script. Disabling it does not uninstall an existing package; the separate Longhorn profile still installs its required `nfs-common`.
 - The Tailscale bootstrap and Node Ops Tailscale module can opt a device into identity reporting for posture integrations. This may send device identifiers such as serial numbers to Tailscale and does not create access restrictions. Enable Device Identity Collection in the Tailscale admin console as well; existing clients may need a later reconnect before collection starts. Node Ops changes only the requested preference and never reconnects automatically. See [Tailscale's identity collection documentation](https://tailscale.com/docs/features/access-control/device-management/how-to/manage-identity).
+- A device can be opted in yet return no serial. Tailscale 1.104.7 reads Linux serials from SMBIOS; Raspberry Pis without SMBIOS may have a device-tree serial but return none to Tailscale. Check the collection status in the Tailscale admin console; do not assume the preference alone confirms collection. See [Tailscale's Linux serial collection implementation](https://github.com/tailscale/tailscale/blob/v1.104.7/posture/serialnumber_notmacos.go).
 
 ### Node Ops: Linux Package Manager
 
@@ -278,12 +279,34 @@ Open:
 - Longhorn is intentionally wired as an optional Pi 5 profile for now. Longhorn data lives only on NVMe, whether the node boots from an SD card or from NVMe.
 - A Pi flashed with **This is an NVMe boot disk** has a partition labelled `longhorn` on the boot NVMe, which `auto` mounts. One flashed without it (see [Booting a Pi 5 from NVMe](#nvme-boot)) has no spare disk, so `auto` keeps the storage path as a plain directory on that boot NVMe and still labels the node for Longhorn. An SD card or USB root is never used. If a second NVMe is fitted later, it is formatted only while the directory is still empty; a directory already holding replicas is kept.
 - The Storage Disk input defaults to `auto`: the `rack_storage_disk` Ansible module (`library/`) partitions, formats and mounts the single blank NVMe disk at the storage path (`/var/lib/longhorn`) by UUID, or reuses one already labelled `longhorn`. Disks that already hold data are never touched. With `rack_node_longhorn_nvme_only` (default `true`) a non-NVMe disk or `none` fails the run instead of putting data on the SD card.
+- The disk module refuses to mount over a nonempty directory. Delta already had live Longhorn engine files on its SD-backed default path, so its NVMe is mounted separately at `/var/lib/longhorn/nvme` and registered as an explicit Longhorn disk; do not add the default-disk label or mount over the active directory. This exceptional registration is not automated by the standard profile. Check the NVMe mount and Longhorn disk status after reboot.
 - Longhorn must run with `defaultSettings.createDefaultDiskLabeledNodes: true`, so only nodes labelled `node.longhorn.io/create-default-disk=true` get a disk. The profile adds that label from the node itself, through its kubelet credentials, only after the NVMe is mounted. Never label a node by hand before its NVMe is mounted, or Longhorn creates the disk on the SD card. Nodes without NVMe (for example an x86 control-plane node) still run Longhorn components but store no replicas.
 - The chart is written only on a K3s server node, so on a worker the module prepares the node (iSCSI, storage path) and skips the chart.
 - The Longhorn profile installs `open-iscsi`, `nfs-common`, `cryptsetup`, and `dmsetup`, and loads `dm_crypt` now and at boot. To prepare prerequisites without touching disks or deploying the chart, run the `longhorn-prerequisites` Ansible tag with `provision_profile=longhorn`; it also supports Debian/Ubuntu x86 nodes. The dashboard's full Longhorn profile remains Pi 5 only.
 - If the K3s server is not a Pi 5, install Longhorn separately through a saved Helm configuration on the Kubernetes dashboard; applying the Pi worker profile alone does not install it. Set `defaultSettings.createDefaultDiskLabeledNodes: true` in its values. Verify the [Longhorn node prerequisites](https://longhorn.io/docs/latest/deploy/install/) on every node running Longhorn workloads, including the control plane.
 - Before applying the Longhorn profile, confirm the K3s API server and every kubelet are on compatible versions; a kubelet must not be newer than the API server. Then select the Longhorn profile for the Pi 5 nodes in Node Ops and apply it. Longhorn is not installed by `site.yml` unless the profile is explicitly selected.
 - The Kubernetes dashboard reports Longhorn pod readiness, excluding successfully completed pods. This is not a check of Longhorn node, disk, or volume health.
+
+### Longhorn backups to an NFS NAS
+
+1. Prepare a dedicated NFSv4 export on a separate NAS and grant the Longhorn
+   nodes the access and write permissions it needs. Each node that may run
+   backup work needs an NFS client; the Longhorn prerequisites install one.
+2. In Longhorn **Backup and Restore > Backup Targets**, configure the default
+   target as `nfs://NAS-IP:/export/longhorn`. A direct Tailscale NAS address
+   can be used instead of the LAN address: allow TCP 2049 from the nodes in
+   the tailnet policy, and verify routing, the NAS firewall and the actual
+   source addresses used by the export. For a subnet-routed NAS, also verify
+   route advertisement and acceptance. Use an IP unless DNS resolution works
+   from Longhorn backup workloads; host MagicDNS alone is not proof.
+3. Confirm the target is available, make a test backup, and restore it into a
+   separate volume. Configure and assign a recurring **backup** job with a
+   reviewed schedule and retention. Longhorn manages backup retention; do not
+   delete backupstore files with a NAS retention policy.
+
+Longhorn backups are separate from K3s etcd snapshots. NFS and Tailscale do
+not replace an independent backup and tested restore. No target or schedule is
+created automatically. See [Longhorn backup targets](https://longhorn.io/docs/1.13.0/snapshots-and-backups/backup-and-restore/set-backup-target/).
 
 ## Architecture
 
@@ -965,13 +988,23 @@ settings on every server. The S3 secret key is redacted in run records. Restore
 with `k3s server --cluster-reset --cluster-reset-restore-path=<snapshot>` on one
 server (add the `--etcd-s3-*` flags to restore from S3), then rejoin the others.
 
+Existing K3s clusters can enable encryption of Kubernetes Secrets at rest with
+the version-specific [K3s HA secrets-encryption procedure](https://docs.k3s.io/cli/secrets-encrypt).
+This is a cluster-wide migration, not a per-node checkbox: first verify quorum,
+DNS and backups, preserve the encryption configuration securely with restore
+material, and restart servers one at a time as directed by K3s. Verify matching
+encryption hashes and completion of reencryption. Encryption does not protect
+Secrets from authorized API clients or replace RBAC and backups. Do not enable
+the dashboard's first-boot security baseline on a single server in an
+unencrypted cluster.
+
 <a id="backup-target"></a>
 #### 🗄️ S3 backup target (small office)
 
 The **S3 Backup Target (Garage)** Node Ops module turns a Pi 5, Pi 4 or x86_64
 node into a single-node [Garage](https://garagehq.deuxfleurs.fr/) S3 store under
 Docker (`garage.service`, data in `/srv/garage` by default). Put it on a node
-that is not a K3s server (a worker such as charlie, or a NAS-like box), ideally
+that is not a K3s server (a worker such as delta, or a NAS-like box), ideally
 on its own disk. It listens on the node's Tailscale IP, port 3900, over plain
 HTTP; WireGuard encrypts the traffic.
 
@@ -1115,6 +1148,11 @@ more device, and kubectl talks to `https://<hostname>.<tailnet>`.
 | 3 | Tailscale admin → Trust credentials | Create an **OAuth client** with *Devices Core*, *Auth Keys* and *Services* write scopes, tagged `tag:k8s-operator`. |
 | 4 | `/kubernetes` | Paste the client ID and secret and choose **Install operator**. Upgrades can leave both blank. |
 | 5 | Your laptop | `tailscale configure kubeconfig <hostname>`, then `kubectl get nodes`. The first call is slow while the proxy fetches its certificate. |
+
+For private HTTPS apps such as Headlamp, the ACL planner also offers an opt-in
+admin grant to all default `tag:k8s` proxies on tcp 443. Merge it into the
+existing policy, not over it; custom proxy tags and other ports need separate
+grants. Application authentication remains necessary.
 
 > 🔐 **The secret never sticks around.** It goes into a 0600 values file for
 > that one Helm run and is never saved by the dashboard. The chart keeps its

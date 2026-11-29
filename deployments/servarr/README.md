@@ -5,11 +5,14 @@ The [upstream overlay](upstream/) renders the public
 at chart version 1.5.2. Its rendered resources were verified against the
 previous 1.3.0 deployment. The chart is fetched
 from `https://charts.kubito.dev` by Helm; its downloaded cache is not committed.
-Local values preserve the existing applications, Tailscale ingresses, and PVC
-bindings. Local patches add qBittorrent's Tailscale sidecar and VPN guard; Seerr
-keeps its non-root security context. Secrets and PVCs remain separately managed.
-The Kubby preset adds readiness checks for each application. Upstream leaves
-several probes disabled; these checks do not automatically restart the apps.
+The overlay defines all ten workloads, eight Tailscale ingresses, and ten
+Longhorn PVCs; no existing PVCs are required. Local patches add qBittorrent's
+Tailscale sidecar and VPN guard; Seerr keeps its non-root security context.
+The Tailscale auth Secret payload remains separately managed. App config PVCs
+request 800Mi; Jellyfin's config PVC requests 2Gi and shared media PVC requests
+64Gi.
+Radarr and Lidarr use `/ping` liveness checks; Cleanuparr uses a TCP liveness
+check. Liveness failures restart containers; readiness failures alone do not.
 
 The original Kustomize source was not found. If it is recovered, reconcile it
 with this overlay before using it: another apply could overwrite these patches.
@@ -31,6 +34,8 @@ cluster DNS, whose upstream may not use Mullvad.
 The sidecar reads `client_secret` from the `tailscale-mullvad-oauth` Secret
 in the `servarr` namespace. Its OAuth credential requires Auth Keys write
 access and the `tag:needs-exit` tag. The Secret also stores `client_id`.
+Local credential files can be kept in the ignored `upstream/.secrets/`
+directory; they are not automatically loaded into Kubernetes or the chart.
 Keep both values out of Git and command arguments. To create or replace the
 Secret using protected files without trailing newlines:
 
@@ -47,11 +52,14 @@ revoke the old credential in Tailscale. Restarting briefly interrupts service.
 
 In Kubernetes > Helm, import **Servarr (media suite)** and select **Load
 existing Kubby preset**. Save, preview, and use **Compare live (kubectl)** to
-review the differences before confirming deployment. The preset uses `kubectl apply` without
-pruning, existing PVCs, and the VPN. It does not create a Helm release or take
-ownership of existing resources; the dashboard refuses to apply Helm-owned
-resources, PVCs or Secrets. Never switch deployment methods without planning
-ownership and backing up data. Deployment submission does not wait for
+review the differences before confirming deployment. The preset uses
+`kubectl apply` without pruning, existing PVCs, and the VPN. It does not create
+a Helm release or take ownership of existing resources; the dashboard refuses
+to apply Helm-owned resources, PVCs or Secrets. This overlay renders ten PVCs,
+so use its Kustomize/Helm deployment path; using the preset requires
+pre-creating all claims and configuring `existingClaim` values. Never switch
+deployment methods without planning ownership and backing up data. Deployment
+submission does not wait for
 rollouts: check all workloads and VPN egress afterward.
 
 For new installations, Helm install/upgrade is available and the VPN is off by
@@ -78,8 +86,8 @@ PyYAML. Render and validate before inspecting the Kubernetes diff. The chart
 version is pinned in [upstream/kustomization.yaml](upstream/kustomization.yaml);
 to adopt a newer upstream release, change that version and repeat this
 procedure. The validator rejects missing VPN protection, unexpected workloads,
-namespace changes, PVC changes, missing ingresses, and loss of Seerr's
-security context; it does not replace reviewing the entire diff.
+namespace changes, unexpected PVCs or storage sizes, missing ingresses, and
+loss of Seerr's security context; it does not replace reviewing the entire diff.
 
 ```sh
 set -eu
@@ -100,9 +108,9 @@ kubectl apply -n servarr -f "$manifest"
 kubectl rollout status -n servarr deployment/servarr-qbittorrent --timeout=5m
 ```
 
-Never use `--prune` here: PVCs and other existing resources are managed
-separately. Check all suite rollouts after changes and verify qBittorrent's
-actual egress:
+Never use `--prune` here: PVCs contain persistent data and should only be
+removed deliberately. Check all suite rollouts after changes and verify
+qBittorrent's actual egress:
 
 ```sh
 kubectl get deployments -n servarr

@@ -1,12 +1,18 @@
 jellyfin:
+  enableDLNA: false
   readinessProbe:
     enabled: true
     timeoutSeconds: 3
   persistence:
     config:
-      existingClaim: servarr-jellyfin-config
+      enabled: true
+      storageClass: longhorn
+      size: 2Gi
     media:
-      existingClaim: servarr-jellyfin-media
+      enabled: true
+      storageClass: longhorn
+      accessMode: ReadWriteMany
+      size: 64Gi
   extraEnvVars:
     - name: TZ
       value: America/Los_Angeles
@@ -26,7 +32,9 @@ sonarr:
   env:
     TZ: America/Los_Angeles
   persistence:
-    existingClaim: servarr-sonarr
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
   ingress:
     enabled: true
     className: tailscale
@@ -38,6 +46,12 @@ sonarr:
         secretName: sonarr-tls
 
 radarr:
+  livenessProbe:
+    httpGet: {path: /ping, port: http}
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
   readinessProbe:
     httpGet: {path: /ping, port: http}
     periodSeconds: 15
@@ -45,7 +59,9 @@ radarr:
   env:
     TZ: America/Los_Angeles
   persistence:
-    existingClaim: servarr-radarr
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
   ingress:
     enabled: true
     className: tailscale
@@ -64,7 +80,9 @@ prowlarr:
   env:
     TZ: America/Los_Angeles
   persistence:
-    existingClaim: servarr-prowlarr
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
   ingress:
     enabled: true
     className: tailscale
@@ -83,7 +101,9 @@ qbittorrent:
   env:
     TZ: America/Los_Angeles
   persistence:
-    existingClaim: servarr-qbittorrent
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
   ingress:
     enabled: true
     className: tailscale
@@ -102,7 +122,9 @@ bazarr:
   env:
     TZ: America/Los_Angeles
   persistence:
-    existingClaim: servarr-bazarr
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
 
 seerr:
   readinessProbe:
@@ -110,7 +132,9 @@ seerr:
     periodSeconds: 15
     timeoutSeconds: 3
   persistence:
-    existingClaim: servarr-seerr
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
   podSecurityContext:
     fsGroup: 1000
     fsGroupChangePolicy: OnRootMismatch
@@ -140,6 +164,57 @@ flaresolverr:
     timeoutSeconds: 3
 
 lidarr:
-  enabled: false
+  enabled: true
+  livenessProbe:
+    httpGet: {path: /ping, port: http}
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    httpGet: {path: /ping, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: lidarr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [lidarr]
+        secretName: lidarr-tls
+
 cleanuparr:
-  enabled: false
+  enabled: true
+  livenessProbe:
+    tcpSocket: {port: http}
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readinessProbe:
+    tcpSocket: {port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+  env:
+    TZ: America/Los_Angeles
+  persistence:
+    enabled: true
+    storageClass: longhorn
+    size: 800Mi
+  ingress:
+    enabled: true
+    className: tailscale
+    hosts:
+      - host: cleanuparr
+        paths: [{path: /, pathType: Prefix}]
+    tls:
+      - hosts: [cleanuparr]
+        secretName: cleanuparr-tls

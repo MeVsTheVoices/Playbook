@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from verify_render import APPS, verify
+from verify_render import APPS, PVC_ACCESS_MODES, PVC_SIZES, verify
 
 
 HERE = Path(__file__).resolve().parent
@@ -28,7 +28,9 @@ def example():
     objects = [qb]
     claims = {
         "bazarr": ["servarr-bazarr", "servarr-jellyfin-media"],
+        "cleanuparr": ["servarr-cleanuparr", "servarr-jellyfin-media"],
         "jellyfin": ["servarr-jellyfin-config", "servarr-jellyfin-media"],
+        "lidarr": ["servarr-lidarr", "servarr-jellyfin-media"],
         "prowlarr": ["servarr-prowlarr"],
         "radarr": ["servarr-radarr", "servarr-jellyfin-media"],
         "seerr": ["servarr-seerr"],
@@ -41,19 +43,112 @@ def example():
         if app == "seerr":
             pod_spec["securityContext"] = {"runAsUser": 1000, "fsGroup": 1000, "runAsNonRoot": True}
             pod_spec["containers"] = [{"name": "servarr", "securityContext": {"capabilities": {"drop": ["ALL"]}}}]
+        elif app == "radarr":
+            pod_spec["containers"] = [{
+                "name": "servarr",
+                "env": [{"name": "TZ", "value": "America/Los_Angeles"}],
+                "livenessProbe": {
+                    "httpGet": {"path": "/ping", "port": "http"},
+                    "initialDelaySeconds": 60,
+                    "periodSeconds": 30,
+                    "timeoutSeconds": 5,
+                    "failureThreshold": 3,
+                },
+            }]
+        elif app == "lidarr":
+            pod_spec["containers"] = [{
+                "name": "servarr",
+                "env": [{"name": "TZ", "value": "America/Los_Angeles"}],
+                "livenessProbe": {
+                    "httpGet": {"path": "/ping", "port": "http"},
+                    "initialDelaySeconds": 60,
+                    "periodSeconds": 30,
+                    "timeoutSeconds": 5,
+                    "failureThreshold": 3,
+                },
+                "readinessProbe": {
+                    "httpGet": {"path": "/ping", "port": "http"},
+                    "periodSeconds": 15,
+                    "timeoutSeconds": 3,
+                },
+            }]
+        elif app == "cleanuparr":
+            pod_spec["containers"] = [{
+                "name": "servarr",
+                "env": [{"name": "TZ", "value": "America/Los_Angeles"}],
+                "livenessProbe": {
+                    "tcpSocket": {"port": "http"},
+                    "initialDelaySeconds": 60,
+                    "periodSeconds": 30,
+                    "timeoutSeconds": 5,
+                    "failureThreshold": 3,
+                },
+                "readinessProbe": {
+                    "tcpSocket": {"port": "http"},
+                    "periodSeconds": 15,
+                    "timeoutSeconds": 3,
+                },
+            }]
         objects.append({
             "kind": "Deployment",
             "metadata": {"name": f"servarr-{app}", "namespace": "servarr"},
             "spec": {"template": {"spec": pod_spec}},
         })
-    for app in ("jellyfin", "sonarr", "radarr", "prowlarr", "qbittorrent", "seerr"):
-        objects.append({"kind": "Ingress", "metadata": {"name": f"servarr-{app}", "namespace": "servarr"}})
+    for app in ("jellyfin", "sonarr", "radarr", "prowlarr", "qbittorrent", "seerr", "lidarr", "cleanuparr"):
+        ingress = {"kind": "Ingress", "metadata": {"name": f"servarr-{app}", "namespace": "servarr"}}
+        if app in ("lidarr", "cleanuparr"):
+            ingress["spec"] = {
+                "ingressClassName": "tailscale",
+                "tls": [{"hosts": [app], "secretName": f"{app}-tls"}],
+                "rules": [{
+                    "host": app,
+                    "http": {"paths": [{
+                        "path": "/",
+                        "pathType": "Prefix",
+                        "backend": {"service": {
+                            "name": f"servarr-{app}",
+                            "port": {"number": 8686 if app == "lidarr" else 11011},
+                        }},
+                    }]},
+                }],
+            }
+        objects.append(ingress)
+    for name, size in PVC_SIZES.items():
+        objects.append({
+            "kind": "PersistentVolumeClaim",
+            "metadata": {"name": name, "namespace": "servarr"},
+            "spec": {
+                "storageClassName": "longhorn",
+                "accessModes": PVC_ACCESS_MODES[name],
+                "resources": {"requests": {"storage": size}},
+            },
+        })
     return objects
 
 
 class VerifyRenderTests(unittest.TestCase):
     def test_accepts_required_resources(self):
         verify(example())
+
+    def test_rejects_missing_or_misconfigured_new_ingresses(self):
+        for app in ("lidarr", "cleanuparr"):
+            for change in ("missing", "class", "host", "tls", "backend", "port"):
+                objects = example()
+                ingress = next(obj for obj in objects if obj["kind"] == "Ingress" and obj["metadata"]["name"] == f"servarr-{app}")
+                if change == "missing":
+                    objects.remove(ingress)
+                elif change == "class":
+                    ingress["spec"]["ingressClassName"] = "other"
+                elif change == "host":
+                    ingress["spec"]["rules"][0]["host"] = "other"
+                elif change == "tls":
+                    ingress["spec"]["tls"] = []
+                elif change == "backend":
+                    ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] = "other"
+                else:
+                    ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["port"]["number"] = 1
+                with self.subTest(app=app, change=change), self.assertRaises(ValueError):
+                    verify(objects)
 
     def test_rejects_missing_or_weakened_guard(self):
         for change in ("missing", "changed"):
@@ -65,6 +160,75 @@ class VerifyRenderTests(unittest.TestCase):
                 init[0]["command"][-1] = "true"
             with self.subTest(change=change), self.assertRaises(ValueError):
                 verify(objects)
+
+    def test_rejects_missing_or_changed_application_probes(self):
+        for app, probe_name in (
+            ("radarr", "livenessProbe"),
+            ("lidarr", "livenessProbe"),
+            ("lidarr", "readinessProbe"),
+            ("cleanuparr", "livenessProbe"),
+            ("cleanuparr", "readinessProbe"),
+        ):
+            for change in ("missing", "changed"):
+                objects = copy.deepcopy(example())
+                deployment = next(obj for obj in objects if obj["metadata"]["name"] == f"servarr-{app}")
+                container = deployment["spec"]["template"]["spec"]["containers"][0]
+                probe = container[probe_name]
+                if change == "missing":
+                    del container[probe_name]
+                elif "httpGet" in probe:
+                    probe["httpGet"]["path"] = "/"
+                else:
+                    probe["tcpSocket"]["port"] = 1
+                with self.subTest(app=app, probe=probe_name, change=change), self.assertRaises(ValueError):
+                    verify(objects)
+
+    def test_rejects_missing_or_changed_new_app_timezone(self):
+        for app in ("lidarr", "cleanuparr"):
+            for change in ("missing", "changed"):
+                objects = copy.deepcopy(example())
+                deployment = next(obj for obj in objects if obj["metadata"]["name"] == f"servarr-{app}")
+                env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+                if change == "missing":
+                    env.clear()
+                else:
+                    env[0]["value"] = "Europe/London"
+                with self.subTest(app=app, change=change), self.assertRaises(ValueError):
+                    verify(objects)
+
+    def test_rejects_missing_new_configuration_claim(self):
+        objects = example()
+        objects = [
+            obj for obj in objects
+            if not (
+                obj["kind"] == "PersistentVolumeClaim"
+                and obj["metadata"]["name"] == "servarr-jellyfin-media"
+            )
+        ]
+        with self.assertRaises(ValueError):
+            verify(objects)
+
+    def test_rejects_pvc_outside_configured_storage(self):
+        objects = copy.deepcopy(example())
+        pvc = next(
+            obj for obj in objects
+            if obj["kind"] == "PersistentVolumeClaim"
+            and obj["metadata"]["name"] == "servarr-jellyfin-media"
+        )
+        pvc["spec"]["resources"]["requests"]["storage"] = "10Gi"
+        with self.assertRaises(ValueError):
+            verify(objects)
+
+    def test_rejects_changed_media_access_mode(self):
+        objects = copy.deepcopy(example())
+        pvc = next(
+            obj for obj in objects
+            if obj["kind"] == "PersistentVolumeClaim"
+            and obj["metadata"]["name"] == "servarr-jellyfin-media"
+        )
+        pvc["spec"]["accessModes"] = ["ReadWriteOnce"]
+        with self.assertRaises(ValueError):
+            verify(objects)
 
     def test_rejects_changed_identity_storage_or_namespace(self):
         for change in ("uid", "claim", "namespace", "extra", "ingress", "seerr"):

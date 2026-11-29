@@ -8,8 +8,27 @@ import yaml
 
 
 HERE = Path(__file__).resolve().parent
-APPS = {"bazarr", "flaresolverr", "jellyfin", "prowlarr", "qbittorrent", "radarr", "seerr", "sonarr"}
-ALLOWED_KINDS = {"ServiceAccount", "Service", "Deployment", "Ingress"}
+APPS = {
+    "bazarr", "cleanuparr", "flaresolverr", "jellyfin", "lidarr",
+    "prowlarr", "qbittorrent", "radarr", "seerr", "sonarr",
+}
+ALLOWED_KINDS = {"PersistentVolumeClaim", "ServiceAccount", "Service", "Deployment", "Ingress"}
+PVC_SIZES = {
+    "servarr-bazarr": "800Mi",
+    "servarr-cleanuparr": "800Mi",
+    "servarr-jellyfin-config": "2Gi",
+    "servarr-jellyfin-media": "64Gi",
+    "servarr-lidarr": "800Mi",
+    "servarr-prowlarr": "800Mi",
+    "servarr-qbittorrent": "800Mi",
+    "servarr-radarr": "800Mi",
+    "servarr-seerr": "800Mi",
+    "servarr-sonarr": "800Mi",
+}
+PVC_ACCESS_MODES = {
+    name: ["ReadWriteMany"] if name == "servarr-jellyfin-media" else ["ReadWriteOnce"]
+    for name in PVC_SIZES
+}
 
 
 def verify(objects):
@@ -25,12 +44,47 @@ def verify(objects):
     if len(names) != len(APPS) or set(names) != {f"servarr-{app}" for app in APPS}:
         raise ValueError("rendered deployments do not match the existing suite")
     ingress_names = {obj["metadata"]["name"] for obj in objects if obj["kind"] == "Ingress"}
-    if ingress_names != {f"servarr-{app}" for app in ("jellyfin", "sonarr", "radarr", "prowlarr", "qbittorrent", "seerr")}:
+    if ingress_names != {f"servarr-{app}" for app in ("jellyfin", "sonarr", "radarr", "prowlarr", "qbittorrent", "seerr", "lidarr", "cleanuparr")}:
         raise ValueError("rendered ingress resources do not match the existing suite")
+    for app, port in (("lidarr", 8686), ("cleanuparr", 11011)):
+        ingress = next(obj for obj in objects if obj["kind"] == "Ingress" and obj["metadata"]["name"] == f"servarr-{app}")
+        spec = ingress.get("spec", {})
+        rules = spec.get("rules") or []
+        paths = rules[0].get("http", {}).get("paths", []) if len(rules) == 1 else []
+        if (
+            spec.get("ingressClassName") != "tailscale"
+            or len(rules) != 1
+            or rules[0].get("host") != app
+            or spec.get("tls") != [{"hosts": [app], "secretName": f"{app}-tls"}]
+            or len(paths) != 1
+            or paths[0].get("path") != "/"
+            or paths[0].get("pathType") != "Prefix"
+            or paths[0].get("backend", {}).get("service", {}).get("name") != f"servarr-{app}"
+            or paths[0].get("backend", {}).get("service", {}).get("port") != {"number": port}
+        ):
+            raise ValueError(f"{app} Tailscale ingress is missing or changed")
+    pvcs = {
+        obj["metadata"]["name"]: obj
+        for obj in objects
+        if obj["kind"] == "PersistentVolumeClaim"
+    }
+    if set(pvcs) != set(PVC_SIZES):
+        raise ValueError("rendered PVCs do not match the configured apps")
+    for name, size in PVC_SIZES.items():
+        spec = pvcs[name]["spec"]
+        if spec.get("storageClassName") != "longhorn":
+            raise ValueError(f"{name} must use the longhorn storage class")
+        requested = spec.get("resources", {}).get("requests", {}).get("storage")
+        if requested != size:
+            raise ValueError(f"{name} storage request does not match the configured size")
+        if spec.get("accessModes") != PVC_ACCESS_MODES[name]:
+            raise ValueError(f"{name} access mode does not match the configured storage")
 
     claims = {
         "bazarr": {"servarr-bazarr", "servarr-jellyfin-media"},
+        "cleanuparr": {"servarr-cleanuparr", "servarr-jellyfin-media"},
         "jellyfin": {"servarr-jellyfin-config", "servarr-jellyfin-media"},
+        "lidarr": {"servarr-lidarr", "servarr-jellyfin-media"},
         "prowlarr": {"servarr-prowlarr"},
         "qbittorrent": {"servarr-qbittorrent", "servarr-jellyfin-media"},
         "radarr": {"servarr-radarr", "servarr-jellyfin-media"},
@@ -47,6 +101,65 @@ def verify(objects):
         }
         if actual_claims != claims.get(app, set()):
             raise ValueError(f"{app} PVC bindings do not match the existing deployment")
+
+    probe_expectations = {
+        "radarr": {
+            "livenessProbe": {
+                "httpGet": {"path": "/ping", "port": "http"},
+                "initialDelaySeconds": 60,
+                "periodSeconds": 30,
+                "timeoutSeconds": 5,
+                "failureThreshold": 3,
+            },
+        },
+        "lidarr": {
+            "livenessProbe": {
+                "httpGet": {"path": "/ping", "port": "http"},
+                "initialDelaySeconds": 60,
+                "periodSeconds": 30,
+                "timeoutSeconds": 5,
+                "failureThreshold": 3,
+            },
+            "readinessProbe": {
+                "httpGet": {"path": "/ping", "port": "http"},
+                "periodSeconds": 15,
+                "timeoutSeconds": 3,
+            },
+        },
+        "cleanuparr": {
+            "livenessProbe": {
+                "tcpSocket": {"port": "http"},
+                "initialDelaySeconds": 60,
+                "periodSeconds": 30,
+                "timeoutSeconds": 5,
+                "failureThreshold": 3,
+            },
+            "readinessProbe": {
+                "tcpSocket": {"port": "http"},
+                "periodSeconds": 15,
+                "timeoutSeconds": 3,
+            },
+        },
+    }
+    for app, probes in probe_expectations.items():
+        deployment = next(obj for obj in deployments if obj["metadata"]["name"] == f"servarr-{app}")
+        container = next(
+            (item for item in deployment["spec"]["template"]["spec"].get("containers", []) if item["name"] == "servarr"),
+            {},
+        )
+        for probe_name, expected in probes.items():
+            if container.get(probe_name) != expected:
+                raise ValueError(f"{app} {probe_name} is missing or changed")
+
+    for app in ("lidarr", "cleanuparr"):
+        deployment = next(obj for obj in deployments if obj["metadata"]["name"] == f"servarr-{app}")
+        container = next(
+            (item for item in deployment["spec"]["template"]["spec"].get("containers", []) if item["name"] == "servarr"),
+            {},
+        )
+        env = {item["name"]: item for item in container.get("env", [])}
+        if env.get("TZ", {}).get("value") != "America/Los_Angeles":
+            raise ValueError(f"{app} timezone is missing or changed")
 
     seerr = next(obj for obj in deployments if obj["metadata"]["name"] == "servarr-seerr")
     seerr_pod = seerr["spec"]["template"]["spec"]

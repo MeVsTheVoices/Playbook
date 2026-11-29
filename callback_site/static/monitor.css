@@ -202,6 +202,13 @@ button.ping-action.ping-bad {
   border-radius: 12px;
   background: #f8fafc;
   padding: 0.62rem;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.kpi:hover {
+  border-color: #14b8a6;
+  background: #f0fdfa;
+  transform: translateY(-1px);
 }
 
 .kpi .label {
@@ -260,6 +267,17 @@ button.ping-action.ping-bad {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.9rem;
+}
+
+.ops-grid .card {
+  display: flex;
+  flex-direction: column;
+  min-height: 180px;
+}
+
+.ops-grid .card .actions-row {
+  margin-top: auto;
+  padding-top: 0.55rem;
 }
 
 .expander-btn {

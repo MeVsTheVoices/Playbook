@@ -8,6 +8,17 @@
   gap: 0.9rem;
 }
 
+.ops-grid .card {
+  display: flex;
+  flex-direction: column;
+  min-height: 180px;
+}
+
+.ops-grid .card .actions-row {
+  margin-top: auto;
+  padding-top: 0.55rem;
+}
+
 .expander-btn {
   width: auto;
   min-width: 0;

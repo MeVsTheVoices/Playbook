@@ -23,6 +23,16 @@
   padding: 0.8rem;
 }
 
+.stat-card, .module-card, .meta-card, .kube-card, .card {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.stat-card:hover, .module-card:hover, .meta-card:hover, .kube-card:hover, .card:hover {
+  border-color: palette.$teal-500;
+  box-shadow: 0 8px 22px rgba(palette.$slate-700, 0.09);
+  transform: translateY(-1px);
+}
+
 .stat-card {
   background: linear-gradient(180deg, palette.$white, palette.$slate-50);
 }

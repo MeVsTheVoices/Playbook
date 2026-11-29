@@ -46,11 +46,17 @@ button {
   @include mixins.state-colors(var(--accent), palette.$white);
   border-color: transparent;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
 }
 
 button:hover:not(:disabled) {
   background: var(--primary-strong);
+  box-shadow: 0 4px 12px rgba(palette.$slate-700, 0.12);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
 }
 
 button:disabled {

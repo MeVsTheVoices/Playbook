@@ -18,7 +18,7 @@
   background: palette.$white;
   padding: 0.7rem;
   box-shadow: 0 8px 24px rgba(9, 30, 66, 0.07);
-  transition: transform 0.22s ease, box-shadow 0.22s ease;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
 }
 
 .activity-card:hover {

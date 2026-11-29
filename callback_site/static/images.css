@@ -107,6 +107,11 @@
   justify-content: space-between;
   gap: 0.8rem;
   align-items: center;
+  transition: background 0.15s ease;
+}
+
+.source-panel > summary:hover {
+  background: #f8fafc;
 }
 
 .source-panel > summary::-webkit-details-marker {

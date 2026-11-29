@@ -110,6 +110,7 @@
 
 .kube-section {
   margin-top: 1rem;
+  scroll-margin-top: 1rem;
 }
 
 .kube-section > h2 {
@@ -444,6 +445,7 @@
   border-radius: 8px;
   margin: 0.75rem 0;
   padding: 0.65rem 1rem;
+  background: linear-gradient(180deg, #ffffff, #f8fafc);
 }
 .tailnet-api-panel > summary {
   cursor: pointer;

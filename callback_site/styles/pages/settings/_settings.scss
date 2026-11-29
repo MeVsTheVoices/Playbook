@@ -82,7 +82,8 @@
 
 .settings-utility {
   min-width: 0;
-  padding: 0.65rem 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
 }
 
 .settings-utility + .settings-utility {
@@ -92,6 +93,14 @@
 .settings-utility > summary {
   cursor: pointer;
   font-weight: 600;
+  padding: 0.35rem 0;
+}
+
+.settings-utility[open] {
+  background: palette.$slate-50;
+  border: 1px solid var(--line);
+  margin: 0.25rem 0;
+  padding: 0.65rem 0.75rem 0.85rem;
 }
 
 .settings-utility > input {

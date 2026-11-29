@@ -123,6 +123,7 @@
   @include mixins.outlined(tokens.$radius-chip);
   margin: 0.75rem 0;
   padding: 0.65rem 1rem;
+  background: linear-gradient(180deg, palette.$white, palette.$slate-50);
 
   > summary {
     cursor: pointer;

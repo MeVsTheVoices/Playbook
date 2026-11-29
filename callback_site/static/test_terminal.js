@@ -12,6 +12,7 @@ const checkIdEl = document.getElementById("check-id");
 const checkDescriptionEl = document.getElementById("check-description");
 const startBtn = document.getElementById("start-check");
 const refreshKeysBtn = document.getElementById("refresh-keys");
+const refreshKeysBottomBtn = document.getElementById("refresh-keys-bottom");
 const jobStatusEl = document.getElementById("job-status");
 const dnsHintEl = document.getElementById("dns-hint");
 const jobOutputEl = document.getElementById("job-output");
@@ -638,6 +639,7 @@ toggleBtn.addEventListener("click", () => {
 
 startBtn.addEventListener("click", startCheck);
 refreshKeysBtn.addEventListener("click", refreshKeys);
+refreshKeysBottomBtn?.addEventListener("click", refreshKeys);
 checkIdEl.addEventListener("change", updateCheckDescription);
 useSelectedHostBtn.addEventListener("click", useSelectedHost);
 refreshTargetsBtn.addEventListener("click", refreshTargets);

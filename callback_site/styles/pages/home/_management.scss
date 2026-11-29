@@ -1,15 +1,21 @@
 @use "../../abstracts/mixins";
+@use "../../abstracts/palette";
 
 .grid-span-full {
   grid-column: 1 / -1;
 }
 
 .top-link {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
   margin-bottom: 0.8rem;
   text-decoration: none;
   color: var(--accent);
   font-weight: 600;
+  border: 1px solid palette.$line-blue;
+  border-radius: 999px;
+  background: #eaf2fb;
+  padding: 0.42rem 0.72rem;
 }
 
 .mini-link {

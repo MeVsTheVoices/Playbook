@@ -1,10 +1,11 @@
 # Workload ownership and operations
 
-Playbook provisions hosts and provides Kubernetes tooling. Separately managed
-cluster workloads are operated from a private deployment repository, which
-keeps deployment definitions and their change history outside this repository.
-For the workloads listed below, use that repository's GitHub Actions rather
-than ad-hoc cluster commands.
+Playbook provisions hosts and provides Kubernetes tooling. Deployment
+definitions are versioned in this repository under `deployments/`. Selected
+workloads' live deployment Actions are managed separately in a private
+deployment repository; these sources do not automatically synchronize. For
+the workloads listed below, use that repository's GitHub Actions rather than
+ad-hoc cluster commands.
 
 ## Deployment controls
 
@@ -18,7 +19,7 @@ state is:
 
 | Workload or action | Current state | Boundary |
 | --- | --- | --- |
-| Servarr | Workloads and volumes have been removed. | The namespace and separately managed credentials were retained. |
+| Servarr | Workloads and volumes have been removed. | The namespace and separately managed credentials were retained. Manifests remain under `deployments/servarr`; repository files do not indicate live cluster state. |
 | k8status | Running; a removal Action with scoped permissions exists and its GitHub preview passed. | Removal has not been run; the workload remains running. |
 | RomM | Running; a removal Action with scoped permissions exists and its GitHub preview passed. | Removal has not been run; the workload remains running. |
 | Mullvad proxies | Both proxies remain running; deploy and remove Actions exist. | The workload role can indirectly access namespace Secrets. Administrator review and application of the role are pending. Administrator-only local previews passed; GitHub previews were blocked by the unapplied role. |

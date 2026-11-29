@@ -151,13 +151,21 @@ class VerifyRenderTests(unittest.TestCase):
                     verify(objects)
 
     def test_rejects_missing_or_weakened_guard(self):
-        for change in ("missing", "changed"):
+        for change in ("missing", "changed", "service_route", "service_firewall"):
             objects = example()
             init = objects[0]["spec"]["template"]["spec"]["initContainers"]
             if change == "missing":
                 init.clear()
-            else:
+            elif change == "changed":
                 init[0]["command"][-1] = "true"
+            elif change == "service_route":
+                init[0]["command"][-1] = init[0]["command"][-1].replace(
+                    "ip rule add priority 5262 to 10.43.0.0/16 lookup main\n", ""
+                )
+            else:
+                init[0]["command"][-1] = init[0]["command"][-1].replace(
+                    "iptables -A OUTPUT -d 10.43.0.0/16 -j ACCEPT\n", ""
+                )
             with self.subTest(change=change), self.assertRaises(ValueError):
                 verify(objects)
 

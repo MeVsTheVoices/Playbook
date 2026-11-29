@@ -19,9 +19,11 @@ with this overlay before using it: another apply could overwrite these patches.
 The project in this directory remains a qBittorrent-only fallback reconstructed
 from the previous live Deployment.
 
-The guard assumes Kubby's pod CIDR `10.42.0.0/16`, cluster DNS
-`10.43.0.10`, and qBittorrent `PUID=1000`. Adjust these together with the
-cluster configuration if they change. Tailscale's marked transport and its
+The guard assumes Kubby's pod CIDR `10.42.0.0/16`, service CIDR
+`10.43.0.0/16`, cluster DNS `10.43.0.10`, and qBittorrent `PUID=1000`.
+Pod and service traffic bypasses the exit node for cluster connectivity.
+Adjust these together with the cluster configuration if they change.
+Tailscale's marked transport and its
 root-owned HTTPS authentication may use the underlying network; qBittorrent's
 unprivileged process may not. The guard is installed before either container
 starts and remains in the pod network namespace if the sidecar restarts.
@@ -120,3 +122,56 @@ kubectl exec -n servarr deployment/servarr-qbittorrent -c servarr -- \
 ```
 
 The qBittorrent-only fallback is applied with `kubectl apply -k deployments/servarr`.
+
+## GitHub Actions runner
+
+The separately managed [runner](runner/) lets manually dispatched workflows in
+the private repository use Actions secrets and reach the Servarr services.
+With an authenticated `gh` CLI and cluster access, run
+`bash deployments/servarr/runner/bootstrap.sh`. The registration token is
+short-lived and its Kubernetes Secret is deleted after registration. The
+runner's registration credentials persist on its dedicated Longhorn PVC.
+
+The runner has no Kubernetes service account token. Its NetworkPolicy allows
+DNS, the Servarr service ports, and public HTTPS, and denies ingress and other
+private-network access. Verify that the cluster enforces NetworkPolicies before
+using it. Repository workflows can execute code on this runner and access the
+permitted services and any secrets explicitly passed to them; restrict
+repository write access and review workflow changes. This persistent runner is
+not suitable for untrusted pull requests. The runner is installed separately
+from the application overlay and is not removed by deploying that overlay.
+
+To configure qBittorrent with the repository's Actions `USER` and `PASSWORD`
+secrets, bind torrent traffic to `tailscale0`, and use the shared downloads
+directory, run
+`bash deployments/servarr/runner/bootstrap_qbittorrent.sh`. It temporarily
+copies qBittorrent's first-run WebUI credential into the runner pod, removes it
+afterward, and verifies the requested login and interface through the API.
+Refresh the runner's setup ConfigMap after changing the script. Reconcile this
+runner overlay with the separately managed live runner before applying it:
+their architecture and setup scripts may differ. Existing qBittorrent
+settings remain on its config PVC.
+
+## Application connections
+
+After the applications and runner are ready, run:
+
+```sh
+python3 deployments/servarr/runner/setup_integrations.py --qbittorrent
+```
+
+The command prompts once for the existing qBittorrent WebUI credentials,
+retrieves the Arr and Bazarr API keys directly from their running containers,
+and does not save separate key copies. It sets up the default media root
+folders, links Prowlarr to Sonarr, Radarr and Lidarr, connects those three
+applications to qBittorrent, and links Bazarr to Sonarr and Radarr. It tests
+the connections and refuses to replace conflicting existing settings. Omit
+`--qbittorrent` to configure the other links without prompting.
+For qBittorrent, it requires the existing `tailscale0` binding and changes the
+default `/downloads` location to the shared `/media/downloads` directory; it
+does not replace a custom downloads location.
+
+The command requires local `kubectl` access and the in-cluster runner; it is
+not automatically run by the deployment. Indexer accounts and Seerr's
+first-run administrator are separate prerequisites and are not configured by
+this command.

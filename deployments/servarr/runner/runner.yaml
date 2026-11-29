@@ -1,0 +1,76 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: servarr-actions-runner
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  resources:
+    requests:
+      storage: 3Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: servarr-actions-runner
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: servarr-actions-runner
+  template:
+    metadata:
+      labels:
+        app: servarr-actions-runner
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: runner
+          image: ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          command:
+            - /bin/bash
+            - -ec
+            - |
+              if [ ! -f /runner/.runner ]; then
+                test -s /registration/token
+                cp -R /home/runner/. /runner/
+                cd /runner
+                ./config.sh --unattended --url https://github.com/MeVsTheVoices/servarr-deployment \
+                  --name servarr-cluster --labels servarr-setup \
+                  --work /tmp/runner-work --token "$(cat /registration/token)"
+              fi
+              cd /runner
+              exec ./run.sh
+          volumeMounts:
+            - {name: runner, mountPath: /runner}
+            - {name: registration, mountPath: /registration, readOnly: true}
+            - {name: setup, mountPath: /opt/servarr, readOnly: true}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+      volumes:
+        - name: runner
+          persistentVolumeClaim:
+            claimName: servarr-actions-runner
+        - name: registration
+          secret:
+            secretName: servarr-runner-registration
+            optional: true
+        - name: setup
+          configMap:
+            name: servarr-qbittorrent-setup

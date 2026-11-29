@@ -10,8 +10,8 @@
 **/htmlcov
 callback_site/data
 callback_site/logs
-deployments/servarr/upstream/charts/
-charts/servarr/charts/
+deployments/servarr/
+charts/servarr/
 **/*.log
 **/vault.yml
 **/vault.yaml

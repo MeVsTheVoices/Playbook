@@ -59,3 +59,6 @@ docs/rack-cluster-runbook.md
 
 # Vendored by `helm dependency update charts/playbook`.
 charts/playbook/charts/
+# Retain locally cached dependencies from the retired Servarr integration.
+charts/servarr/charts/
+deployments/servarr/upstream/charts/

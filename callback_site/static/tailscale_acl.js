@@ -16,8 +16,8 @@ if (toggleBtn) {
   });
 }
 
-const TEXT_FIELDS = ["rack_name", "tailnet", "admin_group", "admin_members", "homelab_tag", "traffic", "extra_ports", "subnets", "ssh_user", "k8s_api_role"];
-const CHECK_FIELDS = ["pi_servers", "subnet_access", "exit_node", "ssh", "ssh_root", "tests", "deny_tests", "toolkit_funnel", "k8s_operator", "k8s_workloads"];
+const TEXT_FIELDS = ["rack_name", "tailnet", "admin_group", "admin_members", "homelab_tag", "traffic", "extra_ports", "subnets", "ssh_user", "k8s_api_role", "storage_tag"];
+const CHECK_FIELDS = ["pi_servers", "subnet_access", "exit_node", "ssh", "ssh_root", "tests", "deny_tests", "toolkit_funnel", "k8s_operator", "k8s_workloads", "external_storage"];
 const POLICY_DEBOUNCE_MS = 250;
 
 let policyRequestSeq = 0;
@@ -191,6 +191,8 @@ async function generatePolicy() {
         k8s_operator: inputs.k8s_operator,
         k8s_api_role: inputs.k8s_api_role,
         k8s_workloads: inputs.k8s_workloads,
+        external_storage: inputs.external_storage,
+        storage_tag: inputs.storage_tag,
       }),
     });
     data = await res.json();

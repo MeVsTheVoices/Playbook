@@ -111,6 +111,32 @@ class TailscalePolicyBuilderTests(BaseCallbackSiteTest):
         with_access = build(subnets="10.0.0.0/24", subnet_access=True)["policy"]["grants"]
         self.assertEqual(with_access[2]["dst"], ["10.0.0.0/24"])
 
+    def test_external_storage_is_opt_in_and_only_grants_nfs_to_the_storage_tag(self) -> None:
+        self.assertNotIn(tp.EXTERNAL_STORAGE_TAG, build()["policy"]["tagOwners"])
+        result = build(external_storage=True, storage_tag="tag:nas", deny_tests=True)
+        self.assertTrue(result["ok"], result["errors"])
+        policy = result["policy"]
+        rack_tags = set(build()["summary"]["tags"])
+        self.assertEqual(policy["tagOwners"]["tag:nas"], ["group:admins"])
+        grant = next(g for g in policy["grants"] if g["dst"] == ["tag:nas"])
+        self.assertEqual(set(grant["src"]), rack_tags)
+        self.assertEqual(grant["ip"], ["tcp:2049"])
+        self.assertEqual(
+            {t["src"] for t in policy["tests"] if "tag:nas:2049" in t.get("accept", [])},
+            rack_tags,
+        )
+        self.assertNotIn("tag:nas", policy["ssh"][0]["dst"])
+        self.assertNotIn("tag:nas", all_tags(policy.get("autoApprovers", {})))
+        self.assertLessEqual(all_tags(policy), set(policy["tagOwners"]))
+
+    def test_external_storage_tag_must_be_valid_and_separate(self) -> None:
+        for tag in ("bad tag", "tag:homelab", "tag:rpi5", "tag:k8s", "tag:network-toolkit"):
+            with self.subTest(tag=tag):
+                result = build(external_storage=True, storage_tag=tag)
+                self.assertFalse(result["ok"])
+                self.assertTrue(result["errors"])
+        self.assertTrue(build(external_storage=False, storage_tag="bad tag")["ok"])
+
     def test_tests_follow_the_tailscale_assertion_rules(self) -> None:
         policy = build(deny_tests=True, subnets="192.168.174.0/24")["policy"]
         entries = policy["tests"] + policy["sshTests"]
@@ -268,6 +294,16 @@ class TailscalePolicyApiAndPageTests(BaseCallbackSiteTest):
         self.assertEqual(list(json.loads(data["policy_text"]))[0], "tagOwners")
         self.assertTrue(data["rules"])
 
+    def test_external_storage_policy_endpoint(self) -> None:
+        response = self.client.post("/api/tailscale/policy", json={
+            "admin": "group:admins", "homelab_tag": "tag:homelab",
+            "external_storage": True, "storage_tag": "tag:bulk-nas",
+        })
+        self.assertEqual(response.status_code, 200)
+        policy = json.loads(response.json["policy_text"])
+        self.assertEqual(policy["tagOwners"]["tag:bulk-nas"], ["group:admins"])
+        self.assertTrue(any(g["dst"] == ["tag:bulk-nas"] and g["ip"] == ["tcp:2049"] for g in policy["grants"]))
+
     def test_policy_endpoint_returns_400_with_reasons_for_bad_input(self) -> None:
         response = self.client.post("/api/tailscale/policy", json={"admin": "group:admins", "homelab_tag": "bad"})
         self.assertEqual(response.status_code, 400)
@@ -350,4 +386,32 @@ restoreAclDraft();
 check(document.getElementById("k8s_workloads").checked, "workload choice restored");
 resetToDefaults();
 check(!document.getElementById("k8s_workloads").checked, "workload access is off by default");
+""")
+
+    def test_external_storage_option_is_sent_restored_and_reset_in_browser(self) -> None:
+        inputs = self.client.get("/fragments/tailscale-acl/inputs").get_data(as_text=True)
+        output = self.client.get("/fragments/tailscale-acl/output").get_data(as_text=True)
+        bootstrap = """
+document.getElementById("acl-inputs-section").innerHTML = %s;
+document.getElementById("acl-output-section").innerHTML = %s;
+localStorage.removeItem("tailscale-acl-draft-v2");
+let sent;
+window.fetch = async (_, options) => {
+  sent = JSON.parse(options.body);
+  return {json: async () => ({ok: true, policy_text: "{}", warnings: [], rules: [],
+    summary: {tags: [], grants: 0, routes: 0, tests: 0}})};
+};
+""" % (json.dumps(inputs), json.dumps(output))
+        self.browser_probe("/tailscale-acl", ["tailscale_acl.js"], bootstrap, """
+bindAclInputEvents();
+document.getElementById("external_storage").checked = true;
+document.getElementById("storage_tag").value = "tag:bulk-nas";
+await generatePolicy();
+check(sent.external_storage && sent.storage_tag === "tag:bulk-nas", "storage option reaches policy endpoint");
+document.getElementById("external_storage").checked = false;
+document.getElementById("storage_tag").value = "";
+restoreAclDraft();
+check(document.getElementById("external_storage").checked && document.getElementById("storage_tag").value === "tag:bulk-nas", "storage draft restored");
+resetToDefaults();
+check(!document.getElementById("external_storage").checked && document.getElementById("storage_tag").value === "tag:external-storage", "storage defaults restored");
 """)

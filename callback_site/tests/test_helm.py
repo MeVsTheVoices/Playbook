@@ -104,145 +104,24 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
         self.assertFalse(any(args[:3] == ["helm", "dependency", "build"] for args in self.commands))
         self.assertFalse(any("upgrade" in args for args in self.commands))
 
-    def test_servarr_import_snapshots_vpn_assets_and_kubby_preset(self):
-        record = self.bundled("servarr")
-        self.assertIn("servarr", [item["id"] for item in self.client.get("/api/helm/configurations").json["bundled"]])
-        self.assertFalse(record["servarr_vpn"]["enabled"])
-        self.assertEqual(record["deploy_method"], "helm")
-        preset = yaml.safe_load(record["kubby_values"])["servarr"]
-        self.assertEqual(preset["qbittorrent"]["persistence"]["existingClaim"], "servarr-qbittorrent")
-        for app in ("bazarr", "flaresolverr", "prowlarr", "qbittorrent", "radarr", "seerr", "sonarr"):
-            self.assertEqual(preset[app]["readinessProbe"]["httpGet"]["port"], "http")
-        self.assertTrue(preset["jellyfin"]["readinessProbe"]["enabled"])
-        snapshot = helm._snapshot_path(record["id"])
-        self.assertEqual(helm._chart_digest(snapshot), record["commit"])
-        self.assertEqual(
-            (snapshot / "playbook-vpn" / "qbittorrent-vpn.patch.yaml").read_text(),
-            (helm.SERVARR_ASSETS / "qbittorrent-vpn.patch.yaml").read_text(),
-        )
-        self.assertEqual(yaml.safe_load((snapshot / "Chart.lock").read_text())["dependencies"],
-                         yaml.safe_load((snapshot / "Chart.yaml").read_text())["dependencies"])
-
-    def test_servarr_import_excludes_local_dependency_cache(self):
-        with tempfile.TemporaryDirectory() as directory:
-            chart = Path(directory) / "servarr"
-            shutil.copytree(helm.BUNDLED_CHARTS["servarr"], chart)
-            (chart / "charts").mkdir()
-            (chart / "charts" / "untracked.tgz").write_text("local cache")
-            with patch.dict(helm.BUNDLED_CHARTS, {"servarr": chart}):
-                record = self.bundled("servarr")
-        self.assertFalse((helm._snapshot_path(record["id"]) / "charts" / "untracked.tgz").exists())
-        self.assertTrue((helm._snapshot_path(record["id"]) / "charts" / "servarr-1.5.2.tgz").exists())
-
-    def test_servarr_apply_preflight_rejects_storage_and_helm_ownership(self):
-        service = "apiVersion: v1\nkind: Service\nmetadata:\n  name: app\n"
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "manifest.yaml"
-            for kind in ("PersistentVolumeClaim", "Secret"):
-                with self.assertRaisesRegex(ValueError, "PVCs and Secrets"):
-                    helm._check_servarr_apply(service.replace("kind: Service", f"kind: {kind}"), "apps", ["kubectl"], [], path)
-            with patch.object(helm, "_command", return_value=json.dumps({"items": [{
-                "metadata": {"annotations": {"meta.helm.sh/release-name": "other"}}
-            }]})):
-                with self.assertRaisesRegex(ValueError, "Helm-owned"):
-                    helm._check_servarr_apply(service, "apps", ["kubectl"], [], path)
-            with patch.object(helm, "_command", return_value='{"items": []}'):
-                helm._check_servarr_apply(service, "apps", ["kubectl"], [], path)
-
-    def test_servarr_direct_egress_requires_separate_confirmation(self):
-        record = self.bundled("servarr")
-        with patch.object(helm, "_prepare_dependencies"):
-            response = self.client.post(f"/api/helm/configurations/{record['id']}/deploy",
-                                        json={"revision": 1, "confirm": True})
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("direct network egress", response.json["error"])
+    def test_retired_servarr_configuration_cannot_change_or_deploy(self):
+        record = self.bundled()
+        record.update(bundled="servarr", deploy_method="kubectl")
+        helm._write([record])
+        self.assertNotIn("servarr", [item["id"] for item in self.client.get("/api/helm/configurations").json["bundled"]])
+        payload = {"name": record["name"], "release": record["release"], "namespace": record["namespace"],
+                   "values": record["values"], "revision": 1}
+        responses = [
+            self.client.put(f"/api/helm/configurations/{record['id']}", json=payload),
+            *[self.client.post(f"/api/helm/configurations/{record['id']}/{action}",
+                               json={"revision": 1, "confirm": True})
+              for action in ("preview", "deploy", "refresh-source", "status")],
+        ]
+        for response in responses:
+            self.assertEqual(response.status_code, 400, response.json)
+            self.assertIn("retired", response.json["error"])
+        self.assertEqual(helm.configurations(), [record])
         self.assertFalse(any(args[:3] == ["helm", "upgrade", "--install"] for args in self.commands))
-
-    def test_servarr_apply_uses_secret_preflight_and_never_takes_helm_ownership(self):
-        record = self.bundled("servarr")
-        response = self.client.put(f"/api/helm/configurations/{record['id']}", json={
-            "name": record["name"], "release": "servarr", "namespace": "servarr", "revision": 1,
-            "values": record["kubby_values"], "deploy_method": "kubectl",
-            "servarr_vpn": {**record["servarr_vpn"], "enabled": True},
-        })
-        self.assertEqual(response.status_code, 200, response.json)
-        commands = []
-
-        def command(args, **kwargs):
-            commands.append(args)
-            if "secret" in args:
-                return "present"
-            if "get" in args and "-f" in args:
-                return '{"items":[]}'
-            if "apply" in args:
-                return "configured"
-            return self.command(args, **kwargs)
-
-        with patch.object(helm, "_prepare_dependencies"), patch.object(helm, "_helm_connection", return_value=[]), \
-             patch.object(helm, "_command", side_effect=command):
-            response = self.client.post(f"/api/helm/configurations/{record['id']}/deploy",
-                                        json={"revision": 2, "confirm": True})
-        self.assertEqual(response.status_code, 200, response.json)
-        self.assertEqual(response.json["configuration"]["last_submission"]["status"], "applied")
-        apply = next(args for args in commands if "apply" in args)
-        self.assertNotIn("--prune", apply)
-        self.assertFalse(any("--take-ownership" in args for args in commands))
-        self.assertFalse(any(args[:3] == ["helm", "upgrade", "--install"] for args in commands))
-
-    def test_servarr_live_diff_is_read_only_and_reports_differences(self):
-        record = self.bundled("servarr")
-        response = self.client.put(f"/api/helm/configurations/{record['id']}", json={
-            "name": record["name"], "release": "servarr", "namespace": "servarr", "revision": 1,
-            "values": record["kubby_values"], "deploy_method": "kubectl", "servarr_vpn": record["servarr_vpn"],
-        })
-        self.assertEqual(response.status_code, 200, response.json)
-        with patch.object(helm, "_prepare_dependencies"), patch.object(helm, "_helm_connection", return_value=[]), \
-             patch.object(helm, "_check_servarr_apply"), \
-             patch.object(helm.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "changed", "")) as run:
-            response = self.client.post(f"/api/helm/configurations/{record['id']}/diff", json={"revision": 2})
-        self.assertEqual(response.status_code, 200, response.json)
-        self.assertEqual(response.json["diff"], "changed")
-        self.assertTrue(response.json["changed"])
-        self.assertIn("diff", run.call_args.args[0])
-        self.assertIsNone(helm.configurations()[0]["last_submission"])
-
-    def test_servarr_helm_vpn_requires_secret_and_waits_for_exit(self):
-        record = self.bundled("servarr")
-        response = self.client.put(f"/api/helm/configurations/{record['id']}", json={
-            "name": record["name"], "release": "servarr", "namespace": "servarr", "revision": 1,
-            "values": record["values"], "deploy_method": "helm",
-            "servarr_vpn": {**record["servarr_vpn"], "enabled": True},
-        })
-        self.assertEqual(response.status_code, 200, response.json)
-        secret = ""
-        calls = []
-
-        def command(args, **kwargs):
-            calls.append((args, kwargs))
-            if "secret" in args:
-                return secret
-            return self.command(args, **kwargs)
-
-        with patch.object(helm, "_prepare_dependencies"), patch.object(helm, "_helm_connection", return_value=[]), \
-             patch.object(helm, "_command", side_effect=command):
-            path = f"/api/helm/configurations/{record['id']}/deploy"
-            response = self.client.post(path, json={"revision": 2, "confirm": True})
-            self.assertEqual(response.status_code, 400)
-            self.assertIn("client_secret", response.json["error"])
-            secret = "present"
-            response = self.client.post(path, json={"revision": 2, "confirm": True})
-        self.assertEqual(response.status_code, 200, response.json)
-        upgrade, options = next((args, kwargs) for args, kwargs in calls if args[:3] == ["helm", "upgrade", "--install"])
-        self.assertIn("--post-renderer", upgrade)
-        self.assertEqual(upgrade[upgrade.index("--timeout") + 1], "360s")
-        self.assertGreater(options["timeout"], 360)
-
-    def test_servarr_rejects_unsafe_vpn_settings(self):
-        for field, value in (("puid", "0"), ("pod_cidr", "0.0.0.0/0"),
-                             ("exit_node", "8.8.8.8"), ("cluster_dns", "bad; touch /tmp/x"),
-                             ("secret_name", "../secret")):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                helm._servarr_vpn({**helm.SERVARR_VPN_DEFAULTS, "enabled": True, field: value})
 
     def test_bundled_chart_snapshots_guide_and_detects_changes(self):
         record = self.bundled()
@@ -655,45 +534,25 @@ check(document.getElementById("helm-values").value === record.values, "values re
 check(!requests.some(item => item.url.endsWith("/deploy")), "refresh never deploys");
 """)
 
-    def test_browser_servarr_preset_and_direct_egress_confirmation(self):
+    def test_browser_retired_servarr_is_visible_but_cannot_be_submitted(self):
         record = {
-            "id": "servarr-saved", "name": "servarr", "release": "example", "namespace": "apps",
+            "id": "retired", "name": "Servarr", "release": "servarr", "namespace": "apps",
             "values": "servarr: {}", "repository": "", "chart_path": "charts/servarr",
-            "chart_name": "playbook-servarr", "chart_version": "0.1.0", "commit": "abc",
-            "revision": 1, "bundled": "servarr", "guide": "Servarr guide", "last_submission": None,
-            "deploy_method": "helm", "servarr_vpn": helm.SERVARR_VPN_DEFAULTS,
-            "kubby_vpn": {**helm.SERVARR_VPN_DEFAULTS, "enabled": True},
-            "kubby_values": "servarr:\n  qbittorrent: {}\n",
+            "chart_name": "servarr", "chart_version": "0.1.0", "commit": "abc",
+            "revision": 1, "bundled": "servarr", "last_submission": None,
         }
         self.browser_probe("/kubernetes", ["helm.js"], """
 const record = %s;
-const requests = [];
-window.confirm = () => true;
-window.fetch = async (url, options = {}) => {
-  requests.push({url, options});
-  if (url.includes("tailscale-operator")) return {ok: true, json: async () => ({ok: true, status: {}})};
-  return {ok: true, json: async () => ({ok: true, configurations: [record], examples: [], bundled: []})};
-};
+window.fetch = async (url) => url.includes("tailscale-operator")
+  ? {ok: true, json: async () => ({ok: true, status: {}})}
+  : {ok: true, json: async () => ({ok: true, configurations: [record], examples: [], bundled: []})};
 """ % json.dumps(record), """
 await tick();
 const select = document.getElementById("helm-selection");
 select.value = record.id; select.dispatchEvent(new Event("change"));
-check(!document.getElementById("helm-servarr-panel").hidden, "Servarr controls shown");
-check(document.getElementById("helm-servarr-enabled").value === "off", "VPN off by default");
-document.getElementById("helm-servarr-kubby").click();
-check(document.getElementById("helm-release").value === "servarr", "Kubby release selected");
-check(document.getElementById("helm-namespace").value === "servarr", "Kubby namespace selected");
-check(document.getElementById("helm-values").value === record.kubby_values, "Kubby values loaded");
-check(document.getElementById("helm-servarr-method").value === "kubectl", "Kubby uses non-pruning apply");
-check(document.getElementById("helm-servarr-enabled").value === "on", "Kubby VPN enabled");
-check(document.getElementById("helm-deploy").disabled, "unsaved preset cannot deploy");
-select.value = record.id; select.dispatchEvent(new Event("change"));
-let confirmations = [];
-window.confirm = (message) => { confirmations.push(message); return confirmations.length === 1; };
-document.getElementById("helm-deploy").click();
-await tick();
-check(confirmations.length === 2 && confirmations[1].includes("direct network egress"), "direct egress warning shown");
-check(!requests.some(item => item.url.endsWith("/deploy")), "declining warning prevents deployment");
+check(document.getElementById("helm-guide").value.includes("retired"), "retirement notice shown");
+for (const action of ["save", "preview", "refresh-source", "release-status", "deploy"])
+  check(document.getElementById(`helm-${action}`).disabled, `${action} disabled`);
 """)
 
     def test_tailscale_settings_are_saved_and_checked_before_deployment(self):
@@ -803,46 +662,6 @@ spec:
         other_namespace = self.SERVICE.replace("  name: app", "  name: app\n  namespace: other")
         with self.assertRaisesRegex(ValueError, "renders no Services"):
             helm_postrender.render(other_namespace, self.config(service="missing"))
-
-    def test_servarr_vpn_patches_only_the_expected_workload_and_composes_with_exposure(self):
-        workload = """apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: demo-qbittorrent
-spec:
-  template:
-    spec:
-      containers:
-      - name: servarr
-        image: lscr.io/linuxserver/qbittorrent:4.6.7
-        env:
-        - name: PUID
-          value: "1000"
-"""
-        with tempfile.TemporaryDirectory() as directory:
-            assets = Path(directory) / "playbook-vpn"
-            shutil.copytree(helm.SERVARR_ASSETS, assets, ignore=shutil.ignore_patterns("charts"))
-            vpn = {**helm.SERVARR_VPN_DEFAULTS, "enabled": True, "secret_name": "my-oauth",
-                   "pod_cidr": "10.44.0.0/16", "cluster_dns": "10.45.0.10", "puid": "1234"}
-            config = self.config(servarr_vpn=vpn, chart=directory)
-            text = self.SERVICE + "---\n" + workload.replace('"1000"', '"1234"')
-            docs = list(yaml.safe_load_all(helm_postrender.render(text, config)))
-            pod = docs[1]["spec"]["template"]["spec"]
-            self.assertEqual([container["name"] for container in pod["containers"]], ["tailscale", "servarr"])
-            guard = pod["initContainers"][0]["command"][-1]
-            self.assertIn("--uid-owner 1234 -j DROP", guard)
-            self.assertIn("10.44.0.0/16", guard)
-            self.assertIn("10.45.0.10/32", guard)
-            env = {item["name"]: item for item in pod["containers"][0]["env"]}
-            self.assertEqual(env["OAUTH_SECRET"]["valueFrom"]["secretKeyRef"]["name"], "my-oauth")
-            self.assertIn("readinessProbe", pod["containers"][0])
-            self.assertEqual(docs[2]["kind"], "Ingress")
-            off = list(yaml.safe_load_all(helm_postrender.render(text, {**config, "mode": "off", "servarr_vpn": {"enabled": False}})))
-            self.assertEqual(len(off[1]["spec"]["template"]["spec"]["containers"]), 1)
-            for unsafe in (text.replace('"1234"', '"0"'), text.replace("lscr.io/linuxserver/qbittorrent", "untrusted/image"),
-                           text.replace("name: demo-qbittorrent", "name: wrong")):
-                with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
-                    helm_postrender.render(unsafe, config)
 
 
 class KubernetesClientRuntimeTests(BaseCallbackSiteTest):

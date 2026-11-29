@@ -1,0 +1,33 @@
+replicaCount: 1
+
+k8status:
+  allNamespaces: true
+  interval: 30
+  mode: inclusive
+
+image:
+  tag: "0.17.0"
+  pullPolicy: IfNotPresent
+
+nodeSelector:
+  kubernetes.io/arch: arm64
+
+ingress:
+  enabled: true
+  className: tailscale
+  hosts:
+    - host: k8status
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - hosts: [k8status]
+      secretName: k8status-tls
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi

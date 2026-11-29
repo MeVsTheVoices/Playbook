@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kubeview
+resources:
+  - namespace.yaml
+  - network-policy.yaml
+helmCharts:
+  - name: kubeview
+    repo: https://code.benco.io/kubeview/deploy/helm
+    version: 2.2.1
+    releaseName: kubeview
+    namespace: kubeview
+    valuesFile: values.yaml
+patches:
+  - target:
+      kind: "(Service|Deployment)"
+      name: kubeview
+    patch: |-
+      - op: add
+        path: /metadata/namespace
+        value: kubeview
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: ClusterRole
+      name: kubeview
+    patch: |-
+      - op: remove
+        path: /rules/1/resources/1
+      - op: replace
+        path: /rules/6
+        value:
+          nonResourceURLs: ["/version"]
+          verbs: ["get"]

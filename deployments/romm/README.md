@@ -126,11 +126,12 @@ kubectl rollout status -n romm deployment/romm --timeout=20m
 
 The private deployment repository's manually dispatched **Configure RomM
 credentials** Action creates or verifies the administrator using its `USER`
-and `PASSWORD` Actions secrets. It does not deploy RomM. Review and apply its
-namespace-scoped setup Role and configure the Tailscale deployment identity
-before running it. For an existing administrator with different credentials,
-provide temporary bootstrap credentials as described in that repository's
-README. Do not expose a fresh setup wizard before the Action succeeds.
+and `PASSWORD` Actions secrets. Its separate **Deploy RomM** Action defaults
+to preview and can apply only after the administrator is initialized. Review
+its namespace-scoped roles and deployment prerequisites in that repository.
+For an existing administrator with different credentials, provide temporary
+bootstrap credentials as described there. Do not expose a fresh setup wizard
+before the credential Action succeeds.
 
 After the Action succeeds, apply the complete reviewed manifest:
 

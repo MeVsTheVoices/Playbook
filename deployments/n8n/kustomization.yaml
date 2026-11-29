@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: n8n
+resources:
+  - namespace.yaml
+helmCharts:
+  - name: n8n
+    repo: oci://8gears.container-registry.com/library
+    version: 2.1.1
+    releaseName: n8n
+    namespace: n8n
+    valuesFile: values.yaml
+patches:
+  - target:
+      kind: Pod
+      name: n8n-test-connection
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: n8n-test-connection
+  - target:
+      kind: Deployment
+      name: n8n
+    patch: |-
+      - op: add
+        path: /spec/template/spec/automountServiceAccountToken
+        value: false

@@ -73,21 +73,16 @@ traffic; the dashboard asks for a separate confirmation. The firewall blocks
 the configured unprivileged LinuxServer PUID, not arbitrary privileged or root
 processes, and cluster DNS upstream may bypass the VPN.
 
-The [bundled wrapper](../../charts/servarr/) and the Kustomize overlay use the
-same local VPN patch files. Saved dashboard configurations are immutable chart
-snapshots; to use a future upstream chart, update the version in the wrapper's
-`Chart.yaml` and the overlay's `kustomization.yaml`, regenerate the wrapper's
-`Chart.lock` with `helm dependency update`, review upstream changes, then use
-**Refresh chart source** on the saved dashboard configuration. Its values and
-target stay unchanged. Verify storage, ingress, security, egress and the
-complete diff before applying. Saved configurations remain pinned until
-explicitly refreshed; the old snapshot is retained, but rollback is manual.
+Kubby dashboard configurations are managed separately from this repository and
+may contain older chart snapshots. Review and refresh them independently before
+deploying. Verify storage, ingress, security, egress and the complete diff.
 
 ## Render and deploy the upstream chart
 
-Install Helm and kubectl, and use the repository's Python environment with
-PyYAML. Render and validate before inspecting the Kubernetes diff. The chart
-version is pinned in [upstream/kustomization.yaml](upstream/kustomization.yaml);
+Install Helm and kubectl, and create a Python virtual environment outside this
+repository with PyYAML. Run the following from the repository root. Render and
+validate before inspecting the Kubernetes diff. The chart version is pinned in
+[upstream/kustomization.yaml](upstream/kustomization.yaml);
 to adopt a newer upstream release, change that version and repeat this
 procedure. The validator rejects missing VPN protection, unexpected workloads,
 namespace changes, unexpected PVCs or storage sizes, missing ingresses, and
@@ -95,10 +90,12 @@ loss of Seerr's security context; it does not replace reviewing the entire diff.
 
 ```sh
 set -eu
+python3 -m venv "$HOME/.venvs/servarr"
+"$HOME/.venvs/servarr/bin/pip" install PyYAML
 manifest=$(mktemp)
 trap 'rm -f "$manifest"' EXIT
 kubectl kustomize deployments/servarr/upstream --enable-helm > "$manifest"
-.venv/bin/python deployments/servarr/upstream/verify_render.py < "$manifest"
+"$HOME/.venvs/servarr/bin/python" deployments/servarr/upstream/verify_render.py < "$manifest"
 if kubectl diff -n servarr -f "$manifest"; then
   echo "No changes"
 else

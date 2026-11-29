@@ -66,7 +66,7 @@ another card.
 | 🩺 **Operate** | Callback history, Hardware Monitor, Node Ops, SSH diagnostics, boot logs. |
 | 🧩 **Configure** | Reusable node modules backed by Ansible roles. Profile-specific options show up only where they apply. |
 | 📡 **Routers** | OpenWrt SSH onboarding, key push, and an organized UCI readout: LAN, WAN, DHCP, Wi-Fi. |
-| ☸️ **Kubernetes** *(optional module)* | Cluster page, Helm workflows, and the Tailscale operator's API proxy, with live health checks. K3s provisioning itself is always available in Node Ops. |
+| ☸️ **Kubernetes** *(optional module)* | Cluster page, Helm workflows, and the Tailscale operator's API proxy, with live health checks. Optional Pi 5 Longhorn storage is NVMe-only and protected from destructive disk or directory writes. K3s provisioning itself is always available in Node Ops. |
 | 🔐 **Access** | A Tailscale policy builder for tags, grants and operator access, so the ACL file isn't hand-written. |
 
 <a id="modules"></a>
@@ -130,6 +130,7 @@ Before committing deployment changes, install the
 | **Run the portal with Docker Desktop** | [Docker Compose setup](callback_site/README.md#docker-compose) |
 | **Connect the local Kubernetes cluster** | [Linux K3s](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard) · [Docker Desktop Kubernetes and Helm](callback_site/README.md#docker-desktop-kubernetes-and-helm) |
 | **Use a dedicated network toolkit device** | [Network Toolkit setup](callback_site/README.md#network-toolkit-pi-3b) |
+| **Provision NVMe-backed Longhorn storage** | [Longhorn notes](callback_site/README.md#longhorn-notes) |
 | **Understand or develop the portal** | [Operator guide](callback_site/README.md) · [Functional contracts](docs/callback_site-functional-prototypes.md) |
 
 ## Repository map

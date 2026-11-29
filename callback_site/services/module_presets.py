@@ -26,6 +26,7 @@ _SD_KEY_ALIASES: Dict[str, Dict[str, str]] = {
     "tailscale": {
         "tailscale_auth_key": "auth_key",
         "tailscale_ssh": "enable_ssh",
+        "tailscale_report_posture": "report_posture",
         "tailscale_hostname": "hostname",
         "tailscale_advertise_tags": "advertise_tags",
     },

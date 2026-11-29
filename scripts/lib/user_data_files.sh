@@ -99,6 +99,7 @@ TS_KEY_FILE
 
       up_args=("--auth-key=file:${KEY_FILE}" "--hostname=${CLOUD_INIT_TAILSCALE_HOSTNAME}" "--advertise-tags=${CLOUD_INIT_TAILSCALE_TAGS}")
       if [[ "${CLOUD_INIT_TAILSCALE_SSH:-false}" == "true" ]]; then up_args+=(--ssh); fi
+      if [[ "${CLOUD_INIT_TAILSCALE_REPORT_POSTURE:-false}" == "true" ]]; then up_args+=(--report-posture=true); fi
       if [[ -n "${CLOUD_INIT_TAILSCALE_ROUTES:-}" ]]; then up_args+=("--advertise-routes=${CLOUD_INIT_TAILSCALE_ROUTES}"); fi
       if [[ -n "${CLOUD_INIT_TAILSCALE_EXIT_NODE:-}" ]]; then up_args+=("--exit-node=${CLOUD_INIT_TAILSCALE_EXIT_NODE}"); fi
 

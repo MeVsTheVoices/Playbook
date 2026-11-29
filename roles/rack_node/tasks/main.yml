@@ -131,6 +131,18 @@
   tags:
     - tailscale
 
+- name: Validate Tailscale device identity reporting input
+  ansible.builtin.assert:
+    that:
+      - provision_inputs.report_posture | default('unchanged') | string | lower | trim in ['', 'unchanged', 'true', 'false']
+    fail_msg: "Tailscale device identity reporting must be unchanged, true, or false."
+    quiet: true
+  when:
+    - rack_manage_with_ansible | bool
+    - rack_node_tailscale_manage | bool
+  tags:
+    - tailscale
+
 - name: Download Tailscale installation script
   ansible.builtin.get_url:
     url: https://tailscale.com/install.sh
@@ -315,6 +327,7 @@
     --hostname={{ rack_node_tailscale_hostname_effective }}
     {{ '--accept-dns=true' if rack_node_tailscale_accept_dns else '--accept-dns=false' }}
     {{ '--ssh' if rack_node_tailscale_ssh_effective else '' }}
+    {{ '--report-posture=' + (provision_inputs.report_posture | string | lower | trim) if provision_inputs.report_posture | default('') | string | lower | trim in ['true', 'false'] else '' }}
     {{ '--advertise-exit-node' if rack_node_tailscale_exit_effective else '' }}
     {{ '--advertise-routes=' + (rack_node_tailscale_advertise_routes | join(','))
        if (rack_node_tailscale_advertise_routes | length > 0) else '' }}
@@ -339,6 +352,7 @@
       {{ ['tailscale', 'set']
          + (['--hostname=' ~ (provision_inputs.hostname | trim)] if provision_inputs.hostname | default('') | trim else [])
          + (['--ssh=' ~ (rack_node_tailscale_ssh_effective | ternary('true', 'false'))] if 'enable_ssh' in (provision_inputs | default({})) else [])
+         + (['--report-posture=' ~ (provision_inputs.report_posture | string | lower | trim)] if provision_inputs.report_posture | default('') | string | lower | trim in ['true', 'false'] else [])
          + (['--advertise-exit-node=' ~ (rack_node_tailscale_exit_effective | ternary('true', 'false'))] if 'advertise_exit_node' in (provision_inputs | default({})) else [])
          + (['--advertise-tags=' ~ (rack_node_tailscale_tags_effective | join(','))] if provision_inputs.advertise_tags | default('') | trim else []) }}
   changed_when: true
@@ -348,7 +362,7 @@
     - not (rack_node_tailscale_needs_up | default(true) | bool)
     - not (rack_node_tailscale_force_reconfigure | bool)
     - not ansible_check_mode
-    - provision_inputs.hostname | default('') | trim or 'enable_ssh' in (provision_inputs | default({})) or 'advertise_exit_node' in (provision_inputs | default({})) or provision_inputs.advertise_tags | default('') | trim
+    - provision_inputs.hostname | default('') | trim or 'enable_ssh' in (provision_inputs | default({})) or 'advertise_exit_node' in (provision_inputs | default({})) or provision_inputs.advertise_tags | default('') | trim or provision_inputs.report_posture | default('') | string | lower | trim in ['true', 'false']
   tags:
     - tailscale
 
@@ -362,7 +376,7 @@
     - not (rack_node_tailscale_needs_up | default(true) | bool)
     - not (rack_node_tailscale_force_reconfigure | bool)
     - ansible_check_mode
-    - provision_inputs.hostname | default('') | trim or 'enable_ssh' in (provision_inputs | default({})) or 'advertise_exit_node' in (provision_inputs | default({})) or provision_inputs.advertise_tags | default('') | trim
+    - provision_inputs.hostname | default('') | trim or 'enable_ssh' in (provision_inputs | default({})) or 'advertise_exit_node' in (provision_inputs | default({})) or provision_inputs.advertise_tags | default('') | trim or provision_inputs.report_posture | default('') | string | lower | trim in ['true', 'false']
   tags:
     - tailscale
 
@@ -1430,17 +1444,49 @@
     name:
       - open-iscsi
       - nfs-common
+      - cryptsetup
+      - dmsetup
     state: present
     update_cache: true
     cache_valid_time: 3600
     lock_timeout: 300
   when:
-    - rack_node_supports_longhorn | bool
+    - rack_node_supports_longhorn | bool or rack_node_board == 'x64'
     - rack_manage_with_ansible | bool
     - rack_node_manage_system | bool
     - provision_profile | default('') == 'longhorn'
   tags:
     - longhorn
+    - longhorn-prerequisites
+
+- name: Load the Longhorn dm-crypt kernel module
+  ansible.builtin.command:
+    argv: [modprobe, dm_crypt]
+    creates: /sys/module/dm_crypt
+  when:
+    - rack_node_supports_longhorn | bool or rack_node_board == 'x64'
+    - rack_manage_with_ansible | bool
+    - rack_node_manage_system | bool
+    - provision_profile | default('') == 'longhorn'
+  tags:
+    - longhorn
+    - longhorn-prerequisites
+
+- name: Load the Longhorn dm-crypt kernel module at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/longhorn-dm-crypt.conf
+    content: "dm_crypt\n"
+    owner: root
+    group: root
+    mode: '0644'
+  when:
+    - rack_node_supports_longhorn | bool or rack_node_board == 'x64'
+    - rack_manage_with_ansible | bool
+    - rack_node_manage_system | bool
+    - provision_profile | default('') == 'longhorn'
+  tags:
+    - longhorn
+    - longhorn-prerequisites
 
 - name: Ensure iscsid service is enabled and running
   ansible.builtin.service:

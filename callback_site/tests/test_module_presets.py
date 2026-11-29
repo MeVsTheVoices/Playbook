@@ -194,6 +194,7 @@ check(posts.every(p => !p.url.includes("provision")), "named save never applies"
                     "k3s_config": 'server: "https://100.65.24.76:6443"\ntoken: "K10abc::server:tokensecret"\n',
                     "tailscale_enable": True,
                     "tailscale_ssh": True,
+                    "tailscale_report_posture": True,
                     "tailscale_auth_key": SECRET,
                     "tailscale_hostname": "sd-node",
                     "tailscale_advertise_tags": ["tag:rpi5", "tag:homelab"],
@@ -213,7 +214,8 @@ check(posts.every(p => !p.url.includes("provision")), "named save never applies"
 
         tailscale = next(s for s in self.listing("tailscale", NODE_A)["sources"] if s["source"] == "sd:test-sd-control")
         tailscale_fields = {f["id"]: f["value"] for f in tailscale["fields"]}
-        self.assertEqual(set(tailscale_fields), {"auth_key", "enable_ssh", "hostname", "advertise_tags"})
+        self.assertEqual(set(tailscale_fields), {"auth_key", "enable_ssh", "report_posture", "hostname", "advertise_tags"})
+        self.assertEqual(tailscale_fields["report_posture"], "true")
         self.assertEqual(tailscale_fields["hostname"], "sd-node")
         self.assertEqual(tailscale_fields["advertise_tags"], "tag:rpi5, tag:homelab")
         loaded_tailscale = self.client.post(

@@ -513,6 +513,30 @@ class SdCloudInitRenderTests(unittest.TestCase):
         k3s = next(i for i, c in enumerate(cmds) if "get.k3s.io" in c)
         self.assertLess(ts, k3s)
 
+    def test_tailscale_identity_reporting_is_opt_in(self) -> None:
+        for enabled in ("true", "false"):
+            with self.subTest(enabled=enabled):
+                code, data, err = self.render(
+                    CLOUD_INIT_TAILSCALE_ENABLE="true", CLOUD_INIT_TAILSCALE_AUTH_KEY=AUTH_KEY,
+                    CLOUD_INIT_TAILSCALE_REPORT_POSTURE=enabled,
+                )
+                self.assertEqual(code, 0, err)
+                files = self.files(data)
+                self.assertIn(f"CLOUD_INIT_TAILSCALE_REPORT_POSTURE={enabled}", files["/etc/rack-node.env"]["content"])
+                self.assertIn('up_args+=(--report-posture=true)', files["/usr/local/bin/rack-tailscale-bootstrap"]["content"])
+        code, _, err = self.render(CLOUD_INIT_TAILSCALE_REPORT_POSTURE="invalid")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Invalid Tailscale device identity reporting flag", err)
+
+    def test_tailscale_identity_reporting_flows_from_dashboard(self) -> None:
+        from services.sd_prepare import _map_cloud_init_options_to_env
+
+        for enabled in (True, False):
+            env = {}
+            options = {"tailscale_enable": True, "tailscale_report_posture": enabled}
+            _map_cloud_init_options_to_env(env, "standard", options)
+            self.assertEqual(env.get("CLOUD_INIT_TAILSCALE_REPORT_POSTURE"), "true" if enabled else None)
+
     def test_clock_sync_runs_before_any_https_install(self) -> None:
         code, data, err = self.render(CLOUD_INIT_TAILSCALE_ENABLE="true", CLOUD_INIT_TAILSCALE_AUTH_KEY=AUTH_KEY)
         self.assertEqual(code, 0, err)
@@ -701,11 +725,12 @@ class SdCloudInitRenderTests(unittest.TestCase):
 class TailscaleBootstrapBehaviorTests(unittest.TestCase):
     """Run the generated first-boot script against stand-in binaries."""
 
-    def run_bootstrap(self, *, mode_config: str, mode: str, up_rc: int, existing: str = "", installs_on_attempt: int | None = None) -> tuple[int, str, bool]:
+    def run_bootstrap(self, *, mode_config: str, mode: str, up_rc: int, existing: str = "", installs_on_attempt: int | None = None, report_posture: bool = False) -> tuple[int, str, bool]:
         helper = SdCloudInitRenderTests()
         code, data, err = helper.render(
             CLOUD_INIT_TAILSCALE_ENABLE="true", CLOUD_INIT_TAILSCALE_AUTH_KEY=AUTH_KEY,
             CLOUD_INIT_K3S_CONFIG=mode_config,
+            CLOUD_INIT_TAILSCALE_REPORT_POSTURE="true" if report_posture else "false",
         )
         self.assertEqual(code, 0, err)
         files = helper.files(data)
@@ -713,7 +738,8 @@ class TailscaleBootstrapBehaviorTests(unittest.TestCase):
             tmp_path = Path(tmp)
             bindir = tmp_path / "bin"
             bindir.mkdir()
-            ts_body = f'#!/bin/bash\ncase "$1" in up) exit {up_rc};; ip) echo 100.70.57.110;; esac\n'
+            posture_check = '[[ " $* " == *" --report-posture=true "* ]]' if report_posture else '[[ " $* " != *" --report-posture=true "* ]]'
+            ts_body = f'#!/bin/bash\ncase "$1" in up) {posture_check} || exit 33; exit {up_rc};; ip) echo 100.70.57.110;; esac\n'
             stubs = {
                 "systemctl": "#!/bin/bash\nexit 0\n",
                 "sleep": "#!/bin/bash\nexit 0\n",
@@ -752,6 +778,16 @@ class TailscaleBootstrapBehaviorTests(unittest.TestCase):
                 },
             )
             return result.returncode, config.read_text(encoding="utf-8"), key_file.exists()
+
+    def test_identity_reporting_flag_is_passed_only_when_enabled(self) -> None:
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                rc, config, key_left = self.run_bootstrap(
+                    mode_config=K3S_WORKER_CONFIG, mode="agent", up_rc=0, report_posture=enabled,
+                )
+                self.assertEqual(rc, 0)
+                self.assertEqual(yaml.safe_load(config)["node-ip"], "100.70.57.110")
+                self.assertFalse(key_left)
 
     def test_server_gets_node_ip_and_advertise_address_and_key_is_removed(self) -> None:
         rc, config, key_left = self.run_bootstrap(mode_config=K3S_SERVER_CONFIG, mode="server", up_rc=0)

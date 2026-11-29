@@ -647,6 +647,12 @@ for (const profile of ["network-toolkit", "playbook-server", "pi5"]) {
         self.assertEqual(cleaned["cloud_init_options"]["timezone"], "UTC")
         self.assertTrue(cleaned["pi_only"])
 
+    def test_sanitize_sd_prepare_rejects_non_boolean_posture_setting(self) -> None:
+        cleaned = services.sd_prepare._sanitize_sd_prepare_payload({
+            "profile": "pi5", "cloud_init_options": {"tailscale_report_posture": "false"},
+        })
+        self.assertIn("tailscale_report_posture must be true or false.", cleaned["config_errors"])
+
     def test_sd_prepare_queues_cloud_init_options_metadata(self) -> None:
         with patch_in("_ensure_prereqs", return_value=[]), patch("routes.sd._list_sd_devices", return_value=[{"path": "/dev/sdb", "identity": "a" * 64}]), patch("threading.Thread") as thread_cls:
             response = self.client.post(

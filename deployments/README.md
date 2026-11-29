@@ -9,6 +9,7 @@ security and deployment instructions:
 - [KubeView](kubeview/README.md): cluster visualization with sensitive
   read-only access.
 - [Ollama](ollama/README.md): a CPU-only local model server.
+- [Homarr](homarr/README.md): an optional dashboard with an explicit Servarr integration action.
 
 Rendered manifests, Helm chart caches and the Servarr local `.secrets/`
 directory are ignored. Never commit credentials; check ignore rules for any

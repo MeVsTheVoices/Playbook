@@ -1,0 +1,19 @@
+strategyType: Recreate
+env:
+  TZ: America/Los_Angeles
+persistence:
+  homarrDatabase:
+    enabled: true
+    storageClassName: longhorn
+    size: 2Gi
+ingress:
+  enabled: true
+  ingressClassName: tailscale
+  hosts:
+    - host: homarr
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - hosts: [homarr]
+      secretName: homarr-tls

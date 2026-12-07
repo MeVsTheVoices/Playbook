@@ -19,7 +19,7 @@ patches:
         value: false
 helmCharts:
   - name: homarr
-    repo: https://homarr-labs.github.io/charts/
+    repo: oci://ghcr.io/homarr-labs/charts
     version: 8.43.1
     releaseName: homarr
     namespace: homarr

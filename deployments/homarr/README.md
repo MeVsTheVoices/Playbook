@@ -22,8 +22,9 @@ ownership and backups before applying changes.
 
 ## Render and deploy
 
-Requires kubectl, Helm with chart repository access, the Longhorn StorageClass,
-and the Tailscale ingress operator. From the repository root:
+Requires kubectl, Helm with access to the official GHCR OCI chart registry,
+the Longhorn StorageClass, and the Tailscale ingress operator. From the
+repository root:
 
 ```sh
 kubectl config current-context

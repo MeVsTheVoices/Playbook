@@ -16,6 +16,17 @@ from services.storage import DATA_FILE, _ensure_data_file
 logger = logging.getLogger(__name__)
 
 
+# Callbacks are unauthenticated; keep the newest events so a noisy sender cannot fill the disk.
+MAX_STORED_EVENTS = 5000
+EVENT_TRIM_SLACK = 500
+
+
+def _trim_events() -> None:
+    lines = DATA_FILE.read_text(encoding="utf-8").splitlines()
+    if len(lines) > MAX_STORED_EVENTS + EVENT_TRIM_SLACK:
+        DATA_FILE.write_text("\n".join(lines[-MAX_STORED_EVENTS:]) + "\n", encoding="utf-8")
+
+
 def _append_event(event: Dict[str, Any]) -> None:
     _ensure_data_file()
     hostname = event.get("hostname", "unknown")
@@ -24,6 +35,7 @@ def _append_event(event: Dict[str, Any]) -> None:
     logger.info(f"Callback received: hostname={hostname}, stage={stage}, instance_id={instance_id}, source_ip={event.get('source_ip')}")
     with DATA_FILE.open("a", encoding="utf-8") as f:
         f.write(json.dumps(event, separators=(",", ":")) + "\n")
+    _trim_events()
 
 
 def _event_matches_identity(event: Dict[str, Any], hostname: str, instance_id: str, fqdn: str) -> bool:

@@ -46,13 +46,22 @@ function initSidebar() {
   }
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function statusChip(status) {
   const s = String(status || "unknown").toLowerCase();
   let cls = "chip";
   if (s === "running") cls += " running";
   if (s === "completed") cls += " completed";
   if (s === "failed") cls += " failed";
-  return `<span class="${cls}">${s}</span>`;
+  return `<span class="${cls}">${escapeHtml(s)}</span>`;
 }
 
 function resolveVerificationHost() {
@@ -118,10 +127,10 @@ function renderJob(job) {
   const code = job?.exit_code;
   const codeText = code === null || code === undefined ? "pending" : String(code);
   jobStatusEl.innerHTML = [
-    `Job: ${job?.id || activeJobId || "-"}`,
+    `Job: ${escapeHtml(job?.id || activeJobId || "-")}`,
     `Status: ${statusChip(job?.status)}`,
-    `Started: ${started}`,
-    `Finished: ${finished}`,
+    `Started: ${escapeHtml(started)}`,
+    `Finished: ${escapeHtml(finished)}`,
     `Exit code: ${codeText}`,
   ].join("\n");
   const out = `${job?.stdout || ""}${job?.stderr ? "\n[stderr]\n" + job.stderr : ""}`.trim();

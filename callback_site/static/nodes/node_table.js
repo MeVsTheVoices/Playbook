@@ -75,7 +75,7 @@ function renderRows() {
     const selectedHtml = selected.length
       ? selected.map((id) => {
           const p = profileById(id);
-          return `<span class='pill'>${p ? p.label : id}</span>`;
+          return `<span class='pill'>${escapeHtml(p ? p.label : id)}</span>`;
         }).join("")
       : "-";
     const reachableClass = status.reachable === true ? "ok" : status.reachable === false ? "bad" : "checking";
@@ -87,23 +87,23 @@ function renderRows() {
 
     const tr = document.createElement("tr");
     const removeBtn = node.manual_node
-      ? `<button type="button" data-node="${node.name}" data-action="remove" class="secondary">Remove</button>`
+      ? `<button type="button" data-node="${escapeHtml(node.name)}" data-action="remove" class="secondary">Remove</button>`
       : "";
     tr.innerHTML = `
-      <td>${node.name}</td>
-      <td>${node.group}</td>
-      <td class="mono">${node.address || ""}${via}</td>
-      <td>${node.address_source || "inventory"}</td>
+      <td>${escapeHtml(node.name)}</td>
+      <td>${escapeHtml(node.group)}</td>
+      <td class="mono"><span data-copy-label="address"${node.address ? " data-copy" : ""}>${escapeHtml(node.address || "")}</span>${via}</td>
+      <td>${escapeHtml(node.address_source || "inventory")}</td>
       <td><span class="status-chip ${reachableClass}">${reachableLabel}</span></td>
-      <td>${status.latency_ms ?? "-"}</td>
-      <td>${callbackLabel(status.last_callback || node.last_callback)}</td>
+      <td>${escapeHtml(status.latency_ms ?? "-")}</td>
+      <td>${escapeHtml(callbackLabel(status.last_callback || node.last_callback))}</td>
       <td>${selectedHtml}</td>
-      <td>${statusBadge(node)}</td>
+      <td>${escapeHtml(statusBadge(node))}</td>
       <td class="node-monitor-actions">
         <div class="note" style="margin-bottom:0.35rem;">${escapeHtml(detailSummary || "No callback details yet.")}</div>
         <div class="inline-actions">
-          <button type="button" data-node="${node.name}" data-action="check" class="node-action-btn">Get Hardware Profile</button>
-          <button type="button" data-node="${node.name}" data-action="apply" class="node-action-btn">Apply</button>
+          <button type="button" data-node="${escapeHtml(node.name)}" data-action="check" class="node-action-btn">Get Hardware Profile</button>
+          <button type="button" data-node="${escapeHtml(node.name)}" data-action="apply" class="node-action-btn">Apply</button>
           <button type="button" data-node="${escapeHtml(node.name)}" data-action="routes" class="node-action-btn secondary">Routes</button>
           <button type="button" data-node="${escapeHtml(node.name)}" data-action="tailscale" class="node-action-btn secondary">Tailscale</button>
           ${removeBtn}

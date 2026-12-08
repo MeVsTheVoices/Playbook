@@ -1,6 +1,8 @@
 {% macro nav_icon(path) -%}
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ path }}"/></svg>
 {%- endmacro %}
+<script src="{{ url_for('static', filename='csrf.js') }}" data-csrf-token="{{ csrf_token() }}"></script>
+<script src="{{ url_for('static', filename='ui_enhance.js') }}" defer></script>
 <aside class="sidebar" aria-label="Site navigation">
   <div class="sidebar-brand">
     <div class="sidebar-brand-copy">
@@ -31,6 +33,7 @@
   </nav>
   {% if admin_user %}
   <form class="sidebar-signout" method="post" action="/logout">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit" aria-label="Sign out {{ admin_user }}" title="Sign out {{ admin_user }}">{{ nav_icon("M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10") }}<span class="label">Sign out</span></button>
   </form>
   {% endif %}

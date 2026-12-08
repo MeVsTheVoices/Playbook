@@ -36,6 +36,7 @@ def register_auth_routes(app: Any) -> None:
         PERMANENT_SESSION_LIFETIME=admin_auth.SESSION_LIFETIME,
     )
     app.before_request(admin_auth.gate_request)
+    app.after_request(admin_auth.add_security_headers)
     app.jinja_env.globals["csrf_token"] = admin_auth.csrf_token
 
     @app.context_processor
@@ -103,5 +104,7 @@ def register_auth_routes(app: Any) -> None:
 
     @app.post("/logout")
     def auth_logout() -> Any:
-        session.clear()
+        # Without this check, any page could sign the operator out.
+        if admin_auth.csrf_valid(request.form.get("csrf_token")):
+            session.clear()
         return redirect(url_for("auth_login"))

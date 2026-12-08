@@ -132,7 +132,7 @@ function rebuildPresetOptions() {
 }
 
 function escapeHtml(value) {
-  return String(value || "")
+  return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -185,8 +185,8 @@ function applyOsPreset() {
     ? `<span class="catalog-pill available">✅ Cached locally</span>`
     : `<span class="catalog-pill missing">⬇️ Needs download</span>`;
   const notesHtml = notes ? `<div>${escapeHtml(notes)}</div>` : "";
-  if (docsUrl) {
-    catalogMetaEl.innerHTML = `<div class="catalog-pills">${statusPill}</div>${notesHtml}<a href="${docsUrl}" target="_blank" rel="noopener noreferrer">Open distro download docs 📚</a>`;
+  if (docsUrl && /^https?:\/\//i.test(docsUrl)) {
+    catalogMetaEl.innerHTML = `<div class="catalog-pills">${statusPill}</div>${notesHtml}<a href="${escapeHtml(docsUrl)}" target="_blank" rel="noopener noreferrer">Open distro download docs 📚</a>`;
   } else {
     const fallback = notes || "No docs URL for this preset. Provide image details manually.";
     catalogMetaEl.innerHTML = `<div class="catalog-pills">${statusPill}</div><div>${escapeHtml(fallback)}</div>`;

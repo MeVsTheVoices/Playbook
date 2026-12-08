@@ -12,6 +12,34 @@ except ImportError:
 
 
 class CallbackEndpointTests(BaseCallbackSiteTest):
+    def test_callback_ignores_identifiers_that_are_not_names(self) -> None:
+        response = self.client.post(
+            "/api/cloud-init/callback",
+            json={"hostname": "<img src=x onerror=alert(1)>", "instance_id": "iid\nforged", "stage": "runcmd"},
+        )
+        self.assertEqual(response.status_code, 200)
+        from services.storage import DATA_FILE
+
+        for line in DATA_FILE.read_text().splitlines():
+            event = json.loads(line)
+            self.assertNotIn("<img", event.get("hostname", ""))
+            self.assertNotIn("forged", event.get("instance_id", ""))
+
+    def test_callback_history_keeps_only_the_newest_events(self) -> None:
+        from services import events
+
+        with patch.object(events, "MAX_STORED_EVENTS", 3), patch.object(events, "EVENT_TRIM_SLACK", 1):
+            for index in range(6):
+                response = self.client.post(
+                    "/api/cloud-init/callback",
+                    json={"hostname": f"burst-{index}", "instance_id": f"iid-burst-{index}", "stage": "runcmd"},
+                )
+                self.assertEqual(response.status_code, 200)
+        stored = [json.loads(line)["hostname"] for line in events.DATA_FILE.read_text().splitlines()]
+        self.assertLessEqual(len(stored), 4)
+        self.assertEqual(stored[-1], "burst-5")
+        self.assertNotIn("burst-0", stored)
+
     def test_callback_event_fragment(self) -> None:
         response = self.client.post(
             "/api/cloud-init/callback",

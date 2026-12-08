@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict
 
 from k3s_lightweight import ROLE_PROFILES as K3S_ROLE_PROFILES
@@ -84,10 +85,15 @@ def _normalize_profile(payload: Dict[str, Any], hostname: str, instance_id: str)
     return "unknown"
 
 
+# Callbacks are unauthenticated; identifiers must look like names before they are stored or displayed.
+HOSTNAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
+INSTANCE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,252}")
+
+
 def _normalize_hostname(payload: Dict[str, Any]) -> str:
     for key in ("hostname", "host", "node", "nodename"):
         value = str(payload.get(key, "")).strip()
-        if value:
+        if value and HOSTNAME_PATTERN.fullmatch(value):
             return value
     return ""
 
@@ -95,7 +101,7 @@ def _normalize_hostname(payload: Dict[str, Any]) -> str:
 def _normalize_instance_id(payload: Dict[str, Any]) -> str:
     for key in ("instance_id", "instance", "instanceid"):
         value = str(payload.get(key, "")).strip()
-        if value:
+        if value and INSTANCE_ID_PATTERN.fullmatch(value):
             return value
     return ""
 

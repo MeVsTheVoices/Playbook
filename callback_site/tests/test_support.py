@@ -43,9 +43,20 @@ class SignedInClient(FlaskClient):
     def __init__(self, *args: Any, authenticated: bool = True, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         account = admin_auth.load_account() if authenticated else None
+        self.csrf_token = ""
         if account is not None:
+            self.csrf_token = "0" * 64
             with self.session_transaction() as sess:
                 sess.update(admin_auth.session_claims(account))
+                sess[admin_auth.CSRF_KEY] = self.csrf_token
+
+    def open(self, *args: Any, **kwargs: Any) -> Any:
+        # Mirror static/csrf.js: signed-in browser requests carry the session's CSRF token.
+        if self.csrf_token:
+            headers = dict(kwargs.pop("headers", None) or {})
+            headers.setdefault(admin_auth.CSRF_HEADER, self.csrf_token)
+            kwargs["headers"] = headers
+        return super().open(*args, **kwargs)
 
 
 app.test_client_class = SignedInClient

@@ -18,10 +18,10 @@ function renderJob(job) {
   statusEl.innerHTML = `
     <div class="job-status-header">
       <div>
-        <span class="job-status-badge ${statusBadgeClass}">${statusEmoji} ${statusLabel}</span>
-        <span style="color: #8b9ab2; font-size: 0.82rem; margin-left: 0.4rem;">ID: <code style="color: #a5f3fc; font-size: 0.78rem;">${job.id.substring(0, 12)}...</code></span>
+        <span class="job-status-badge ${statusBadgeClass}">${statusEmoji} ${escapeHtml(statusLabel)}</span>
+        <span style="color: #8b9ab2; font-size: 0.82rem; margin-left: 0.4rem;">ID: <code style="color: #a5f3fc; font-size: 0.78rem;">${escapeHtml(String(job.id || "").substring(0, 12))}...</code></span>
       </div>
-      ${timingInfo ? `<div class="job-timing">${timingInfo}</div>` : ""}
+      ${timingInfo ? `<div class="job-timing">${escapeHtml(timingInfo)}</div>` : ""}
     </div>
     <div class="hint" style="margin-bottom: 0.45rem;">${statusNudge}</div>
     <div class="job-substatus">${heartbeat}</div>

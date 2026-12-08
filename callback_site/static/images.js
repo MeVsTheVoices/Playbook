@@ -1,4 +1,13 @@
 (() => {
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   const body = document.body;
   const toggleBtn = document.getElementById("sidebar-toggle");
   const imageCatalogBodyEl = document.getElementById("image-catalog-body");
@@ -164,7 +173,7 @@
 
     if (catalogPullBadgeEl) {
       catalogPullBadgeEl.className = `job-status-badge ${badgeClass}`.trim();
-      catalogPullBadgeEl.innerHTML = `<span class="status-dot"></span> ${emoji} ${status.toUpperCase()}`;
+      catalogPullBadgeEl.innerHTML = `<span class="status-dot"></span> ${emoji} ${escapeHtml(status.toUpperCase())}`;
     }
     if (catalogPullCardEl) {
       catalogPullCardEl.classList.toggle("pulling", status === "running" || status === "queued");

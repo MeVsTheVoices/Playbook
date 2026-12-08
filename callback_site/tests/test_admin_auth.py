@@ -40,6 +40,9 @@ class FreshInstallTests(BaseCallbackSiteTest):
         data = {"csrf_token": token, "username": "rack-admin", "password": PASSWORD, "confirm": PASSWORD, **form}
         return client.post("/setup", data=data)
 
+    def logout(self) -> None:
+        self.client.post("/logout", data={"csrf_token": _csrf(self.client.get("/"))})
+
     def test_uninitialized_dashboard_sends_everyone_to_setup_but_nodes_still_report(self) -> None:
         page = self.client.get("/nodes")
         self.assertEqual(page.status_code, 302)
@@ -102,7 +105,7 @@ class FreshInstallTests(BaseCallbackSiteTest):
 
     def test_login_logout_redirects_and_backoff(self) -> None:
         self.setup_account()
-        self.client.post("/logout")
+        self.logout()
         page = self.client.get("/nodes?tab=ops")
         self.assertEqual(page.status_code, 302)
         location = urlsplit(page.headers["Location"])
@@ -122,13 +125,39 @@ class FreshInstallTests(BaseCallbackSiteTest):
         self.assertEqual(hostile_next.headers["Location"], "/")
         self.assertEqual(self.client.get("/nodes").status_code, 200)
 
-        self.client.post("/logout")
+        self.logout()
         token = _csrf(self.client.get("/login"))
         for _ in range(admin_auth.FREE_LOGIN_ATTEMPTS + 1):
             self.client.post("/login", data={"csrf_token": token, "username": "rack-admin", "password": "nope"})
         blocked = self.client.post("/login", data={"csrf_token": token, "username": "rack-admin", "password": PASSWORD})
         self.assertEqual(blocked.status_code, 429)
         self.assertEqual(self.client.get("/nodes").status_code, 302)
+
+    def test_signed_in_mutations_require_the_session_csrf_token(self) -> None:
+        self.setup_account()
+        token = _csrf(self.client.get("/"))
+        forged = self.client.delete("/api/monitor/nodes/forged")
+        self.assertEqual(forged.status_code, 403)
+        self.assertIn("Reload", forged.get_json()["error"])
+        wrong = self.client.delete("/api/monitor/nodes/forged", headers={admin_auth.CSRF_HEADER: "0" * 64})
+        self.assertEqual(wrong.status_code, 403)
+        accepted = self.client.delete("/api/monitor/nodes/forged", headers={admin_auth.CSRF_HEADER: token})
+        self.assertNotEqual(accepted.status_code, 403)
+        self.client.post("/logout")
+        self.assertEqual(self.client.get("/nodes").status_code, 200, "logout without a token must not sign out")
+
+    def test_responses_carry_security_headers(self) -> None:
+        for path in ("/login", "/health"):
+            with self.subTest(path=path):
+                headers = self.client.get(path).headers
+                self.assertEqual(headers["X-Frame-Options"], "DENY")
+                self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+                self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+
+    def test_node_endpoints_reject_oversized_bodies(self) -> None:
+        body = b"{" + b" " * admin_auth.NODE_MAX_BODY_BYTES + b"}"
+        response = self.client.post("/api/cloud-init/callback", data=body, content_type="application/json")
+        self.assertEqual(response.status_code, 413)
 
     def test_recreating_the_account_signs_out_old_sessions(self) -> None:
         self.setup_account()

@@ -26,6 +26,17 @@ SECRET_KEY_FILE = APPDATA_DIR / "admin_secret_key"
 SESSION_LIFETIME = timedelta(days=7)
 SESSION_KEY = "admin"
 CSRF_KEY = "csrf"
+CSRF_HEADER = "X-CSRF-Token"
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# Boot logs are capped at 2,000,000 characters; this leaves room for JSON escaping.
+NODE_MAX_BODY_BYTES = 8 * 1024 * 1024
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+}
 USERNAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}")
 MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_LENGTH = 1024
@@ -227,8 +238,17 @@ def _on_node_only_port() -> bool:
     return bool(node_port) and str(request.environ.get("SERVER_PORT", "")) == node_port
 
 
+def add_security_headers(response: Response) -> Response:
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
 def gate_request() -> Optional[Response]:
     path = request.path
+    if is_node_path(path):
+        # Node endpoints are unauthenticated, so bound what an anonymous sender can make us parse or store.
+        request.max_content_length = NODE_MAX_BODY_BYTES
     if _on_node_only_port():
         if is_node_path(path):
             return None
@@ -253,6 +273,10 @@ def gate_request() -> Optional[Response]:
     user = current_user(account)
     if user:
         g.admin_user = user
+        if request.method not in SAFE_METHODS and not csrf_valid(
+            request.headers.get(CSRF_HEADER) or request.form.get("csrf_token")
+        ):
+            return _refuse(403, "The page expired. Reload it and try again.")
         return None
     if _wants_json():
         return _refuse(401, "Sign in to use the dashboard.", login_url=url_for("auth_login"))

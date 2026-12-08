@@ -136,8 +136,17 @@ function updateVerboseButtons(enabled) {
   disableVerboseBtn.disabled = !enabled;
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function renderModuleSyncCard(title, value, detail, state) {
-  return `<article class="module-card ${state}"><p class="module-k">${title}</p><p class="module-v">${value}</p><p class="module-d">${detail}</p></article>`;
+  return `<article class="module-card ${escapeHtml(state)}"><p class="module-k">${escapeHtml(title)}</p><p class="module-v">${escapeHtml(value)}</p><p class="module-d">${escapeHtml(detail)}</p></article>`;
 }
 
 async function fetchJsonSnapshot(url) {

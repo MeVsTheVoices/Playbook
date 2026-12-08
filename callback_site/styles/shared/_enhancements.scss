@@ -1,0 +1,74 @@
+@use "../abstracts/palette";
+
+// Controls injected by static/ui_enhance.js.
+.table-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 0.6rem;
+}
+
+.table-tools .table-filter {
+  max-width: 22rem;
+  padding: 0.45rem 0.7rem;
+}
+
+.table-count {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+th[aria-sort] {
+  padding: 0;
+}
+
+button.sort-button {
+  width: 100%;
+  min-height: 0;
+  padding: 0.65rem 0.7rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+}
+
+button.sort-button:hover:not(:disabled) {
+  background: palette.$slate-100;
+  box-shadow: none;
+}
+
+button.sort-button::after {
+  content: " ↕" / "";
+  opacity: 0.35;
+}
+
+th[aria-sort="ascending"] button.sort-button::after {
+  content: " ↑" / "";
+  opacity: 1;
+}
+
+th[aria-sort="descending"] button.sort-button::after {
+  content: " ↓" / "";
+  opacity: 1;
+}
+
+button.copy-button {
+  min-height: 0;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  border-color: var(--line);
+  background: palette.$slate-100;
+  color: palette.$slate-700;
+  font-size: 0.72rem;
+  vertical-align: middle;
+}
+
+button.copy-button:hover:not(:disabled) {
+  background: palette.$slate-200;
+  box-shadow: none;
+}

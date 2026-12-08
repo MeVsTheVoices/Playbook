@@ -1,5 +1,7 @@
 # Playbook
 
+![A small rack of Raspberry Pis under a mini-PC, linked over a private mesh to a router, a laptop and another rack](docs/images/rack-banner.webp)
+
 ### Distributed compute, operated with repeatable workflows.
 
 **Raspberry Pis · Mini PCs · Routers · K3s · Tailscale · one control plane**
@@ -137,6 +139,7 @@ Before committing deployment changes, install the
 | **Use a dedicated network toolkit device** | [Network Toolkit setup](callback_site/README.md#network-toolkit-pi-3b) |
 | **Provision NVMe-backed Longhorn storage** | [Longhorn notes](callback_site/README.md#longhorn-notes) |
 | **Use external slow storage** | [NFS CSI and tailnet setup](docs/external-storage.md) |
+| **Harden the cluster and the portal** | [Cluster security guide](docs/cluster-security.md) · [Repository safety](SECURITY.md) |
 | **Review standalone application deployments** | [Deployment index](deployments/README.md) |
 | **Understand or develop the portal** | [Operator guide](callback_site/README.md) · [Functional contracts](docs/callback_site-functional-prototypes.md) |
 

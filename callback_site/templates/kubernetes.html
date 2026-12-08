@@ -260,7 +260,7 @@
               <span class="kube-subtle" id="kube-clear-status">Removes NotReady nodes that have been down for 10+ minutes. Ready nodes and this host are never removed.</span>
             </div>
             <div style="max-height: 22rem; overflow: auto;">
-              <table class="kube-table">
+              <table class="kube-table" data-table-tools>
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -286,7 +286,7 @@
             <h2>Namespaces 🗂️ <span class="kube-badge">workload map</span></h2>
             <p class="kube-subtle">Namespace inventory with pod counts so the dashboard shows workload density at a glance.</p>
             <div style="max-height: 22rem; overflow: auto;">
-              <table class="kube-table">
+              <table class="kube-table" data-table-tools>
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -312,7 +312,7 @@
               <span class="kube-subtle" id="kube-clear-pods-status">Removes finished (Completed/Failed/Evicted) pods and pods stuck terminating for 10+ minutes. Running and Pending pods are never removed.</span>
             </div>
             <div style="max-height: 24rem; overflow: auto;">
-              <table class="kube-table">
+              <table class="kube-table" data-table-tools>
                 <thead>
                   <tr>
                     <th>Namespace</th>
@@ -336,7 +336,7 @@
             <h2>Active Jobs ⚙️ <span class="kube-badge">work in flight</span></h2>
             <p class="kube-subtle">Jobs currently active or recently finished, with their namespace and completion signal so you can tell what is still running.</p>
             <div style="max-height: 24rem; overflow: auto;">
-              <table class="kube-table">
+              <table class="kube-table" data-table-tools>
                 <thead>
                   <tr>
                     <th>Namespace</th>

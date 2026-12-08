@@ -1,5 +1,9 @@
 # Secrets and repository safety
 
+This page covers keeping credentials out of Git. For running systems, see the
+[cluster security guide](docs/cluster-security.md) and the portal's
+[security model](callback_site/README.md#security-model).
+
 ## Before committing
 
 Install the local staged-secret check with Docker running:

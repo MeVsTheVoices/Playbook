@@ -1,6 +1,11 @@
 @use "../../abstracts/mixins";
 @use "../../abstracts/palette";
 
+// The illustration leaves its left third empty so the card sits on calm background.
+body.auth-page {
+  background: palette.$side url("rack-hero.webp") right center / cover no-repeat;
+}
+
 .auth-wrap {
   display: grid;
   place-items: center;
@@ -11,6 +16,7 @@
 .auth-card {
   width: 100%;
   padding: 1.6rem;
+  box-shadow: 0 24px 60px rgba(palette.$slate-900, 0.45);
 }
 
 .auth-form {
@@ -57,4 +63,10 @@
   @include mixins.state-colors(palette.$terminal-bg, palette.$terminal-ink);
   font-family: var(--font-mono);
   font-size: 0.78rem;
+}
+
+@media (min-width: 900px) {
+  .auth-wrap {
+    margin-left: max(2rem, 8vw);
+  }
 }

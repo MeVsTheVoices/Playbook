@@ -272,6 +272,8 @@ Open:
   Reset also deletes saved named configurations, connection history and boot
   logs; neither maintenance action clears the archive registry.
 - `/openwrt` — redirects to `/nodes#module-configuration`; select an `openwrt` node to see router tools.
+- Fleet, latest-check and Kubernetes tables have a filter box (press `/` to
+  jump to it) and sortable column headers; node addresses have a copy button.
 - `/tailscale-acl` — rack tailnet policy builder (grants, K3s ports, SSH, routes, tests, and an opt-in external NFS storage tag).
 
 For slow, off-cluster bulk storage, see the [external NFS CSI guide](../docs/external-storage.md).
@@ -324,6 +326,40 @@ created automatically. See [Longhorn backup targets](https://longhorn.io/docs/1.
 - `callback_site/k3s_lightweight.py` (board and role registry) and `callback_site/tailscale_policy.py` (policy builder) are shared by the services, routes and templates.
 - `callback_site/network_toolkit.py` defines the Pi 3B+ appliance class; it renders the same runtime assets that `roles/network_toolkit` installs with Ansible.
 - Page CSS and JavaScript live in `callback_site/static/` (`home/`, `nodes/` and `monitor/` split the large scripts by area; templates only carry markup and a small data bootstrap).
+
+<a id="security-model"></a>
+## 🛡️ Security model
+
+The portal has two listeners. Node callbacks must work without credentials,
+while everything else sits behind the admin sign-in.
+
+- **Split listeners.** The node port (`8088`) serves only the callback and
+  cloud-init paths and returns 404 for everything else. The dashboard, its APIs
+  and `/static` are served on the admin port, which Compose binds to loopback.
+- **One admin account.** Created on first run with a hashed password. After five
+  failed sign-ins, further attempts wait an increasing delay (up to five
+  minutes).
+- **CSRF on every write.** Signed-in `POST`/`PUT`/`PATCH`/`DELETE` requests
+  must carry the session's token, either as the `X-CSRF-Token` header or as a
+  `csrf_token` form field. `static/csrf.js` adds the header to same-origin
+  `fetch` and htmx requests, so page scripts don't handle it. Sign-out is a
+  token-checked `POST`. A missing or stale token returns 403 ("The page
+  expired").
+- **Security headers on every response:** `nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: same-origin`, `Cross-Origin-Opener-Policy: same-origin`,
+  and a CSP that forbids framing, plugins, `<base>` rewriting, and form posts
+  to other origins.
+- **Untrusted callback input is bounded.** Node request bodies are capped at
+  8 MiB (413 above that). Hostnames and instance IDs that don't look like names
+  are dropped at intake. The callback history keeps the newest 5,000 events.
+- **Escaping in the browser.** Dashboard scripts escape every server value
+  before building HTML, including attributes; prefer `textContent` or the
+  page's `escapeHtml` helper in new code.
+- **No third-party scripts.** htmx 1.9.12 is vendored at `static/htmx.min.js`
+  (licence alongside). Only the web fonts load from Google.
+
+For hardening the cluster around the portal, see the
+[cluster security guide](../docs/cluster-security.md).
 
 ## SD and Cloud-Init Flow
 

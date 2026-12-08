@@ -1,6 +1,7 @@
 import json
 import subprocess
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
 
@@ -56,6 +57,34 @@ class RenderTest(unittest.TestCase):
         for (kind, _), resource in self.resources.items():
             if kind != "Namespace":
                 self.assertEqual(resource["metadata"]["namespace"], "n8n")
+
+    def test_optional_searxng_patch_keeps_the_assistant_model(self):
+        deployment = deepcopy(self.resources["Deployment", "n8n"])
+        model = {"name": "N8N_INSTANCE_AI_MODEL", "value": "auto"}
+        api_key = {
+            "name": "N8N_INSTANCE_AI_MODEL_API_KEY",
+            "valueFrom": {"secretKeyRef": {"name": "assistant-model", "key": "api-key"}},
+        }
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        container.setdefault("env", []).extend([model, api_key])
+        output = subprocess.run(
+            [
+                "kubectl", "patch", "--local", "--type=strategic", "-f", "-",
+                "--patch-file", str(DIRECTORY / "assistant-searxng.patch.yaml"), "-o", "json",
+            ],
+            input=json.dumps(deployment),
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        env = json.loads(output)["spec"]["template"]["spec"]["containers"][0]["env"]
+        self.assertCountEqual(env, [
+            *container["env"],
+            {
+                "name": "N8N_INSTANCE_AI_SEARXNG_URL",
+                "value": "http://searxng.searxng.svc.cluster.local:8080",
+            },
+        ])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,8 @@
+use_default_settings: true
+server:
+  public_instance: false
+  limiter: false
+search:
+  formats:
+    - html
+    - json

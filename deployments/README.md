@@ -6,6 +6,7 @@ security and deployment instructions:
 - [Servarr](servarr/README.md): media applications and setup runner.
 - [RomM](romm/README.md): game library management.
 - [n8n](n8n/README.md): workflow automation.
+- [SearXNG](searxng/README.md): private web search for the n8n Assistant.
 - [Grafana Alloy](alloy/README.md): self-metrics and local Prometheus.
 - [k8status](k8status/README.md): an approximate service-status dashboard.
 - [KubeView](kubeview/README.md): cluster visualization with sensitive

@@ -36,6 +36,29 @@ unreadable. Never commit or disclose the key or application credentials.
 Do not delete the PVC or use `--prune`. This single-instance SQLite setup
 is not an HA or queue-mode deployment.
 
+## Optional Assistant web search
+
+Deploy [SearXNG](../searxng/README.md) first. For an existing n8n deployment,
+apply the [search patch](assistant-searxng.patch.yaml) from the repository root.
+It adds only `N8N_INSTANCE_AI_SEARXNG_URL` and rolls out n8n without changing its
+model or sandbox settings:
+
+```sh
+kubectl patch deployment n8n -n n8n --type=strategic \
+  --patch-file deployments/n8n/assistant-searxng.patch.yaml
+kubectl rollout status -n n8n deployment/n8n --timeout=5m
+```
+
+For future declarative n8n deployments, add `- path: assistant-searxng.patch.yaml`
+to the `patches` list in your copy of [kustomization.yaml](kustomization.yaml) so
+the URL remains in the render. The base deployment does not set a search URL.
+Remove the patch and unset the environment variable on the running deployment
+to remove this server-managed search configuration:
+
+```sh
+kubectl set env -n n8n deployment/n8n N8N_INSTANCE_AI_SEARXNG_URL-
+```
+
 ## Render, review, and deploy
 
 Requires kubectl with Helm-enabled Kustomize and Helm 3.8 or newer with OCI

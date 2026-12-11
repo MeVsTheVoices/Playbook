@@ -4,6 +4,11 @@ const GENERAL_CLOUD_INIT_SECTIONS = [
 const SD_SAVED_SECRET = "__CONFIGURED__";
 const SD_SECRET_KEYS = new Set(["tailscale_auth_key", "toolkit_wifi_password", "toolkit_terminal_password_hash", "password", "telegraf_influx_token", "wifi_psk", "wifi_networks"]);
 let sdBrowserSessionReady = Promise.resolve();
+const UEFI_SHARED_OPTIONS = {
+  sections: ["identity", "access", "packages", "misc", "nfs"],
+  optionKeys: ["full_name", "timezone", "locale", "username", "shell", "extra_ssh_keys",
+    "packages", "runcmd", "install_nfs_client", "install_cli_tools"],
+};
 
 async function saveSdBrowserSelection(selection) {
   await sdBrowserSessionReady;
@@ -39,8 +44,8 @@ const CLOUD_INIT_PROFILE_MATRIX = {
   "playbook-server": {
     sections: ["server", ...GENERAL_CLOUD_INIT_SECTIONS.filter(section => section !== "k3s")],
   },
-  "uefi-x86_64": { sections: ["nfs"] },
-  "uefi-arm64": { sections: ["nfs"] },
+  "uefi-x86_64": UEFI_SHARED_OPTIONS,
+  "uefi-arm64": UEFI_SHARED_OPTIONS,
 };
 const SD_FIXED_STANDARD_PROFILES = new Set(["network-toolkit", "playbook-server"]);
 
@@ -59,7 +64,7 @@ function updateCloudInitSectionsVisibility() {
     const key = section.dataset.cloudInitSection;
     section.hidden = !matrix?.sections.includes(key) || (key === "k3s" && form.distribution.value !== "k3s");
   }
-  sdOptionsSecurityDefaultsBtn.hidden = toolkit;
+  sdOptionsSecurityDefaultsBtn.hidden = toolkit || isUefiInstaller();
   const authKey = document.getElementById("opt_tailscale_auth_key");
   authKey.required = toolkit;
   document.querySelector("label[for='opt_tailscale_auth_key']").textContent = toolkit

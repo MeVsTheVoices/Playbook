@@ -457,7 +457,7 @@ server: https://local-machine-ip:6443
 
               <details data-cloud-init-section="packages" class="segment">
                 <summary>📦 Packages and First-Boot Commands</summary>
-                <p class="segment-hint">Define package bootstrap and simple cloud-init command lists.</p>
+                <p class="segment-hint">Define package bootstrap and commands. UEFI installers run commands as root during installation, before the callback; a failure stops installation.</p>
                 <div class="form-grid">
                   <div>
                     <label for="opt_package_list">Package List (comma separated)</label>
@@ -485,7 +485,7 @@ server: https://local-machine-ip:6443
                     </div>
                     <p class="segment-hint">Installs the distro's Neovim package and a plugin-free config for the administrative user: syntax, line numbers, search, indentation and persistent undo. Existing init.vim or init.lua is preserved; no editor alternatives are changed.</p>
                   </div>
-                  <div>
+                  <div data-os-option-wrapper="1">
                     <div class="checkbox-row">
                       <input id="opt_install_cli_tools" data-option-key="install_cli_tools" data-option-type="checkbox" type="checkbox">
                       <label for="opt_install_cli_tools" style="margin: 0;">Everyday CLI tools</label>
@@ -529,6 +529,7 @@ server: https://local-machine-ip:6443
                   <div>
                     <label for="opt_shell">Default Shell (optional)</label>
                     <input id="opt_shell" data-option-key="shell" placeholder="/bin/bash">
+                    <p class="segment-hint">UEFI installers support /bin/bash and /bin/sh.</p>
                   </div>
                   <div>
                     <label for="opt_ssh_port">SSH Port (optional)</label>

@@ -167,13 +167,17 @@ flowchart TD
 
 | Option | Value |
 | --- | --- |
-| Inputs | hostname, SSH public key, non-root `username` (default `rackadmin`), `timezone`, `locale`, callback URL |
+| Inputs | hostname, SSH public keys, non-root `username` (default `rackadmin`), full name, shell (`/bin/bash` or `/bin/sh`), `timezone`, `locale`, callback URL |
 | sudo | Passwordless administrative sudo |
 | SSH | Key-based only; no SSH password login; no root SSH login |
 | Network | DHCP and an accessible callback endpoint are **required** |
 
-🚫 Other enabled Pi/cloud-init/K3s options are **rejected**, not silently discarded.
-First-boot, Tailscale, package and K3s workflows are **not implemented** for UEFI.
+UEFI also supports NFS client selection, the Ubuntu everyday CLI tools bundle,
+additional distribution package names and root commands. Packages must be available from the selected installer's configured
+repositories. Commands run during installation before the callback; failures stop
+installation. Other enabled Pi/cloud-init options, including Tailscale and K3s,
+are **rejected**, not silently discarded. After installing an Ubuntu x86_64
+system, use Node Ops to configure it as a K3s worker.
 
 <a id="after-installation"></a>
 ### 📴 After installation

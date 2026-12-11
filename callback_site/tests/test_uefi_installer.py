@@ -1,6 +1,7 @@
 """Validate destructive destination policy and unattended installer generation."""
 
 import copy
+import base64
 import json
 import os
 from pathlib import Path
@@ -77,6 +78,7 @@ class UefiInstallerTests(unittest.TestCase):
         form = self.form()
         form.update(device="/dev/disk/by-id/usb-installer", confirm_device="/dev/disk/by-id/usb-installer",
                     device_identity="b" * 64)
+        form["cloud_init_options"] = {"username": "operator", "packages": ["git"], "install_cli_tools": True}
         client = test_support.app.test_client()
         with patch.dict(os.environ, {"CALLBACK_FLASH_HELPER_URL": "http://helper:8090"}), \
              patch.object(flash_helper, "devices", return_value=[
@@ -89,6 +91,8 @@ class UefiInstallerTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.get_json())
             prepared = thread.call_args.kwargs["args"][1]
             self.assertEqual(prepared["workflow"], "uefi-installer")
+            self.assertEqual(prepared["cloud_init_options"]["packages"], ["git"])
+            self.assertTrue(prepared["cloud_init_options"]["install_cli_tools"])
             self.assertEqual(prepared["image_sha256"], next(e for e in IMAGE_CATALOG if e["id"] == form["catalog_id"])["image_sha256"])
             invalid = client.post("/api/sd/prepare", json={**form, "install_authorized": False})
             self.assertEqual(invalid.status_code, 400)
@@ -160,6 +164,47 @@ class UefiInstallerTests(unittest.TestCase):
         form["cloud_init_options"]["install_nfs_client"] = "false"
         with self.assertRaises(ValueError):
             validate(form)
+
+    def test_shared_options_reach_both_installer_formats(self):
+        for family in ("ubuntu", "rocky"):
+            with self.subTest(family=family), tempfile.TemporaryDirectory() as tmp:
+                form = self.form()
+                form["cloud_init_options"] = {
+                    "username": "operator", "full_name": "Rack Operator", "shell": "/bin/sh",
+                    "timezone": "America/Los_Angeles", "locale": "en_US.UTF-8",
+                    "extra_ssh_keys": ["ssh-ed25519 YWJj operator"], "packages": ["git", "htop", "git"],
+                    "runcmd": ["echo configured > /etc/rack-test"], "install_cli_tools": family == "ubuntu",
+                }
+                validate(form)
+                cleaned = _sanitize_sd_prepare_payload(form)
+                self.assertNotIn("config_errors", cleaned)
+                seed(form, family, Path(tmp))
+                encoded = base64.b64encode(b"#!/bin/sh\nset -eu\necho configured > /etc/rack-test\n").decode()
+                if family == "ubuntu":
+                    config = yaml.safe_load((Path(tmp) / "nocloud/user-data").read_text())["autoinstall"]
+                    self.assertEqual(config["identity"]["username"], "operator")
+                    self.assertEqual(config["timezone"], "America/Los_Angeles")
+                    self.assertEqual(config["ssh"]["authorized-keys"], ["ssh-ed25519 dGVzdA==", "ssh-ed25519 YWJj operator"])
+                    self.assertEqual(config["packages"].count("git"), 1)
+                    self.assertIn("ripgrep", config["packages"])
+                    late = str(config["late-commands"])
+                    self.assertIn("usermod --shell /bin/sh --comment", late)
+                    self.assertIn(encoded, late)
+                else:
+                    kickstart = (Path(tmp) / "ks.cfg").read_text()
+                    self.assertIn("timezone America/Los_Angeles --utc", kickstart)
+                    self.assertIn('sshkey --username=operator "ssh-ed25519 YWJj operator"', kickstart)
+                    self.assertIn("\ngit\nhtop\n", kickstart)
+                    self.assertIn("usermod --shell /bin/sh --comment 'Rack Operator' operator", kickstart)
+                    self.assertIn(encoded, kickstart)
+
+    def test_shared_options_reject_invalid_values(self):
+        for options in ({"shell": "/tmp/shell"}, {"full_name": "bad\nname"},
+                        {"extra_ssh_keys": ['ssh-ed25519 abc" --bad']},
+                        {"packages": ["git\n%end"]}, {"runcmd": "echo hi"},
+                        {"runcmd": ["echo hi\n%end"]}, {"tailscale_enable": True}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                validate({**self.form(), "cloud_init_options": options})
 
     def test_rocky_kickstart_runs_preflight_without_main_argument_bug(self):
         form = self.form("rocky")

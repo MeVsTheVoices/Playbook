@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import hashlib
 import json
@@ -17,7 +18,7 @@ import yaml
 
 from flash_helper.devices import verify
 from services.image_download import download
-from services.installer_config import validate
+from services.installer_config import SSH_KEY, validate
 from services.sd_prepare import JOBS, JOBS_LOCK
 from services.storage import IMAGE_CACHE_DIR
 
@@ -35,6 +36,25 @@ def callback_script(form: dict[str, Any]) -> str:
 def seed(form: dict[str, Any], family: str, root: Path) -> None:
     options = form["cloud_init_options"]
     user = options["username"]
+    keys = form["ssh_public_key"].strip().splitlines() + options["extra_ssh_keys"]
+    if not keys or any(not SSH_KEY.fullmatch(key) or any(ord(c) < 32 or ord(c) == 127 for c in key) for key in keys):
+        raise ValueError("Invalid or unsupported SSH public key.")
+    packages = list(dict.fromkeys(
+        ["curl"] + (["nfs-common" if family == "ubuntu" else "nfs-utils"] if options["install_nfs_client"] else [])
+        + (["tmux", "ripgrep", "fd-find", "fzf", "jq", "unzip", "bash-completion"]
+           if options["install_cli_tools"] else [])
+        + options["packages"]
+    ))
+    usermod = ["usermod", "--shell", options["shell"]]
+    if options["full_name"]:
+        usermod.extend(["--comment", options["full_name"]])
+    usermod.append(user)
+    usermod_command = shlex.join(usermod)
+    commands = ""
+    if options["runcmd"]:
+        script = "#!/bin/sh\nset -eu\n" + "\n".join(options["runcmd"]) + "\n"
+        encoded = base64.b64encode(script.encode()).decode("ascii")
+        commands = f"printf '%s' {shlex.quote(encoded)} | base64 -d | sh -e"
     selector = (Path(__file__).with_name("installer_target.py")).read_text()
     callback = callback_script(form)
     if family == "ubuntu":
@@ -44,14 +64,16 @@ def seed(form: dict[str, Any], family: str, root: Path) -> None:
             "keyboard": {"layout": "us"},
             "identity": {"hostname": form["hostname"], "username": user, "password": "!"},
             "ssh": {"install-server": True, "allow-pw": False,
-                    "authorized-keys": form["ssh_public_key"].strip().splitlines()},
+                    "authorized-keys": keys},
             "storage": {"layout": {"name": "direct", "match": {"serial": "PLAYBOOK-NO-DISK-UNTIL-PREFLIGHT"}}},
             "early-commands": ["python3 /cdrom/playbook/installer_target.py ubuntu"],
-            "packages": ["curl"] + (["nfs-common"] if options["install_nfs_client"] else []),
+            "packages": packages,
             "late-commands": [
                 ["curtin", "in-target", "--", "sh", "-c",
                  f"printf '%s\\n' {shlex.quote(user + ' ALL=(ALL) NOPASSWD:ALL')} > /etc/sudoers.d/90-playbook; "
                  "chmod 440 /etc/sudoers.d/90-playbook"],
+                ["curtin", "in-target", "--", "sh", "-c", usermod_command],
+                *([["curtin", "in-target", "--", "sh", "-c", commands]] if commands else []),
                 ["curtin", "in-target", "--", "sh", "-c", callback],
             ],
             "shutdown": "poweroff",
@@ -62,9 +84,7 @@ def seed(form: dict[str, Any], family: str, root: Path) -> None:
         (directory / "meta-data").write_text(f"instance-id: playbook-{form['hostname']}\n")
     else:
         key_lines = []
-        for key in form["ssh_public_key"].strip().splitlines():
-            if not re.fullmatch(r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/=]+(?: [^\r\n\"]*)?", key):
-                raise ValueError("Invalid or unsupported Kickstart SSH public key.")
+        for key in keys:
             key_lines.append(f'sshkey --username={user} "{key}"')
         (root / "ks.cfg").write_text(
             "#version=RHEL9\n"
@@ -79,12 +99,14 @@ def seed(form: dict[str, Any], family: str, root: Path) -> None:
             "%pre --interpreter=/usr/bin/python3 --erroronfail\n"
             + selector.split('if __name__ == "__main__":', 1)[0] + "\nmain('rocky')\n%end\n"
             "%include /tmp/playbook-storage.ks\n"
-            "%packages\n@^minimal-environment\nopenssh-server\ncurl\nsudo\n"
-            + ("nfs-utils\n" if options["install_nfs_client"] else "") + "%end\n"
+            "%packages\n@^minimal-environment\nopenssh-server\nsudo\n"
+            + "\n".join(packages) + "\n%end\n"
             "%post --erroronfail\nset -eu\n"
             f"printf '%s\\n' {shlex.quote(user + ' ALL=(ALL) NOPASSWD:ALL')} > /etc/sudoers.d/90-playbook\n"
             "chmod 440 /etc/sudoers.d/90-playbook\n"
             "printf 'PasswordAuthentication no\\nPermitRootLogin no\\n' > /etc/ssh/sshd_config.d/90-playbook.conf\n"
+            + usermod_command + "\n"
+            + (commands + "\n" if commands else "")
             + callback + "\n%end\npoweroff\n"
         )
     playbook = root / "playbook"

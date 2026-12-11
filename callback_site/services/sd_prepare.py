@@ -124,7 +124,8 @@ def _sanitize_sd_prepare_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     if cleaned.get("profile") != TOOLKIT_PROFILE:
         option_errors = []
         try:
-            package_names(cloud_options.get("packages", []))
+            package_names(cloud_options.get("packages", []),
+                          debian_only=cleaned.get("profile") not in {"uefi-x86_64", "uefi-arm64"})
         except ValueError as exc:
             option_errors.append(str(exc))
         for key in ("configure_neovim", "install_cli_tools"):

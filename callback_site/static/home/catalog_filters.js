@@ -205,6 +205,7 @@ function currentDistroFamilyForOptionScopes() {
 function optionScopeMatches(el) {
   if (!cloudInitProfileScopeMatches(el)) return false;
   const distroFamily = currentDistroFamilyForOptionScopes();
+  if (isUefiInstaller() && el.dataset.optionKey === "install_cli_tools" && !distroFamily.includes("ubuntu")) return false;
   const allowedOsRaw = String(el.dataset.optionOs || "").trim().toLowerCase();
   if (allowedOsRaw) {
     const allowed = allowedOsRaw.split(",").map((v) => v.trim()).filter(Boolean);

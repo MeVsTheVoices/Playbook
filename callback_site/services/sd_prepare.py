@@ -37,6 +37,7 @@ from wifi_networks import combined_networks, validate_interface
 from network_toolkit import EXTRA_PACKAGES_OPTION, extra_packages
 from playbook_server import INPUT_SPECS as SERVER_SPECS, PROFILE as SERVER_PROFILE, validate_options as validate_server_options
 from package_options import package_names
+from desktop_options import validate as validate_desktop
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,15 @@ def _sanitize_sd_prepare_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     cleaned["sd_options_profile"] = str(cleaned.get("sd_options_profile", "")).strip()
     cleaned["pi_only"] = bool(cleaned.get("pi_only", False))
     cloud_options = cleaned["cloud_init_options"]
+    try:
+        validate_desktop(cloud_options, supported=(
+            cleaned.get("profile") != TOOLKIT_PROFILE
+            and (cloud_options.get("desktop_environment", "none") == "none" or _desktop_image_supported(cleaned))
+        ))
+    except ValueError as exc:
+        cleaned.setdefault("config_errors", []).append(str(exc))
+    if cloud_options.get("desktop_environment", "none") != "none" and not cloud_options.get("password"):
+        cleaned.setdefault("config_errors", []).append("Set a local login password for the desktop user.")
     for key in ("install_nfs_client", "tailscale_report_posture"):
         if key in cloud_options and not isinstance(cloud_options[key], bool):
             cleaned.setdefault("config_errors", []).append(f"{key} must be true or false.")
@@ -236,6 +246,24 @@ def _sd_image_selection_errors(payload: Dict[str, Any]) -> List[str]:
     return []
 
 
+def _desktop_image_supported(payload: Dict[str, Any]) -> bool:
+    image_url = str(payload.get("image_url") or "").strip()
+    image_file = str(payload.get("image_file") or "").strip()
+    profile = str(payload.get("profile") or "").strip()
+    for entry in IMAGE_CATALOG:
+        if profile not in entry.get("profiles", []) or not entry.get("image_url"):
+            continue
+        if image_file:
+            selected = Path(image_file).expanduser() == Path(_catalog_entry_with_availability(entry)["cache_path"])
+        elif image_url:
+            selected = image_url == entry["image_url"]
+        else:
+            selected = entry.get("id") == _DEFAULT_CATALOG_ENTRY.get(profile)
+        if selected:
+            return entry.get("distro") in {"Ubuntu", "Debian", "Raspberry Pi OS", "K3s"}
+    return False
+
+
 def _wifi_image_renderer(payload: Dict[str, Any]) -> str:
     supported = {
         "ubuntu-24.04-pi-arm64": "networkd", "ubuntu-22.04-pi-arm64": "networkd",
@@ -296,6 +324,11 @@ def _redact_sd_secret_options(options: Any) -> Dict[str, Any]:
 
 def _map_cloud_init_options_to_env(env: Dict[str, str], distribution: str, cloud_init_options: Dict[str, Any]) -> List[str]:
     enabled_options: List[str] = []
+    validate_desktop(cloud_init_options)
+    env["CLOUD_INIT_DESKTOP_ENVIRONMENT"] = cloud_init_options.get("desktop_environment", "none")
+    env["CLOUD_INIT_KDE_WOBBLY_WINDOWS"] = "true" if cloud_init_options.get("kde_wobbly_windows", False) else "false"
+    if env["CLOUD_INIT_DESKTOP_ENVIRONMENT"] != "none":
+        enabled_options.append("desktop_environment")
     for key in ("wifi_ssid", "wifi_psk", "wifi_country", "wifi_interface", "wifi_networks"):
         if cloud_init_options.get(key):
             env[f"CLOUD_INIT_{key.upper()}"] = str(cloud_init_options[key])

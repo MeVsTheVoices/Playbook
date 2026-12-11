@@ -14,6 +14,7 @@ for import_path in (ROOT, APP):
 import yaml
 import domain_defaults
 from services import node_inventory
+from services.callback_payload import _normalize_profile
 from services.installer_config import validate as validate_installer
 from services.node_state import _default_profiles_for_group
 from services.sd_prepare import _sanitize_sd_prepare_payload
@@ -42,6 +43,7 @@ class GenericLinuxX64Tests(unittest.TestCase):
                 "source_ips": ["192.0.2.30"],
             }
         }
+        callbacks["lab-nuc"]["profile"] = _normalize_profile(callbacks["lab-nuc"], "lab-nuc", "")
         with patch.object(node_inventory, "_inventory_nodes", return_value=[]), \
              patch.object(node_inventory, "_latest_callback_details_by_host", return_value=callbacks), \
              patch.object(node_inventory, "_load_node_provisioning", return_value={

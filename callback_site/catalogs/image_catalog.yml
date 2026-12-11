@@ -47,9 +47,65 @@ image_catalog:
     image_url: https://releases.ubuntu.com/24.04/ubuntu-24.04.5-live-server-amd64.iso
     image_sha256: 97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8
     docs_url: https://releases.ubuntu.com/24.04/
-    notes: Creates an unattended installer USB. Booting it installs a baseline Ubuntu system and erases the sole eligible internal disk. K3s and first-boot networking customization are not included.
+    notes: Unattended PC installer. Optional desktop and first-boot Tailscale; erases the sole eligible internal disk. Join K3s later through Node Ops.
     workflow: uefi-installer
     installer_family: ubuntu
+  - id: uefi-ubuntu-jammy-amd64
+    label: Ubuntu Server 22.04.5 LTS (UEFI installer, x86_64)
+    distro: Ubuntu
+    release: 22.04.5 LTS (jammy)
+    arch: amd64
+    profiles:
+      - uefi-x86_64
+    recommended: false
+    image_url: https://releases.ubuntu.com/22.04/ubuntu-22.04.5-live-server-amd64.iso
+    image_sha256: 9bc6028870aef3f74f4e16b900008179e78b130e6b0b9a140635434a46aa98b0
+    docs_url: https://releases.ubuntu.com/22.04/
+    notes: Older Ubuntu LTS PC installer with optional desktop and first-boot Tailscale. Erases the sole eligible internal disk.
+    workflow: uefi-installer
+    installer_family: ubuntu
+  - id: uefi-ubuntu-resolute-amd64
+    label: Ubuntu Server 26.04.1 LTS (UEFI installer, x86_64)
+    distro: Ubuntu
+    release: 26.04.1 LTS (resolute)
+    arch: amd64
+    profiles:
+      - uefi-x86_64
+    recommended: false
+    image_url: https://releases.ubuntu.com/26.04/ubuntu-26.04.1-live-server-amd64.iso
+    image_sha256: cc8a95cde20f6ced61a322420de00f10cc3c90ced545daa46cb9c1a117f1d927
+    docs_url: https://releases.ubuntu.com/26.04/
+    notes: Newer Ubuntu LTS PC installer with optional desktop and first-boot Tailscale. Erases the sole eligible internal disk.
+    workflow: uefi-installer
+    installer_family: ubuntu
+  - id: uefi-rocky-9-amd64
+    label: Rocky Linux 9.9 Minimal (UEFI installer, x86_64)
+    distro: Rocky Linux
+    release: "9.9"
+    arch: amd64
+    profiles:
+      - uefi-x86_64
+    recommended: false
+    image_url: https://download.rockylinux.org/pub/rocky/9.9/isos/x86_64/Rocky-9.9-20261112.0-x86_64-minimal.iso
+    image_sha256: 56772c6c07464ea8e55b64cb5ec2448d16e1b4673b8041678dacfd540131401c
+    docs_url: https://download.rockylinux.org/pub/rocky/9/isos/x86_64/CHECKSUM
+    notes: Headless Kickstart installer with first-boot Tailscale. Requires internet for additional packages. Erases the sole eligible internal disk. The Node Ops generic x64 baseline targets Debian/Ubuntu, not Rocky.
+    workflow: uefi-installer
+    installer_family: rocky
+  - id: uefi-rocky-10-amd64
+    label: Rocky Linux 10.3 Minimal (UEFI installer, x86_64)
+    distro: Rocky Linux
+    release: "10.3"
+    arch: amd64
+    profiles:
+      - uefi-x86_64
+    recommended: false
+    image_url: https://download.rockylinux.org/pub/rocky/10.3/isos/x86_64/Rocky-10.3-20261113.0-x86_64-minimal.iso
+    image_sha256: 878a3f92281d3eb91ca9d1a195794d47b5bce4e02a85f351c606709e98481cc4
+    docs_url: https://download.rockylinux.org/pub/rocky/10/isos/x86_64/CHECKSUM
+    notes: Headless Kickstart installer with first-boot Tailscale. Requires an x86-64-v3 CPU and internet for additional packages. Erases the sole eligible internal disk. The Node Ops generic x64 baseline targets Debian/Ubuntu, not Rocky.
+    workflow: uefi-installer
+    installer_family: rocky
   - id: raspios-trixie-arm64
     label: Raspberry Pi OS (64-bit, Trixie)
     distro: Raspberry Pi OS

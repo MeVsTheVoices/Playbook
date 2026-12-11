@@ -34,14 +34,16 @@ def _harness_text() -> str:
     func = re.search(r"^validate_ssh_public_key_lines\(\) \{\n.*?^\}\n", text, re.S | re.M)
     toolkit_func = re.search(r"^toolkit_render\(\) \{\n.*?^\}\n", text, re.S | re.M)
     server_func = re.search(r"^server_render\(\) \{\n.*?^\}\n", text, re.S | re.M)
+    desktop_func = re.search(r"^desktop_render\(\) \{\n.*?^\}\n", text, re.S | re.M)
     url_func = re.search(r"^validate_http_url\(\) \{\n.*?^\}\n", text, re.S | re.M)
     body = re.search(r"^CLOUD_INIT_USERNAME=.*?(?=^cat > \"\$META_DATA_OUT\")", text, re.S | re.M)
-    assert func and toolkit_func and server_func and url_func and body, "user-data rendering section not found in prepare_sd_cloud_init.sh"
+    assert func and toolkit_func and server_func and desktop_func and url_func and body, "user-data rendering section not found in prepare_sd_cloud_init.sh"
     return (
         "set -euo pipefail\n"
         + func.group(0)
         + toolkit_func.group(0)
         + server_func.group(0)
+        + desktop_func.group(0)
         + url_func.group(0)
         + 'PROFILE="${R_PROFILE:-pi3bplus}"\nHOSTNAME="render-test"\nDISTRIBUTION="${R_DIST:-k3s}"\n'
         + f'SCRIPT_DIR="{Path(__file__).resolve().parents[2] / "scripts"}"\n'
@@ -72,6 +74,33 @@ class SdCloudInitRenderTests(unittest.TestCase):
     @staticmethod
     def runcmd(data: dict) -> list[str]:
         return [c if isinstance(c, str) else " ".join(c) for c in data["runcmd"]]
+
+    def test_desktops_render_packages_and_graphical_setup_only_when_selected(self) -> None:
+        for desktop, package, manager in (("none", None, None), ("kde", "kde-plasma-desktop", "sddm"),
+                                          ("gnome", "gnome-session", "gdm3"), ("xfce", "xfce4", "lightdm")):
+            with self.subTest(desktop=desktop):
+                code, data, err = self.render(
+                    CLOUD_INIT_DESKTOP_ENVIRONMENT=desktop,
+                    CLOUD_INIT_KDE_WOBBLY_WINDOWS="true" if desktop == "kde" else "false",
+                    CLOUD_INIT_USER_PASSWORD="test-desktop-password" if desktop != "none" else "",
+                )
+                self.assertEqual(code, 0, err)
+                files = self.files(data)
+                setup = "/usr/local/bin/rack-desktop-setup"
+                if desktop == "none":
+                    self.assertNotIn(setup, files)
+                    self.assertFalse(any(setup in cmd for cmd in self.runcmd(data)))
+                else:
+                    self.assertFalse(data["ssh_pwauth"])
+                    self.assertIn(package, data["packages"])
+                    self.assertIn(manager, data["packages"])
+                    self.assertIn(f"enable --force {manager}.service", files[setup]["content"])
+                    self.assertTrue(any(setup in cmd for cmd in self.runcmd(data)))
+                    if desktop == "kde":
+                        self.assertIn("wobblywindowsEnabled true", files[setup]["content"])
+        code, _, err = self.render(R_PROFILE="network-toolkit", CLOUD_INIT_DESKTOP_ENVIRONMENT="kde")
+        self.assertNotEqual(code, 0)
+        self.assertIn("headless Network Toolkit", err)
 
     def test_nfs_client_defaults_on_and_can_be_disabled_for_each_profile(self) -> None:
         for profile in ("pi5", "pi4", "pi3bplus", "network-toolkit", "playbook-server"):
@@ -752,9 +781,11 @@ class TailscaleBootstrapBehaviorTests(unittest.TestCase):
                 install = f"printf '%s' {shlex.quote(ts_body)} > {bindir}/tailscale; chmod +x {bindir}/tailscale"
                 stubs["curl"] = (
                     f"#!/bin/bash\nn=$(cat {counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {counter}\n"
-                    f"if [ $n -lt {installs_on_attempt} ]; then exit 22; fi\necho {shlex.quote(install)}\n"
+                    f"if [ $n -lt {installs_on_attempt} ]; then exit 22; fi\n"
+                    'while [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; output="$1"; fi; shift; done\n'
+                    f"printf '%s\\n' {shlex.quote(install)} > \"$output\"\n"
                 )
-                for tool in ("sh", "tr", "mv", "chmod", "sed", "tail", "head", "seq", "cat", "rm"):
+                for tool in ("sh", "tr", "mv", "chmod", "sed", "tail", "head", "seq", "cat", "rm", "mktemp"):
                     (bindir / tool).symlink_to(shutil.which(tool))
             for name, body in stubs.items():
                 path = bindir / name

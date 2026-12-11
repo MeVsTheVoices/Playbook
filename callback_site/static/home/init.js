@@ -202,6 +202,8 @@ document.getElementById("opt_k3s_role")?.addEventListener("change", () => {
   updateOsScopedOptionsVisibility();
 });
 
+document.getElementById("opt_desktop_environment").addEventListener("change", updateOsScopedOptionsVisibility);
+
 document.getElementById("ssh_key_name").addEventListener("input", refreshKeyLinks);
 
 form.profile.addEventListener("change", () => {

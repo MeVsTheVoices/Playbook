@@ -65,6 +65,14 @@ server_render() {
   "$interpreter" "$SCRIPT_DIR/../callback_site/playbook_server.py" "$@"
 }
 
+desktop_render() {
+  local interpreter="$SCRIPT_DIR/../.venv/bin/python"
+  if [[ ! -x "$interpreter" ]]; then
+    interpreter="$(command -v python3)"
+  fi
+  PROFILE="$PROFILE" "$interpreter" "$SCRIPT_DIR/../callback_site/desktop_options.py" "$1"
+}
+
 validate_http_url() {
   local name="$1"
   local value="$2"

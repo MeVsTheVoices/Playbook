@@ -3,7 +3,11 @@ function profileArch(profile) {
 }
 
 function profileCatalog(profile) {
-  return imageCatalog.filter((item) => (item.cloud_init_supported !== false || item.workflow === "uefi-installer") && Array.isArray(item.profiles) && item.profiles.includes(profile));
+  const installer = ["uefi-x86_64", "uefi-arm64"].includes(profile);
+  return imageCatalog.filter((item) => (item.cloud_init_supported !== false || item.workflow === "uefi-installer")
+    && Array.isArray(item.profiles) && item.profiles.includes(profile)
+    && (!installer || (item.workflow === "uefi-installer" && item.arch === profileArch(profile)
+      && item.image_url && /^[a-f0-9]{64}$/i.test(item.image_sha256 || ""))));
 }
 
 function isUefiInstaller() {
@@ -15,7 +19,7 @@ function updateInstallerWorkflow() {
   const note = document.getElementById("installer-workflow-status");
   note.hidden = !installer;
   note.textContent = installer
-    ? "Requires the configured flash-helper service. Choose a pinned ISO and a removable USB stick, then create the installer. Boot that stick on the x86_64 target to install a baseline OS. Installation is unattended and erases the target's sole eligible internal disk; the USB itself is erased when created. This does not install K3s. After the system boots, use its callback entry in Node Ops to apply the generic Linux x86_64 baseline."
+    ? "Requires the configured flash-helper service. Only architecture-compatible, checksum-pinned PC installer ISOs are listed; Raspberry Pi disk images cannot be used on a NUC. Choose a pinned ISO and a removable USB stick, then create the installer. Boot that stick on the target to install the OS. Installation is unattended and erases the target's sole eligible internal disk; the USB itself is erased when created. Optional Tailscale joins before the first-boot callback. This does not install K3s. For Ubuntu x86_64, use the callback entry in Node Ops to apply the generic Linux x86_64 baseline and Kubernetes worker settings."
     : "";
   form.querySelector("button[type='submit']").disabled = flashSubmissionPending || !deviceDiscoveryReady || !form.device.value;
   form.querySelector("button[type='submit']").textContent = installer
@@ -97,7 +101,9 @@ function rebuildPresetOptions() {
   if (!entries.length) {
     const opt = document.createElement("option");
     opt.value = "";
-    opt.textContent = "No presets match filters. Use manual URL/file.";
+    opt.textContent = isUefiInstaller()
+      ? "No compatible installer matches these filters."
+      : "No presets match filters. Use manual URL/file.";
     select.appendChild(opt);
     applyOsPreset();
     return;
@@ -151,7 +157,9 @@ function applyOsPreset() {
   const arch = selected?.dataset?.arch || profileArch(profile);
   if (!selected || !selected.value) {
     form.os_preset.classList.remove("cached-selected", "download-needed");
-    osPresetNoteEl.textContent = `No preset selected for ${profile} (${arch}). You can provide Image URL or local file manually.`;
+    osPresetNoteEl.textContent = isUefiInstaller()
+      ? `No compatible installer selected for ${profile} (${arch}). Clear the filters and select a pinned installer ISO.`
+      : `No preset selected for ${profile} (${arch}). You can provide Image URL or local file manually.`;
     catalogMetaEl.textContent = "Tip: choose a distro family/release or search to narrow options.";
     updateOsScopedOptionsVisibility();
     return;
@@ -206,6 +214,8 @@ function optionScopeMatches(el) {
   if (!cloudInitProfileScopeMatches(el)) return false;
   const distroFamily = currentDistroFamilyForOptionScopes();
   if (isUefiInstaller() && el.dataset.optionKey === "install_cli_tools" && !distroFamily.includes("ubuntu")) return false;
+  const requiredDesktop = el.dataset.optionDesktop;
+  if (requiredDesktop && document.getElementById("opt_desktop_environment")?.value !== requiredDesktop) return false;
   const allowedOsRaw = String(el.dataset.optionOs || "").trim().toLowerCase();
   if (allowedOsRaw) {
     const allowed = allowedOsRaw.split(",").map((v) => v.trim()).filter(Boolean);

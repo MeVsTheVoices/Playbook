@@ -1,6 +1,8 @@
 # write_files for Tailscale, K3s, SSH hardening, fail2ban and sysctl.
 # Sourced by prepare_sd_cloud_init.sh; shares its shell, so it is not run on its own.
 
+desktop_render files | sed 's/^/  /' >> "$USER_DATA_OUT"
+
 if [[ "$CLOUD_INIT_CONFIGURE_NEOVIM" == "true" ]]; then
   cat >> "$USER_DATA_OUT" <<'NEOVIM_FILES'
   - path: /usr/share/rack/neovim/init.vim
@@ -61,85 +63,8 @@ TS_KEY_FILE
   - path: /usr/local/bin/rack-tailscale-bootstrap
     permissions: "0755"
     content: |
-      #!/bin/bash
-      # First-boot Tailscale join, run before K3s so K3s can use the Tailscale address as node-ip.
-      # Fail-safe: always exits 0 so cloud-init continues; Node Ops can finish a failed join later.
-      set -uo pipefail
-      ENV_FILE="${RACK_NODE_ENV:-/etc/rack-node.env}"
-      KEY_FILE="${RACK_TS_KEY_FILE:-/etc/rack-tailscale-authkey}"
-      K3S_CONFIG="${RACK_K3S_CONFIG_PATH:-/etc/rancher/k3s/config.yaml}"
-      # shellcheck disable=SC1090
-      . "$ENV_FILE"
-
-      log() { echo "rack-tailscale: $*" >&2; }
-
-      if ! command -v tailscale >/dev/null 2>&1; then
-        # First boot races DNS, the clock and cloud-init's own apt run, so retry instead of giving up.
-        installed=false
-        for attempt in 1 2 3 4 5; do
-          if curl -fsSL https://tailscale.com/install.sh | sh; then
-            installed=true
-            break
-          fi
-          log "install attempt ${attempt} failed"
-          sleep 20
-        done
-        if [[ "$installed" != true ]]; then
-          log "install failed; continuing without Tailscale"
-          exit 0
-        fi
-      fi
-      systemctl enable --now tailscaled || true
-
-      # Tailscale accepts the key from a file; strip any whitespace the file format added.
-      if [[ -f "$KEY_FILE" ]]; then
-        tr -d '[:space:]' < "$KEY_FILE" > "${KEY_FILE}.clean" && mv "${KEY_FILE}.clean" "$KEY_FILE"
-        chmod 0600 "$KEY_FILE"
-      fi
-
-      up_args=("--auth-key=file:${KEY_FILE}" "--hostname=${CLOUD_INIT_TAILSCALE_HOSTNAME}" "--advertise-tags=${CLOUD_INIT_TAILSCALE_TAGS}")
-      if [[ "${CLOUD_INIT_TAILSCALE_SSH:-false}" == "true" ]]; then up_args+=(--ssh); fi
-      if [[ "${CLOUD_INIT_TAILSCALE_REPORT_POSTURE:-false}" == "true" ]]; then up_args+=(--report-posture=true); fi
-      if [[ -n "${CLOUD_INIT_TAILSCALE_ROUTES:-}" ]]; then up_args+=("--advertise-routes=${CLOUD_INIT_TAILSCALE_ROUTES}"); fi
-      if [[ -n "${CLOUD_INIT_TAILSCALE_EXIT_NODE:-}" ]]; then up_args+=("--exit-node=${CLOUD_INIT_TAILSCALE_EXIT_NODE}"); fi
-
-      joined=false
-      for attempt in 1 2 3; do
-        if tailscale up --timeout=60s "${up_args[@]}"; then
-          joined=true
-          break
-        fi
-        log "tailscale up failed (attempt ${attempt})"
-        sleep 5
-      done
-      rm -f "$KEY_FILE"
-      if [[ "$joined" != true ]]; then
-        log "could not join the tailnet; K3s will start without a Tailscale node-ip"
-        exit 0
-      fi
-
-      ts_ip=""
-      for _ in $(seq 1 30); do
-        ts_ip="$(tailscale ip -4 2>/dev/null | head -n1)"
-        if [[ -n "$ts_ip" ]]; then break; fi
-        sleep 2
-      done
-      if [[ -z "$ts_ip" ]]; then
-        log "joined but no Tailscale IPv4 yet; K3s will start without node-ip"
-        exit 0
-      fi
-
-      if [[ -f "$K3S_CONFIG" ]]; then
-        sed -i -E '/^(node-ip|advertise-address|flannel-iface)[[:space:]]*:/d' "$K3S_CONFIG"
-        if [[ -n "$(tail -c1 "$K3S_CONFIG")" ]]; then echo >> "$K3S_CONFIG"; fi
-        printf 'node-ip: %s\n' "$ts_ip" >> "$K3S_CONFIG"
-        # Flannel VXLAN must ride tailscale0 too; LAN IPs behind NAT break cross-node pod traffic.
-        printf 'flannel-iface: tailscale0\n' >> "$K3S_CONFIG"
-        if [[ "${RACK_K3S_MODE:-}" == "server" ]]; then printf 'advertise-address: %s\n' "$ts_ip" >> "$K3S_CONFIG"; fi
-        log "set K3s node-ip to ${ts_ip}"
-      fi
-      exit 0
 TS_BOOTSTRAP
+  sed 's/^/      /' "$SCRIPT_DIR/lib/tailscale_bootstrap.sh" >> "$USER_DATA_OUT"
 fi
 
 if [[ "$DISTRIBUTION" == "k3s" ]]; then

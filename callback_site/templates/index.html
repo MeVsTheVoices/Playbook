@@ -495,6 +495,29 @@ server: https://local-machine-ip:6443
                 </div>
               </details>
 
+              <details data-cloud-init-section="desktop" class="segment">
+                <summary>Desktop and Window Effects</summary>
+                <p class="segment-hint">Optional desktop for Debian/Ubuntu nodes, not this controller. No change preserves the image's existing desktop or headless setup. Selecting a desktop installs it and selects its display manager without removing existing desktops. Graphical login is available on the next boot. Set a local user password under Identity Extras and Access (UEFI requires at least 12 characters; SSH stays key-only). Large downloads and extra RAM/storage are required.</p>
+                <div class="form-grid">
+                  <div data-os-option-wrapper="1">
+                    <label for="opt_desktop_environment">Desktop environment</label>
+                    <select id="opt_desktop_environment" data-option-key="desktop_environment" data-option-default="none" data-option-os="ubuntu,debian">
+                      <option value="none">No desktop change (server images stay headless)</option>
+                      <option value="kde">KDE Plasma (KWin)</option>
+                      <option value="gnome">GNOME</option>
+                      <option value="xfce">Xfce</option>
+                    </select>
+                  </div>
+                  <div data-os-option-wrapper="1">
+                    <div class="checkbox-row">
+                      <input id="opt_kde_wobbly_windows" data-option-key="kde_wobbly_windows" data-option-type="checkbox" data-option-os="ubuntu,debian" data-option-desktop="kde" type="checkbox">
+                      <label for="opt_kde_wobbly_windows">Enable KDE wobbly windows</label>
+                    </div>
+                    <p class="segment-hint">Sets KWin's system default for new users. Requires working GPU compositing; an existing user's personal settings take precedence.</p>
+                  </div>
+                </div>
+              </details>
+
               <details data-cloud-init-section="hardening" class="segment">
                 <summary>🛡️ Hardening Flags</summary>
                 <p class="segment-hint">Optional safety toggles for SSH and reboot behavior.</p>

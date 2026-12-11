@@ -97,9 +97,13 @@ URLs and SHA-256s are pinned to upstream release checksum files.
 
 | Distribution | x86_64 (`amd64`) | ARM64 (`aarch64`) |
 | --- | :---: | :---: |
-| Ubuntu Server 22.04 / 24.04 / 26.04 LTS | ✅ | ✅ |
-| Rocky Linux 9 Minimal | ✅ | ✅ |
-| Rocky Linux 10 Minimal | ✅ needs x86-64-v3 CPU | ✅ |
+| Ubuntu Server 22.04.5 / 24.04.5 / 26.04.1 LTS | ✅ | Not currently cataloged |
+| Rocky Linux 9.9 Minimal | ✅ | Not currently cataloged |
+| Rocky Linux 10.3 Minimal | ✅ needs x86-64-v3 CPU | Not currently cataloged |
+
+Checksums come from Ubuntu's release `SHA256SUMS` and Rocky's ISO `CHECKSUM`
+manifests. Only compatible, checksum-pinned PC installer ISOs appear in this
+workflow; the Pi disk-image catalog cannot boot a NUC.
 
 > [!WARNING]
 > Architecture metadata does **not** make these images compatible with stock Raspberry
@@ -136,11 +140,12 @@ flowchart TD
         b1{"Installer preflight passes?<br/>runs before storage config"}
         stop["🛑 Installation stops<br/>never picks largest or first disk"]
         b2["⚠️ ERASE + install onto the<br/>sole eligible internal disk"]
-        b3["📡 Callback reports completion"]
+        b3["🧩 Enable installed-node bootstrap"]
         b4["📴 Power off - no reboot<br/>into the USB"]
         b5["✋ Remove USB, then start<br/>the installed system"]
+        b6["🔗 Join Tailscale if enabled<br/>then send ready callback"]
         b1 -->|"no"| stop
-        b1 -->|"yes"| b2 --> b3 --> b4 --> b5
+        b1 -->|"yes"| b2 --> b3 --> b4 --> b5 --> b6
     end
     c5 -->|"physically controlled USB<br/>authorization travels with it"| b1
 ```
@@ -175,15 +180,42 @@ flowchart TD
 UEFI also supports NFS client selection, the Ubuntu everyday CLI tools bundle,
 additional distribution package names and root commands. Packages must be available from the selected installer's configured
 repositories. Commands run during installation before the callback; failures stop
-installation. Other enabled Pi/cloud-init options, including Tailscale and K3s,
-are **rejected**, not silently discarded. After installing an Ubuntu x86_64
+installation. Ubuntu can install KDE Plasma, GNOME or Xfce and select its display
+manager. KDE offers an optional system-default KWin **Wobbly Windows** effect;
+GPU/compositor support is required and existing per-user settings can override it.
+No desktop change preserves the image's existing desktop/headless state.
+Other desktops are not removed and autologin is not enabled. Desktop selection
+requires a local password of at least 12 characters; only its salted SHA-512 hash
+is written into the installer configuration. SSH remains key-only. Rocky stays
+headless.
+
+Tailscale is optional for both installer families. Enable it with a preauthorized
+`tskey-auth-...` key; hostname, advertised tags, Tailscale SSH and identity reporting
+are supported. Tags and SSH require corresponding tailnet policy permissions.
+Routes and exit-node configuration are not supported by this workflow.
+The installed system joins on its **first boot**, before the ready callback,
+not inside the installer. DHCP, internet access and a callback URL reachable
+from the installed node are required. For off-subnet nodes, use the controller's
+tailnet callback address and permit the node to reach its callback port; the
+dashboard-only port is not a callback endpoint.
+
+`rack-uefi-bootstrap.service` retries failed joins and callbacks every 30 seconds.
+It marks completion only after a successful callback, including the node's
+tailnet IPv4 when enabled. The installed auth-key file is mode `0600` and removed
+after a successful join. **The USB ISO still contains the key**: filesystem modes
+do not protect removable media. Physically control and erase it after use, and
+prefer short-lived, narrowly authorized keys.
+
+Other enabled Pi/cloud-init options, including K3s, are **rejected**, not silently discarded. After installing an Ubuntu x86_64
 system, use Node Ops to configure it as a K3s worker.
+The generic x64 Node Ops baseline targets Debian/Ubuntu, not Rocky.
 
 <a id="after-installation"></a>
 ### 📴 After installation
 
 > [!WARNING]
 > - Remove the USB before starting the installed system.
+> - The ready callback arrives after booting the installed system, not at installer shutdown.
 > - Keep the USB physically controlled: creation-time authorization travels with it.
 > - Remastering preserves upstream signed bootloader/kernel binaries but does **not**
 >   promise Secure Boot compatibility on every firmware.
@@ -192,7 +224,8 @@ system, use Node Ops to configure it as a K3s worker.
 ### 🧪 Test coverage
 
 - ✅ Automated: single-disk refusal cases, generated unattended config, GRUB arguments,
-  EFI boot-catalog preservation.
+  EFI boot-catalog preservation, desktop settings, auth-key isolation, and first-boot
+  tailnet/callback retry ordering using stand-in binaries.
 - 🔍 Real official x86_64 ISO remastering can be verified without disk access.
 
 > [!WARNING]

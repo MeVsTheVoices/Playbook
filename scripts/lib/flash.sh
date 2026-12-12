@@ -90,6 +90,11 @@ fi
 if [[ -n "${FLASH_EXPECTED_IDENTITY:-}" ]]; then
   python3 "$SCRIPT_DIR/../flash_helper/devices.py" "$DEVICE" "$FLASH_EXPECTED_IDENTITY"
 fi
+# Installer ISOs carry their seed already. The caller's exclusive device lock also makes udev defer
+# this disk's events, so `udevadm settle` would only time out.
+if [[ "${FLASH_MEDIA_ONLY:-false}" == "true" ]]; then
+  return 0
+fi
 if ! partprobe "$DEVICE"; then
   echo "Cannot refresh partition table on $DEVICE; stopping before cloud-init injection." >&2
   exit 1

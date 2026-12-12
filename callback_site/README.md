@@ -471,6 +471,57 @@ server: https://<local-machine-ip>:6443
 
 That config is carried forward in the cloud-init payload and used by the post-boot K3s bootstrap path.
 
+### Generic UEFI installer options
+
+The generic x86_64 installer offers five pinned PC ISOs: Ubuntu Server 22.04.5,
+24.04.5 (recommended), 26.04.1, and headless Rocky Linux 9.9/10.3 Minimal.
+Rocky 10 requires an x86-64-v3 CPU. Pi disk images and unpinned/manual installer
+URLs are not interchangeable with these ISOs. See the helper's
+[installer catalog and safety contract](../flash_helper/README.md#uefi-catalog).
+
+Common settings include identity, local password, SSH public keys, NFS, packages
+and installation-time root commands. Ubuntu also offers the everyday CLI bundle
+and desktop choices below. K3s is still a later Node Ops action on Ubuntu x86_64,
+not part of USB installation; the generic x64 baseline does not support Rocky.
+
+Every profile exposes Tailscale settings. UEFI can optionally join using an
+authorized auth key, hostname, tags, Tailscale SSH and identity reporting.
+The installed machine joins on its first boot **after removing the USB**, then
+sends the ready callback with its tailnet IPv4. A failed join or callback retries
+without marking the node ready. Internet access is required; for off-subnet
+provisioning, supply a callback URL reachable over the tailnet and a grant for
+that node to reach the callback listener, not the dashboard-only port.
+No local controller address or tailnet grant is embedded in repository defaults.
+
+The auth key is carried on the USB and copied to a private installed-system file,
+then removed from that system after a successful join. **It remains on the USB**:
+physically control and erase the media after installation. Prefer short-lived,
+preauthorized keys with only the tags and permissions needed. Troubleshoot with
+`systemctl status rack-uefi-bootstrap.service` and
+`journalctl -u rack-uefi-bootstrap.service -b`; do not share unredacted credentials.
+
+### Optional node desktops
+
+**Cloud-Init Settings > Desktop** offers KDE Plasma, GNOME or Xfce on supported
+Debian/Ubuntu-family catalog images, including Ubuntu UEFI installers. This
+changes newly provisioned nodes only, never the controller's current desktop.
+Unknown/custom images are not accepted for automatic desktop setup through the
+portal. Network Toolkit and Rocky remain headless.
+
+**No desktop change** preserves the image's existing desktop/headless state.
+Selecting one installs its distribution packages, selects its display manager
+and enables graphical login at the next boot. It does not remove other desktops
+or enable autologin. Set a local login password (at least 12 characters for UEFI);
+desktop setup keeps SSH password login disabled. Allow substantial download,
+memory and disk capacity, especially on older Pis.
+
+For KDE, **Wobbly Windows** sets the system KWin effect default. Hardware
+acceleration/compositor support is needed; existing per-user preferences can
+override it. This is provisioning-time selection, not a live desktop switch.
+Script users can set `CLOUD_INIT_DESKTOP_ENVIRONMENT=kde` (or `gnome`/`xfce`)
+and `CLOUD_INIT_KDE_WOBBLY_WINDOWS=true`, together with
+`CLOUD_INIT_USER_PASSWORD`. Both desktop settings default to no change/off.
+
 ### Website-hosted SSH public keys
 
 `GET /api/ssh/public/<key_name>` serves a saved public key as plain text without

@@ -18,6 +18,79 @@ import services.storage
 
 
 class SdCardTests(BaseCallbackSiteTest):
+    def test_desktop_tailnet_and_installer_catalog_scopes(self) -> None:
+        page = self.client.get("/").get_data(as_text=True)
+        constants = re.search(r"<script>\s*(const imageCatalog = .*?)\s*</script>", page, re.S)
+        self.assertIsNotNone(constants)
+        scripts = [f"home/{name}.js" for name in ("state", "catalog_filters", "k3s_roles", "cloud_init_options", "wifi_networks")]
+        self.browser_probe("/", scripts, constants.group(1), """
+for (const profile of ["pi5", "pi4", "pi3bplus", "network-toolkit", "playbook-server", "uefi-x86_64"]) {
+  form.profile.value = profile;
+  ensureK3sConfigDefaults();
+  rebuildCatalogFilters();
+  check(!document.querySelector("[data-cloud-init-section='tailscale']").hidden, `${profile} offers Tailscale`);
+}
+check(profileCatalog("uefi-x86_64").length === 5, "all five compatible PC ISOs are offered");
+const valid = profileCatalog("uefi-x86_64")[0];
+for (const change of [{arch: "arm64"}, {workflow: "pi"}, {image_url: ""}, {image_sha256: ""}]) {
+  imageCatalog.push({...valid, ...change, id: "incompatible-test"});
+}
+check(profileCatalog("uefi-x86_64").length === 5, "invalid and mismatched catalog entries stay hidden");
+applyCloudInitOptions({desktop_environment: "kde", kde_wobbly_windows: true});
+check(gatherCloudInitOptions().kde_wobbly_windows === true, "KDE gathers wobbly windows");
+document.querySelector("#opt_desktop_environment").value = "gnome";
+updateOsScopedOptionsVisibility();
+check(!("kde_wobbly_windows" in gatherCloudInitOptions()), "other desktops omit KDE-only effects");
+form.os_preset.value = profileCatalog("uefi-x86_64").find(item => item.installer_family === "rocky").id;
+applyOsPreset();
+check(document.querySelector("#opt_desktop_environment").disabled, "Rocky stays headless");
+check(!document.querySelector("#opt_tailscale_enable").disabled, "Rocky still supports Tailscale");
+""")
+        for options in ({"desktop_environment": "invalid"}, {"kde_wobbly_windows": True},
+                        {"desktop_environment": "kde", "kde_wobbly_windows": "true"}):
+            payload = services.sd_prepare._sanitize_sd_prepare_payload({
+                "profile": "pi5", "cloud_init_options": options,
+            })
+            self.assertTrue(payload.get("config_errors"))
+        for source in ({"image_url": "https://example.invalid/custom.img"}, {"profile": "network-toolkit"}):
+            payload = services.sd_prepare._sanitize_sd_prepare_payload({
+                "profile": "pi5", **source, "cloud_init_options": {"desktop_environment": "kde"},
+            })
+            self.assertIn("Desktop selection requires", " ".join(payload["config_errors"]))
+        env = {}
+        services.sd_prepare._map_cloud_init_options_to_env(env, "standard", {
+            "desktop_environment": "kde", "kde_wobbly_windows": True,
+        })
+        self.assertEqual(env["CLOUD_INIT_DESKTOP_ENVIRONMENT"], "kde")
+        self.assertEqual(env["CLOUD_INIT_KDE_WOBBLY_WINDOWS"], "true")
+
+    def test_uefi_shared_options_are_visible_and_scoped(self) -> None:
+        page = self.client.get("/").get_data(as_text=True)
+        constants = re.search(r"<script>\s*(const imageCatalog = .*?)\s*</script>", page, re.S)
+        self.assertIsNotNone(constants)
+        scripts = [f"home/{name}.js" for name in ("state", "catalog_filters", "k3s_roles", "cloud_init_options", "wifi_networks")]
+        self.browser_probe("/", scripts, constants.group(1), """
+for (const profile of ["uefi-x86_64"]) {
+  form.profile.value = profile;
+  ensureK3sConfigDefaults();
+  rebuildCatalogFilters();
+  updateOsScopedOptionsVisibility();
+  applyCloudInitOptions({username: "operator", timezone: "UTC", packages: ["git"], install_cli_tools: true,
+    extra_ssh_keys: ["ssh-ed25519 YWJj operator"], runcmd: ["echo ready"]});
+  const options = gatherCloudInitOptions();
+  check(options.username === "operator" && options.timezone === "UTC"
+    && options.packages[0] === "git" && options.extra_ssh_keys.length === 1
+    && options.runcmd[0] === "echo ready" && options.install_cli_tools === true, `${profile} gathers supported options`);
+  check(!document.querySelector("[data-cloud-init-section='identity']").hidden
+    && !document.querySelector("[data-cloud-init-section='packages']").hidden
+    && !document.querySelector("[data-cloud-init-section='access']").hidden, `${profile} shows shared sections`);
+  check(document.querySelector("#opt_apt_mirror").disabled
+    && !document.querySelector("#opt_user_password").disabled
+    && !document.querySelector("[data-cloud-init-section='tailscale']").hidden
+    && sdOptionsSecurityDefaultsBtn.hidden, `${profile} hides unsupported settings`);
+}
+""")
+
     def test_nfs_option_is_default_on_and_restores_disabled_for_all_profiles(self) -> None:
         scripts = [f"home/{name}.js" for name in ("state", "catalog_filters", "k3s_roles", "cloud_init_options", "wifi_networks")]
         page = self.client.get("/").get_data(as_text=True)

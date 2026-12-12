@@ -11,7 +11,7 @@ import unittest
 
 
 class SdFlashTests(unittest.TestCase):
-    def run_flash(self, mode: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    def run_flash(self, mode: str, media_only: bool = False) -> tuple[subprocess.CompletedProcess[str], list[str]]:
         script = Path(__file__).resolve().parents[2] / "scripts/lib/flash.sh"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -61,7 +61,8 @@ exit 0
                 ["bash", "-c", 'set -euo pipefail; DEVICE=/dev/fake; AUTO_CONFIRM=true; '
                  'PROFILE=pi5; TMP_DIR="$TEST_ROOT"; IMG_TO_WRITE="$TEST_ROOT/image"; source "$1"', "test", str(script)],
                 env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
-                     "TEST_ROOT": tmp, "MODE": mode}, capture_output=True, text=True, timeout=10,
+                     "TEST_ROOT": tmp, "MODE": mode, "FLASH_MEDIA_ONLY": str(media_only).lower()},
+                capture_output=True, text=True, timeout=10,
             )
             calls = (root / "calls").read_text().splitlines() if (root / "calls").exists() else []
             return result, calls
@@ -87,6 +88,11 @@ exit 0
         result, calls = self.run_flash("ok")
         self.assertEqual(calls, ["umount /dev/fake1", "umount /dev/fake2", "dd", "sync", "blockdev", "cmp", "partprobe", "udevadm"])
         self.assertIn("Could not find boot partition", result.stderr)
+
+    def test_media_only_write_stops_after_verified_readback(self) -> None:
+        result, calls = self.run_flash("ok", media_only=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, ["umount /dev/fake1", "umount /dev/fake2", "dd", "sync", "blockdev", "cmp"])
 
     def test_partition_refresh_failure_prevents_mount(self) -> None:
         result, calls = self.run_flash("reread-fail")

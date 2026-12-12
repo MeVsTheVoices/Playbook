@@ -22,6 +22,16 @@ CLOUD_INIT_CONFIGURE_NEOVIM="${CLOUD_INIT_CONFIGURE_NEOVIM:-false}"
 CLOUD_INIT_INSTALL_CLI_TOOLS="${CLOUD_INIT_INSTALL_CLI_TOOLS:-false}"
 CLOUD_INIT_INSTALL_NFS_CLIENT="${CLOUD_INIT_INSTALL_NFS_CLIENT:-true}"
 CLOUD_INIT_EXTRA_PACKAGES="${CLOUD_INIT_EXTRA_PACKAGES:-}"
+export CLOUD_INIT_DESKTOP_ENVIRONMENT="${CLOUD_INIT_DESKTOP_ENVIRONMENT:-none}"
+export CLOUD_INIT_KDE_WOBBLY_WINDOWS="${CLOUD_INIT_KDE_WOBBLY_WINDOWS:-false}"
+DESKTOP_PACKAGES="$(desktop_render packages)"
+if [[ "$CLOUD_INIT_DESKTOP_ENVIRONMENT" != "none" ]]; then
+  if [[ -z "$CLOUD_INIT_USER_PASSWORD" ]]; then
+    echo "Set a local login password for the desktop user." >&2
+    exit 1
+  fi
+  CLOUD_INIT_DISABLE_SSH_PASSWORD_AUTH=true
+fi
 for misc_value in "$CLOUD_INIT_CONFIGURE_NEOVIM" "$CLOUD_INIT_INSTALL_CLI_TOOLS" "$CLOUD_INIT_INSTALL_NFS_CLIENT"; do
   if [[ "$misc_value" != "true" && "$misc_value" != "false" ]]; then
     echo "Invalid package option flag: expected true or false." >&2
@@ -209,7 +219,7 @@ elif [[ "$PROFILE" == "playbook-server" ]]; then
   fi
 fi
 
-PROFILE_PACKAGES="$PROFILE_PACKAGES $CLOUD_INIT_EXTRA_PACKAGES"
+PROFILE_PACKAGES="$PROFILE_PACKAGES $CLOUD_INIT_EXTRA_PACKAGES $DESKTOP_PACKAGES"
 if [[ "$CLOUD_INIT_INSTALL_NFS_CLIENT" == "true" ]]; then
   PROFILE_PACKAGES="$PROFILE_PACKAGES nfs-common"
 fi

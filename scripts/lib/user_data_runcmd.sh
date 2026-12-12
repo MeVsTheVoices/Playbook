@@ -28,6 +28,12 @@ if [[ "$CLOUD_INIT_CONFIGURE_NEOVIM" == "true" ]]; then
 NEOVIM_RUNCMD
 fi
 
+if [[ "$CLOUD_INIT_DESKTOP_ENVIRONMENT" != "none" ]]; then
+  cat >> "$USER_DATA_OUT" <<'DESKTOP_RUNCMD'
+  - [ /usr/local/bin/rack-desktop-setup ]
+DESKTOP_RUNCMD
+fi
+
 # A Pi has no RTC and boots on the image build date, so HTTPS installers fail with "certificate is not yet valid".
 cat >> "$USER_DATA_OUT" <<'CLOCK_RUNCMD'
   - [ sh, -c, 'timedatectl set-ntp true || true; for i in $(seq 1 90); do [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ] && exit 0; sleep 2; done; echo "rack: clock not synced after 180s" >&2; exit 0' ]

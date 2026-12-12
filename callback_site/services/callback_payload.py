@@ -10,6 +10,7 @@ from network_toolkit import PROFILE as TOOLKIT_PROFILE
 from playbook_server import PROFILE as SERVER_PROFILE
 
 from services.events import _read_events
+from services.installer_config import UEFI_PROFILES
 
 
 def _normalize_stage(payload: Dict[str, Any]) -> str:
@@ -53,7 +54,7 @@ def _extract_payload_profile(payload: Any, depth: int = 0) -> str:
             "provision_profile",
         ):
             value = str(payload.get(key, "")).strip().lower()
-            if value in (*K3S_ROLE_PROFILES, TOOLKIT_PROFILE, SERVER_PROFILE):
+            if value in (*K3S_ROLE_PROFILES, TOOLKIT_PROFILE, SERVER_PROFILE, *UEFI_PROFILES):
                 return value
             inferred = _infer_profile_from_text(value)
             if inferred:

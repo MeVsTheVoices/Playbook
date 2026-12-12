@@ -1,6 +1,7 @@
 """Validate destructive destination policy and unattended installer generation."""
 
 import copy
+import base64
 import json
 import os
 from pathlib import Path
@@ -38,12 +39,12 @@ class UefiInstallerTests(unittest.TestCase):
             "ssh_public_key": "ssh-ed25519 dGVzdA==", "cloud_init_options": {},
         }
 
-    def test_catalog_includes_both_architectures_and_official_pinned_checksums(self):
+    def test_pc_catalog_includes_supported_families_and_pinned_checksums(self):
         entries = [entry for entry in IMAGE_CATALOG if entry.get("workflow") == "uefi-installer"]
-        for distro, release in (("Ubuntu", "22.04 LTS"), ("Ubuntu", "24.04 LTS"), ("Ubuntu", "26.04 LTS"),
+        for distro, release in (("Ubuntu", "22.04"), ("Ubuntu", "24.04"), ("Ubuntu", "26.04"),
                                ("Rocky Linux", "9"), ("Rocky Linux", "10")):
-            selected = [entry for entry in entries if entry["distro"] == distro and entry["release"] == release]
-            self.assertEqual({entry["arch"] for entry in selected}, {"amd64", "arm64"})
+            selected = [entry for entry in entries if entry["distro"] == distro and entry["release"].startswith(release + ".")]
+            self.assertEqual({entry["arch"] for entry in selected}, {"amd64"})
             for entry in selected:
                 self.assertRegex(entry["image_sha256"], r"^[a-f0-9]{64}$")
                 self.assertTrue(entry["image_url"].endswith(".iso"))
@@ -56,7 +57,9 @@ class UefiInstallerTests(unittest.TestCase):
             with self.subTest(change=change):
                 with self.assertRaises(ValueError):
                     validate({**self.form(), **change})
-        cleaned = _sanitize_sd_prepare_payload(self.form())
+        form = self.form()
+        validate(form)
+        cleaned = _sanitize_sd_prepare_payload(form)
         self.assertNotIn("config_errors", cleaned)
         self.assertEqual(cleaned["cloud_init_options"]["username"], "rackadmin")
         self.assertIn("image_sha256", cleaned)
@@ -77,6 +80,7 @@ class UefiInstallerTests(unittest.TestCase):
         form = self.form()
         form.update(device="/dev/disk/by-id/usb-installer", confirm_device="/dev/disk/by-id/usb-installer",
                     device_identity="b" * 64)
+        form["cloud_init_options"] = {"username": "operator", "packages": ["git"], "install_cli_tools": True}
         client = test_support.app.test_client()
         with patch.dict(os.environ, {"CALLBACK_FLASH_HELPER_URL": "http://helper:8090"}), \
              patch.object(flash_helper, "devices", return_value=[
@@ -89,6 +93,8 @@ class UefiInstallerTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.get_json())
             prepared = thread.call_args.kwargs["args"][1]
             self.assertEqual(prepared["workflow"], "uefi-installer")
+            self.assertEqual(prepared["cloud_init_options"]["packages"], ["git"])
+            self.assertTrue(prepared["cloud_init_options"]["install_cli_tools"])
             self.assertEqual(prepared["image_sha256"], next(e for e in IMAGE_CATALOG if e["id"] == form["catalog_id"])["image_sha256"])
             invalid = client.post("/api/sd/prepare", json={**form, "install_authorized": False})
             self.assertEqual(invalid.status_code, 400)
@@ -104,6 +110,126 @@ class UefiInstallerTests(unittest.TestCase):
              "serial": "disk-one", "mountpoints": [], "children": [
                  {"path": "/dev/nvme0n1p1", "type": "part", "mountpoints": []}]},
         ]}
+
+    def test_desktop_validation_and_generated_login_setup(self):
+        for desktop, package, manager in (("kde", "kde-plasma-desktop", "sddm"),
+                                          ("gnome", "gnome-session", "gdm3"),
+                                          ("xfce", "xfce4", "lightdm")):
+            with self.subTest(desktop=desktop), tempfile.TemporaryDirectory() as tmp:
+                form = self.form()
+                password = "test-local-password"
+                form["cloud_init_options"] = {
+                    "desktop_environment": desktop, "password": password,
+                    "kde_wobbly_windows": desktop == "kde",
+                }
+                root = Path(tmp)
+                seed(form, "ubuntu", root)
+                text = (root / "nocloud/user-data").read_text()
+                config = yaml.safe_load(text)["autoinstall"]
+                self.assertIn(package, config["packages"])
+                self.assertIn(manager, config["packages"])
+                self.assertTrue(config["identity"]["password"].startswith("$6$"))
+                self.assertNotIn(password, text)
+                self.assertFalse(config["ssh"]["allow-pw"])
+                encoded = next(command[-1].split()[2] for command in config["late-commands"]
+                               if command[-1].startswith("printf '%s'"))
+                script = base64.b64decode(encoded).decode()
+                self.assertIn(f"systemctl enable --force {manager}.service", script)
+                self.assertIn("systemctl set-default graphical.target", script)
+                if desktop == "kde":
+                    self.assertIn("--key wobblywindowsEnabled true", script)
+        for family, options in (
+            ("ubuntu", {"desktop_environment": "kde"}),
+            ("ubuntu", {"desktop_environment": "invalid"}),
+            ("ubuntu", {"kde_wobbly_windows": True}),
+            ("ubuntu", {"password": "short"}),
+            ("rocky", {"desktop_environment": "kde", "password": "test-local-password"}),
+        ):
+            with self.subTest(family=family, options=options), self.assertRaises(ValueError):
+                validate({**self.form(family), "cloud_init_options": options})
+
+    def test_unattended_tailscale_requires_an_auth_key_and_supported_options(self):
+        for options in (
+            {"tailscale_enable": True},
+            {"tailscale_enable": "true"},
+            {"tailscale_auth_key": "tskey-api-not-a-login-key"},
+            {"tailscale_advertise_tags": ["admin"]},
+            {"tailscale_hostname": "invalid hostname"},
+            {"tailscale_advertise_routes": ["192.0.2.0/24"]},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                validate({**self.form(), "cloud_init_options": options})
+
+    def test_tailnet_key_is_a_private_payload_and_callback_runs_after_installation(self):
+        key = "tskey-auth-test-only"
+        for family in ("ubuntu", "rocky"):
+            with self.subTest(family=family), tempfile.TemporaryDirectory() as tmp:
+                form = self.form(family)
+                form["cloud_init_options"] = {"tailscale_enable": True, "tailscale_auth_key": key}
+                root = Path(tmp)
+                seed(form, family, root)
+                key_file = root / "playbook/tailscale-authkey"
+                self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(key_file.read_text().strip(), key)
+                for path in root.rglob("*"):
+                    if path.is_file() and path != key_file:
+                        self.assertNotIn(key, path.read_text(), str(path))
+                config = (root / ("nocloud/user-data" if family == "ubuntu" else "ks.cfg")).read_text()
+                self.assertNotIn(form["callback_url"], config)
+                self.assertIn("rack-uefi-bootstrap.service", config)
+                self.assertLess(config.index("tailscale-authkey"), config.rindex("enable"))
+                if family == "rocky":
+                    self.assertIn("repo --name=playbook-appstream", config)
+                    self.assertIn("/mnt/sysroot/etc/rack-tailscale-authkey", config)
+
+    def test_first_boot_waits_for_tailnet_and_retries_callback_without_a_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            form = self.form()
+            form["cloud_init_options"] = {"tailscale_enable": True, "tailscale_auth_key": "tskey-auth-test-only"}
+            seed(form, "ubuntu", root)
+            playbook = root / "playbook"
+            bindir = root / "bin"
+            bindir.mkdir()
+            payload = root / "callback.json"
+            for name, body in {
+                "systemctl": "exit 0",
+                "sleep": "exit 0",
+                "tailscale": 'case "$1" in up) exit "$TS_UP_RC";; ip) echo 100.101.102.103;; esac',
+                "curl": 'while [ "$#" -gt 0 ]; do if [ "$1" = --data ]; then shift; printf "%s" "$1" > "$PAYLOAD"; fi; shift; done\nexit "$CALLBACK_RC"',
+            }.items():
+                binary = bindir / name
+                binary.write_text("#!/bin/sh\n" + body + "\n")
+                binary.chmod(0o755)
+            script = (playbook / "bootstrap.sh").read_text()
+            for old, new in (
+                ("/etc/rack-uefi-tailscale.env", str(playbook / "tailscale.env")),
+                ("/usr/local/sbin/rack-tailscale-bootstrap", str(playbook / "tailscale.sh")),
+                ("/var/lib/rack", str(root / "state")),
+            ):
+                script = script.replace(old, new)
+            (playbook / "tailscale.sh").chmod(0o755)
+            runner = root / "run.sh"
+            runner.write_text(script)
+            env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "PAYLOAD": str(payload),
+                   "RACK_TS_KEY_FILE": str(playbook / "tailscale-authkey"),
+                   "RACK_K3S_CONFIG_PATH": str(root / "no-k3s"), "TS_UP_RC": "1", "CALLBACK_RC": "0"}
+            marker = root / "state/uefi-ready"
+            result = subprocess.run(["sh", str(runner)], env=env, capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(marker.exists())
+            self.assertFalse(payload.exists())
+            self.assertTrue((playbook / "tailscale-authkey").exists())
+            env.update(TS_UP_RC="0", CALLBACK_RC="22")
+            result = subprocess.run(["sh", str(runner)], env=env, capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(marker.exists())
+            self.assertFalse((playbook / "tailscale-authkey").exists())
+            env.update(TS_UP_RC="99", CALLBACK_RC="0")
+            result = subprocess.run(["sh", str(runner)], env=env, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(marker.exists())
+            self.assertEqual(json.loads(payload.read_text())["source_ip"], "100.101.102.103")
 
     def test_destination_is_exactly_one_internal_disk_and_never_installer(self):
         snapshot = self.snapshot()
@@ -146,7 +272,7 @@ class UefiInstallerTests(unittest.TestCase):
         for family, package in (("ubuntu", "nfs-common"), ("rocky", "nfs-utils")):
             for enabled in (True, False):
                 with self.subTest(family=family, enabled=enabled), tempfile.TemporaryDirectory() as tmp:
-                    form = self.form()
+                    form = self.form(family)
                     if not enabled:
                         form["cloud_init_options"]["install_nfs_client"] = False
                     validate(form)
@@ -160,6 +286,47 @@ class UefiInstallerTests(unittest.TestCase):
         form["cloud_init_options"]["install_nfs_client"] = "false"
         with self.assertRaises(ValueError):
             validate(form)
+
+    def test_shared_options_reach_both_installer_formats(self):
+        for family in ("ubuntu", "rocky"):
+            with self.subTest(family=family), tempfile.TemporaryDirectory() as tmp:
+                form = self.form(family)
+                form["cloud_init_options"] = {
+                    "username": "operator", "full_name": "Rack Operator", "shell": "/bin/sh",
+                    "timezone": "America/Los_Angeles", "locale": "en_US.UTF-8",
+                    "extra_ssh_keys": ["ssh-ed25519 YWJj operator"], "packages": ["git", "htop", "git"],
+                    "runcmd": ["echo configured > /etc/rack-test"], "install_cli_tools": family == "ubuntu",
+                }
+                validate(form)
+                cleaned = _sanitize_sd_prepare_payload(form)
+                self.assertNotIn("config_errors", cleaned)
+                seed(form, family, Path(tmp))
+                encoded = base64.b64encode(b"#!/bin/sh\nset -eu\necho configured > /etc/rack-test\n").decode()
+                if family == "ubuntu":
+                    config = yaml.safe_load((Path(tmp) / "nocloud/user-data").read_text())["autoinstall"]
+                    self.assertEqual(config["identity"]["username"], "operator")
+                    self.assertEqual(config["timezone"], "America/Los_Angeles")
+                    self.assertEqual(config["ssh"]["authorized-keys"], ["ssh-ed25519 dGVzdA==", "ssh-ed25519 YWJj operator"])
+                    self.assertEqual(config["packages"].count("git"), 1)
+                    self.assertIn("ripgrep", config["packages"])
+                    late = str(config["late-commands"])
+                    self.assertIn("usermod --shell /bin/sh --comment", late)
+                    self.assertIn(encoded, late)
+                else:
+                    kickstart = (Path(tmp) / "ks.cfg").read_text()
+                    self.assertIn("timezone America/Los_Angeles --utc", kickstart)
+                    self.assertIn('sshkey --username=operator "ssh-ed25519 YWJj operator"', kickstart)
+                    self.assertIn("\ngit\nhtop\n", kickstart)
+                    self.assertIn("usermod --shell /bin/sh --comment 'Rack Operator' operator", kickstart)
+                    self.assertIn(encoded, kickstart)
+
+    def test_shared_options_reject_invalid_values(self):
+        for options in ({"shell": "/tmp/shell"}, {"full_name": "bad\nname"},
+                        {"extra_ssh_keys": ['ssh-ed25519 abc" --bad']},
+                        {"packages": ["git\n%end"]}, {"runcmd": "echo hi"},
+                        {"runcmd": ["echo hi\n%end"]}, {"tailscale_enable": True}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                validate({**self.form(), "cloud_init_options": options})
 
     def test_rocky_kickstart_runs_preflight_without_main_argument_bug(self):
         form = self.form("rocky")

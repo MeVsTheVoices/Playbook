@@ -8,11 +8,13 @@ from typing import Any
 
 import yaml
 
+# Display-manager units refuse to start unless /etc/X11/default-display-manager
+# names their exact Debian/Ubuntu binary path, which differs between managers.
 DESKTOPS = {
     "none": ([], ""),
-    "kde": (["kde-plasma-desktop", "sddm"], "sddm"),
-    "gnome": (["gnome-session", "gdm3"], "gdm3"),
-    "xfce": (["xfce4", "lightdm"], "lightdm"),
+    "kde": (["kde-plasma-desktop", "sddm"], "/usr/bin/sddm"),
+    "gnome": (["gnome-session", "gdm3"], "/usr/sbin/gdm3"),
+    "xfce": (["xfce4", "lightdm"], "/usr/sbin/lightdm"),
 }
 
 
@@ -37,12 +39,13 @@ def packages(options: dict[str, Any]) -> list[str]:
 def setup_script(options: dict[str, Any]) -> str:
     validate(options)
     desktop = options.get("desktop_environment", "none")
-    manager = DESKTOPS[desktop][1]
-    if not manager:
+    binary = DESKTOPS[desktop][1]
+    if not binary:
         return ""
+    manager = binary.rsplit("/", 1)[-1]
     script = (
         "#!/bin/sh\nset -eu\n"
-        f"printf '%s\\n' /usr/sbin/{manager} > /etc/X11/default-display-manager\n"
+        f"printf '%s\\n' {binary} > /etc/X11/default-display-manager\n"
         f"systemctl enable --force {manager}.service\n"
         "systemctl set-default graphical.target\n"
     )

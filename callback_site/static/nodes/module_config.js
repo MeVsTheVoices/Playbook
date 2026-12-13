@@ -231,6 +231,7 @@ async function loadLiveConfig() {
   const requestId = ++liveConfigRequestId;
   liveConfigInFlight = key;
   restoreLiveConfig();
+  updateModuleChips();
   let result;
   try {
     const res = await fetchJsonWithTimeout(`/api/nodes/live-config?node=${encodeURIComponent(nodeName)}&module=${encodeURIComponent(moduleId)}`, {}, 35000);
@@ -244,6 +245,41 @@ async function loadLiveConfig() {
   liveConfigInFlight = "";
   liveConfigCache[key] = result;
   if (liveKey(provisionNode.value, selectedModuleId) === key) restoreLiveConfig();
+  updateModuleChips();
+}
+
+// Saved selection wins; otherwise the last live read says whether the module is already on the node.
+function moduleChip(profile, nodeName, isActive) {
+  if (profile.read_only) return { text: "read-only", cls: "", title: "" };
+  if (isActive) return { text: "active", cls: "ok", title: "Selected for this node in Node Ops" };
+  const key = liveKey(nodeName, profile.id);
+  if (liveConfigInFlight === key) return { text: "reading...", cls: "checking", title: `Reading ${nodeName}` };
+  const result = liveConfigCache[key];
+  if (result && result.ok && Object.values(result.fields || {}).some((v) => v !== "" && v !== "false")) {
+    return { text: "present", cls: "present", title: "Found on the node but not selected in Node Ops yet; save or apply to manage it" };
+  }
+  const notFound = result && result.ok && (result.readable || []).length;
+  return { text: "inactive", cls: "", title: notFound ? "Not found on the node" : "" };
+}
+
+function paintModuleChip(cell, profile, nodeName, isActive) {
+  const { text, cls, title } = moduleChip(profile, nodeName, isActive);
+  const chip = document.createElement("span");
+  chip.className = cls ? `status-chip ${cls}` : "status-chip";
+  chip.textContent = text;
+  if (title) chip.title = title;
+  cell.replaceChildren(chip);
+}
+
+// Repaints only the status chips, so a finished live read never rebuilds the form being edited.
+function updateModuleChips() {
+  const nodeName = provisionNode.value;
+  const selected = new Set(selectedProfileIdsForNode(nodeName));
+  document.querySelectorAll("tr.module-row[data-module-id]").forEach((tr) => {
+    const profile = profileById(tr.dataset.moduleId);
+    const cell = tr.querySelector(".module-status-cell");
+    if (profile && cell) paintModuleChip(cell, profile, nodeName, selected.has(profile.id));
+  });
 }
 
 // Scroll the module list itself (not the page) so the module being edited stays in view.
@@ -332,18 +368,15 @@ function renderModuleSection() {
     const isActive = selected.has(profile.id);
     const tags = Array.isArray(profile.tags) ? profile.tags.join(", ") : "-";
     const tr = document.createElement("tr");
-    const activePill = profile.read_only
-      ? "<span class='status-chip'>read-only</span>"
-      : isActive
-      ? "<span class='status-chip ok'>active</span>"
-      : "<span class='status-chip'>inactive</span>";
+    tr.dataset.moduleId = profile.id;
     tr.innerHTML = `
       <td><strong>${escapeHtml(profile.label || profile.id)}</strong></td>
       <td class='mono'>${escapeHtml(tags)}</td>
-      <td>${activePill}</td>
+      <td class='module-status-cell'></td>
       <td><button type='button' class='node-action-btn secondary module-configure-btn'>${profile.id === selectedModuleId ? (profile.read_only ? "Viewing" : "Editing") : "Configure"}</button></td>
     `;
     tr.className = profile.id === selectedModuleId ? "module-row module-row-selected" : "module-row";
+    paintModuleChip(tr.querySelector(".module-status-cell"), profile, nodeName, isActive);
     const selectModule = () => {
       selectedModuleId = profile.id;
       moduleStatusEl.textContent = "";

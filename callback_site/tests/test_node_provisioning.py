@@ -237,6 +237,32 @@ check(detail.includes("On Pi workers this module only prepares the node"), "work
 check(detail.includes("install the chart separately using a Helm configuration"), "separate installation is visible");
 """.replace("PROFILE", json.dumps(profile)))
 
+    def test_live_read_marks_unselected_module_present_without_rebuilding_form(self) -> None:
+        self.browser_probe("/nodes", ["nodes/state.js", "nodes/module_config.js"], """
+function renderModulePresets() {}
+""", """
+nodes = [{name: "nuc", group: "x64_active", selected_profiles: []}];
+profiles = [
+  {id: "docker", label: "Docker", groups: ["*"], input_specs: [{id: "docker_data_root", label: "Data root"}]},
+  {id: "baseline", label: "Baseline", groups: ["*"], input_specs: []},
+];
+renderNodeSelector();
+selectedModuleId = "docker";
+renderModuleSection();
+const chip = (id) => document.querySelector(`tr[data-module-id='${id}'] .status-chip`);
+check(chip("docker").textContent === "inactive", "unread module starts inactive");
+const field = document.querySelector("[data-module-field]");
+liveConfigCache[liveKey("nuc", "docker")] = {ok: true, fields: {docker_data_root: "/var/lib/docker"}, readable: ["docker_data_root"]};
+liveConfigCache[liveKey("nuc", "baseline")] = {ok: true, fields: {enable_fail2ban: "false"}, readable: ["enable_fail2ban"]};
+updateModuleChips();
+check(chip("docker").textContent === "present" && chip("docker").classList.contains("present"), "found settings mark the module present");
+check(chip("baseline").textContent === "inactive", "only false or blank values stay inactive");
+check(document.querySelector("[data-module-field]") === field, "the form being edited is not rebuilt");
+nodes[0].selected_profiles = ["docker"];
+updateModuleChips();
+check(chip("docker").textContent === "active", "a saved selection still reads active");
+""")
+
     def test_settings_reset_node_ops(self) -> None:
         summary = self.client.get("/api/nodes/summary")
         self.assertEqual(summary.status_code, 200)

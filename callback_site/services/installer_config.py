@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from domain_defaults import IMAGE_CATALOG
-from package_options import package_names
+from package_options import package_names, snap_names
 from desktop_options import validate as validate_desktop
 
 UEFI_PROFILES = ("uefi-x86_64", "uefi-arm64")
@@ -36,7 +36,7 @@ def validate(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(options, dict):
         raise ValueError("cloud_init_options must be an object.")
     supported = {"username", "full_name", "shell", "timezone", "locale", "install_nfs_client",
-                 "extra_ssh_keys", "packages", "runcmd", "install_cli_tools", "password",
+                 "extra_ssh_keys", "packages", "snap_packages", "rhel_packages", "runcmd", "install_cli_tools", "password",
                  "desktop_environment", "kde_wobbly_windows", "tailscale_enable", "tailscale_auth_key",
                  "tailscale_hostname", "tailscale_ssh", "tailscale_report_posture", "tailscale_advertise_tags"}
     unsupported = [key for key, value in options.items()
@@ -97,9 +97,18 @@ def validate(payload: dict[str, Any]) -> dict[str, Any]:
         for key in keys
     ):
         raise ValueError("Additional SSH keys must be valid single-line public keys.")
-    packages = package_names(options.get("packages", []), debian_only=entry["installer_family"] == "ubuntu")
-    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+_.-]*", package) for package in packages):
-        raise ValueError("Extra packages must be package names without versions or repository selectors.")
+    ubuntu = entry["installer_family"] == "ubuntu"
+    packages = package_names(options.get("packages", []))
+    snaps = snap_names(options.get("snap_packages", []))
+    rhel_packages = package_names(options.get("rhel_packages", []), "RHEL packages", debian_only=False)
+    if ubuntu and rhel_packages:
+        raise ValueError("RHEL packages apply only to Rocky installers; use the apt package list for Ubuntu.")
+    if not ubuntu and packages:
+        raise ValueError("Rocky installers use the RHEL package list, not Debian/Ubuntu apt package names.")
+    if not ubuntu and snaps:
+        raise ValueError("Snap packages are supported only for Ubuntu installers.")
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+_.-]*", package) for package in rhel_packages):
+        raise ValueError("RHEL packages must be package names without versions or repository selectors.")
     commands = options.get("runcmd", [])
     if not isinstance(commands, list) or any(
         not isinstance(command, str) or not command.strip() or "\x00" in command or "\n" in command or "\r" in command
@@ -110,6 +119,7 @@ def validate(payload: dict[str, Any]) -> dict[str, Any]:
                    cloud_init_options={"username": username, "timezone": timezone, "locale": locale,
                                        "install_nfs_client": install_nfs_client, "full_name": full_name,
                                        "shell": shell, "extra_ssh_keys": keys, "packages": packages,
+                                       "snap_packages": snaps, "rhel_packages": rhel_packages,
                                        "runcmd": commands, "install_cli_tools": install_cli_tools,
                                        "password": password, "desktop_environment": options.get("desktop_environment", "none"),
                                        "kde_wobbly_windows": options.get("kde_wobbly_windows", False), **tailscale})

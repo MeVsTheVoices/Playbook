@@ -75,6 +75,18 @@ if [[ "${CLOUD_INIT_INSTALL_TELEGRAF:-false}" == "true" ]]; then
 TELEGRAF_PKGS
 fi
 
+if [[ -n "${CLOUD_INIT_SNAP_PACKAGES:-}" ]]; then
+  # Ubuntu cloud images ship snapd, so cloud-init's snap module can run before the package stage.
+  printf '\nsnap:\n  commands:\n' >> "$USER_DATA_OUT"
+  for snap in $CLOUD_INIT_SNAP_PACKAGES; do
+    if [[ "$snap" == *:classic ]]; then
+      echo "    - [snap, install, ${snap%:classic}, --classic]" >> "$USER_DATA_OUT"
+    else
+      echo "    - [snap, install, ${snap}]" >> "$USER_DATA_OUT"
+    fi
+  done
+fi
+
 cat >> "$USER_DATA_OUT" <<EOF
 
 write_files:

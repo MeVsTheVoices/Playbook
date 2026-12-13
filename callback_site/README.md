@@ -577,6 +577,17 @@ options. Package installation uses the existing NTP-aware APT hook; unavailable
 packages are reported as cloud-init errors. This fixes the previously
 metadata-only Package List control.
 
+**Snap Packages** (Ubuntu UEFI installers and Playbook Server USBs only) installs
+snaps by name; append `:classic` for snaps that need classic confinement, such
+as `code:classic`. Channels, versions and command options are rejected.
+Installers emit autoinstall `snaps:`; Playbook Server images use cloud-init's
+`snap` module (`CLOUD_INIT_SNAP_PACKAGES` on the command line) and add `snapd`.
+Pi and Network Toolkit images do not offer snaps.
+
+Rocky UEFI installers take **RHEL/Rocky Packages** instead of the apt Package
+List; names go straight into Kickstart `%packages` without translation, so use
+the RPM names (for example `nfs-utils`, `python3-devel`).
+
 ### Network Toolkit (Pi 3B+)
 
 Select **Network Toolkit (Pi 3B+)** in the SD Profile selector. This is a separate

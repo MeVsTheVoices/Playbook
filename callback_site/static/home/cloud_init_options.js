@@ -7,7 +7,7 @@ let sdBrowserSessionReady = Promise.resolve();
 const UEFI_SHARED_OPTIONS = {
   sections: ["identity", "access", "packages", "misc", "nfs", "desktop", "tailscale"],
   optionKeys: ["full_name", "timezone", "locale", "username", "password", "shell", "extra_ssh_keys",
-    "packages", "runcmd", "install_nfs_client", "install_cli_tools",
+    "packages", "snap_packages", "rhel_packages", "runcmd", "install_nfs_client", "install_cli_tools",
     "desktop_environment", "kde_wobbly_windows",
     "tailscale_enable", "tailscale_auth_key", "tailscale_hostname", "tailscale_ssh",
     "tailscale_report_posture", "tailscale_advertise_tags"],

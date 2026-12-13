@@ -22,6 +22,7 @@ from services.installer_config import SSH_KEY, validate
 from services.sd_prepare import JOBS, JOBS_LOCK
 from services.storage import IMAGE_CACHE_DIR
 from desktop_options import packages as desktop_packages, setup_script as desktop_setup_script
+from package_options import snap_specs
 
 BOOTSTRAP_UNIT = """[Unit]
 Description=Playbook installed-node bootstrap and callback
@@ -75,6 +76,7 @@ def seed(form: dict[str, Any], family: str, root: Path) -> None:
         + (["tmux", "ripgrep", "fd-find", "fzf", "jq", "unzip", "bash-completion"]
            if options["install_cli_tools"] else [])
         + options["packages"]
+        + options["rhel_packages"]
         + desktop_packages(options)
         + (["python3"] if options["tailscale_enable"] else [])
     ))
@@ -143,6 +145,7 @@ def seed(form: dict[str, Any], family: str, root: Path) -> None:
             "storage": {"layout": {"name": "direct", "match": {"serial": "PLAYBOOK-NO-DISK-UNTIL-PREFLIGHT"}}},
             "early-commands": ["python3 /cdrom/playbook/installer_target.py ubuntu"],
             "packages": packages,
+            **({"snaps": snap_specs(options["snap_packages"])} if options["snap_packages"] else {}),
             "late-commands": [
                 ["curtin", "in-target", "--", "sh", "-c",
                  f"printf '%s\\n' {shlex.quote(user + ' ALL=(ALL) NOPASSWD:ALL')} > /etc/sudoers.d/90-playbook; "

@@ -25,3 +25,33 @@ def package_names(raw: Any, label: str = "Extra packages", *, debian_only: bool 
         if package not in packages:
             packages.append(package)
     return packages
+
+
+SNAP_NAME = r"(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?"
+
+
+def snap_names(raw: Any, label: str = "Snap packages") -> list[str]:
+    """Validate snap names; a ``:classic`` suffix requests classic confinement."""
+    if isinstance(raw, str):
+        items = re.split(r"[,\s]+", raw.strip()) if raw.strip() else []
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        raise ValueError(f"{label} must be a list of snap names.")
+    snaps: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, str) or not re.fullmatch(rf"{SNAP_NAME}(?::classic)?", item.strip()):
+            raise ValueError(f"{label} must contain only snap names, optionally suffixed with :classic "
+                             "(no channels, versions, URLs or command options).")
+        snap = item.strip()
+        name = snap.split(":", 1)[0]
+        if name in seen:
+            raise ValueError(f"{label}: list {name} only once.")
+        seen.add(name)
+        snaps.append(snap)
+    return snaps
+
+
+def snap_specs(snaps: list[str]) -> list[dict[str, Any]]:
+    return [{"name": snap.split(":", 1)[0], "classic": snap.endswith(":classic")} for snap in snaps]

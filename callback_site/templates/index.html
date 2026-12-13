@@ -459,9 +459,18 @@ server: https://local-machine-ip:6443
                 <summary>📦 Packages and First-Boot Commands</summary>
                 <p class="segment-hint">Define package bootstrap and commands. UEFI installers run commands as root during installation, before the callback; a failure stops installation.</p>
                 <div class="form-grid">
-                  <div>
+                  <div data-os-option-wrapper="1">
                     <label for="opt_package_list">Package List (comma separated)</label>
                     <input id="opt_package_list" data-option-key="packages" data-option-type="csv" placeholder="git, curl, htop">
+                  </div>
+                  <div data-os-option-wrapper="1">
+                    <label for="opt_snap_packages">Snap Packages (comma separated)</label>
+                    <input id="opt_snap_packages" data-option-key="snap_packages" data-option-type="csv" data-option-os="ubuntu" data-option-profile="playbook-server uefi-x86_64 uefi-arm64" placeholder="firefox, code:classic">
+                    <p class="segment-hint">Append :classic for snaps that need classic confinement.</p>
+                  </div>
+                  <div data-os-option-wrapper="1">
+                    <label for="opt_rhel_packages">RHEL/Rocky Packages (comma separated)</label>
+                    <input id="opt_rhel_packages" data-option-key="rhel_packages" data-option-type="csv" data-option-os="rocky" data-option-profile="uefi-x86_64 uefi-arm64" placeholder="git, htop, python3-devel">
                   </div>
                   <div>
                     <label for="opt_apt_mirror">Apt Mirror (optional)</label>

@@ -36,7 +36,7 @@ from network_toolkit import BOOT_INPUT_SPECS as TOOLKIT_SPECS, PROFILE as TOOLKI
 from wifi_networks import combined_networks, validate_interface
 from network_toolkit import EXTRA_PACKAGES_OPTION, extra_packages
 from playbook_server import INPUT_SPECS as SERVER_SPECS, PROFILE as SERVER_PROFILE, validate_options as validate_server_options
-from package_options import package_names
+from package_options import package_names, snap_names
 from desktop_options import validate as validate_desktop
 
 logger = logging.getLogger(__name__)
@@ -138,6 +138,15 @@ def _sanitize_sd_prepare_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
                           debian_only=cleaned.get("profile") not in {"uefi-x86_64", "uefi-arm64"})
         except ValueError as exc:
             option_errors.append(str(exc))
+        if cleaned.get("profile") not in {"uefi-x86_64", "uefi-arm64"}:
+            try:
+                snaps = snap_names(cloud_options.get("snap_packages", []))
+                if snaps and cleaned.get("profile") != SERVER_PROFILE:
+                    option_errors.append("Snap packages are supported only for Playbook Server and Ubuntu UEFI installers.")
+            except ValueError as exc:
+                option_errors.append(str(exc))
+            if cloud_options.get("rhel_packages"):
+                option_errors.append("RHEL packages apply only to Rocky UEFI installers.")
         for key in ("configure_neovim", "install_cli_tools"):
             if key in cloud_options and not isinstance(cloud_options[key], bool):
                 option_errors.append(f"{key} must be true or false.")
@@ -154,7 +163,7 @@ def _sanitize_sd_prepare_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         if option_errors:
             cleaned["config_errors"] = list(cleaned.get("config_errors") or []) + option_errors
     else:
-        for key in ("packages", "configure_neovim", "install_cli_tools"):
+        for key in ("packages", "snap_packages", "rhel_packages", "configure_neovim", "install_cli_tools"):
             cloud_options.pop(key, None)
     distribution = str(cleaned.get("distribution", "standard")).strip().lower() or "standard"
     k3s_config = str(cloud_options.get("k3s_config", "") or "").strip()
@@ -336,6 +345,9 @@ def _map_cloud_init_options_to_env(env: Dict[str, str], distribution: str, cloud
     env["CLOUD_INIT_EXTRA_PACKAGES"] = " ".join(package_names(cloud_init_options.get("packages", [])))
     if "packages" in cloud_init_options:
         enabled_options.append("packages")
+    env["CLOUD_INIT_SNAP_PACKAGES"] = " ".join(snap_names(cloud_init_options.get("snap_packages", [])))
+    if env["CLOUD_INIT_SNAP_PACKAGES"]:
+        enabled_options.append("snap_packages")
     if EXTRA_PACKAGES_OPTION in cloud_init_options:
         env["CLOUD_INIT_TOOLKIT_EXTRA_PACKAGES"] = " ".join(extra_packages(cloud_init_options))
         enabled_options.append(EXTRA_PACKAGES_OPTION)

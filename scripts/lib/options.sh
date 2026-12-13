@@ -53,6 +53,18 @@ for pkg in "${extra_package_names[@]}"; do
     exit 1
   fi
 done
+CLOUD_INIT_SNAP_PACKAGES="${CLOUD_INIT_SNAP_PACKAGES:-}"
+read -r -a snap_package_names <<< "$CLOUD_INIT_SNAP_PACKAGES"
+if [[ ${#snap_package_names[@]} -gt 0 && "$PROFILE" != "playbook-server" ]]; then
+  echo "Snap packages are supported only for the playbook-server profile." >&2
+  exit 1
+fi
+for snap in "${snap_package_names[@]}"; do
+  if [[ ! "$snap" =~ ^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?(:classic)?$ || ! "${snap%:classic}" =~ [a-z] ]]; then
+    echo "Invalid snap package: ${snap}. Use snap names, optionally suffixed with :classic." >&2
+    exit 1
+  fi
+done
 CLOUD_INIT_INSTALL_TELEGRAF="${CLOUD_INIT_INSTALL_TELEGRAF:-false}"
 CLOUD_INIT_REBOOT_AFTER_BOOTSTRAP="${CLOUD_INIT_REBOOT_AFTER_BOOTSTRAP:-false}"
 CLOUD_INIT_SSH_PORT="${CLOUD_INIT_SSH_PORT:-}"
@@ -220,6 +232,9 @@ elif [[ "$PROFILE" == "playbook-server" ]]; then
 fi
 
 PROFILE_PACKAGES="$PROFILE_PACKAGES $CLOUD_INIT_EXTRA_PACKAGES $DESKTOP_PACKAGES"
+if [[ -n "$CLOUD_INIT_SNAP_PACKAGES" ]]; then
+  PROFILE_PACKAGES="$PROFILE_PACKAGES snapd"
+fi
 if [[ "$CLOUD_INIT_INSTALL_NFS_CLIENT" == "true" ]]; then
   PROFILE_PACKAGES="$PROFILE_PACKAGES nfs-common"
 fi

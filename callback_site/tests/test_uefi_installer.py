@@ -112,9 +112,9 @@ class UefiInstallerTests(unittest.TestCase):
         ]}
 
     def test_desktop_validation_and_generated_login_setup(self):
-        for desktop, package, manager in (("kde", "kde-plasma-desktop", "sddm"),
-                                          ("gnome", "gnome-session", "gdm3"),
-                                          ("xfce", "xfce4", "lightdm")):
+        for desktop, package, manager, binary in (("kde", "kde-plasma-desktop", "sddm", "/usr/bin/sddm"),
+                                                  ("gnome", "gnome-session", "gdm3", "/usr/sbin/gdm3"),
+                                                  ("xfce", "xfce4", "lightdm", "/usr/sbin/lightdm")):
             with self.subTest(desktop=desktop), tempfile.TemporaryDirectory() as tmp:
                 form = self.form()
                 password = "test-local-password"
@@ -134,6 +134,7 @@ class UefiInstallerTests(unittest.TestCase):
                 encoded = next(command[-1].split()[2] for command in config["late-commands"]
                                if command[-1].startswith("printf '%s'"))
                 script = base64.b64decode(encoded).decode()
+                self.assertIn(f"printf '%s\\n' {binary} > /etc/X11/default-display-manager", script)
                 self.assertIn(f"systemctl enable --force {manager}.service", script)
                 self.assertIn("systemctl set-default graphical.target", script)
                 if desktop == "kde":
@@ -291,10 +292,11 @@ class UefiInstallerTests(unittest.TestCase):
         for family in ("ubuntu", "rocky"):
             with self.subTest(family=family), tempfile.TemporaryDirectory() as tmp:
                 form = self.form(family)
+                packages = {"packages" if family == "ubuntu" else "rhel_packages": ["git", "htop", "git"]}
                 form["cloud_init_options"] = {
                     "username": "operator", "full_name": "Rack Operator", "shell": "/bin/sh",
                     "timezone": "America/Los_Angeles", "locale": "en_US.UTF-8",
-                    "extra_ssh_keys": ["ssh-ed25519 YWJj operator"], "packages": ["git", "htop", "git"],
+                    "extra_ssh_keys": ["ssh-ed25519 YWJj operator"], **packages,
                     "runcmd": ["echo configured > /etc/rack-test"], "install_cli_tools": family == "ubuntu",
                 }
                 validate(form)
@@ -327,6 +329,20 @@ class UefiInstallerTests(unittest.TestCase):
                         {"runcmd": ["echo hi\n%end"]}, {"tailscale_enable": True}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 validate({**self.form(), "cloud_init_options": options})
+
+    def test_package_managers_are_scoped_to_installer_family(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            form = self.form()
+            form["cloud_init_options"] = {"snap_packages": "firefox, code:classic"}
+            validate(form)
+            seed(form, "ubuntu", Path(tmp))
+            config = yaml.safe_load((Path(tmp) / "nocloud/user-data").read_text())["autoinstall"]
+            self.assertEqual(config["snaps"], [{"name": "firefox", "classic": False}, {"name": "code", "classic": True}])
+        for family, options in (("ubuntu", {"rhel_packages": ["git"]}), ("rocky", {"packages": ["git"]}),
+                                ("rocky", {"snap_packages": ["firefox"]}), ("ubuntu", {"snap_packages": ["code:devmode"]}),
+                                ("ubuntu", {"snap_packages": ["firefox", "firefox:classic"]})):
+            with self.subTest(family=family, options=options), self.assertRaises(ValueError):
+                validate({**self.form(family), "cloud_init_options": options})
 
     def test_rocky_kickstart_runs_preflight_without_main_argument_bug(self):
         form = self.form("rocky")

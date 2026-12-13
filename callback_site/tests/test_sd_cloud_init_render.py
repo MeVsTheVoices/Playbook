@@ -148,6 +148,23 @@ class SdCloudInitRenderTests(unittest.TestCase):
             self.assertNotEqual(code, 0)
             self.assertIn("Invalid", err)
 
+    def test_snap_packages_render_only_for_playbook_server(self) -> None:
+        code, data, err = self.render(R_PROFILE="playbook-server", R_DIST="standard",
+                                      CLOUD_INIT_SNAP_PACKAGES="firefox code:classic")
+        self.assertEqual(code, 0, err)
+        self.assertIn("snapd", data["packages"])
+        self.assertEqual(data["snap"]["commands"], [["snap", "install", "firefox"],
+                                                    ["snap", "install", "code", "--classic"]])
+        code, data, err = self.render(R_PROFILE="playbook-server", R_DIST="standard")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("snap", data)
+        for profile, snaps in (("pi5", "firefox"), ("playbook-server", "code:devmode"),
+                               ("playbook-server", "firefox;reboot")):
+            with self.subTest(profile=profile, snaps=snaps):
+                code, _, err = self.render(R_PROFILE=profile, R_DIST="standard", CLOUD_INIT_SNAP_PACKAGES=snaps)
+                self.assertNotEqual(code, 0)
+                self.assertIn("nap package", err)
+
     def test_local_ip_reports_tailnet_address_once_joined(self) -> None:
         code, data, err = self.render(R_PROFILE="pi5", R_DIST="standard")
         self.assertEqual(code, 0, err)

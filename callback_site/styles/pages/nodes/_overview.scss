@@ -46,6 +46,11 @@
   border: 1px solid palette.$red-300;
 }
 
+.status-chip.present {
+  @include mixins.state-colors(palette.$blue-50, palette.$blue-700);
+  border: 1px solid palette.$blue-300;
+}
+
 .status-chip.checking {
   @include mixins.state-colors(var(--checking-bg), palette.$amber-800);
   border: 1px solid palette.$amber-300;

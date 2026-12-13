@@ -45,7 +45,22 @@ form.os_preset.value = profileCatalog("uefi-x86_64").find(item => item.installer
 applyOsPreset();
 check(document.querySelector("#opt_desktop_environment").disabled, "Rocky stays headless");
 check(!document.querySelector("#opt_tailscale_enable").disabled, "Rocky still supports Tailscale");
+check(!document.querySelector("#opt_rhel_packages").disabled, "Rocky offers RHEL packages");
+check(document.querySelector("#opt_package_list").disabled, "Rocky hides apt packages");
+check(document.querySelector("#opt_snap_packages").disabled, "Rocky hides snaps");
+form.os_preset.value = profileCatalog("uefi-x86_64").find(item => item.installer_family === "ubuntu").id;
+applyOsPreset();
+check(!document.querySelector("#opt_snap_packages").disabled, "Ubuntu installers offer snaps");
+check(document.querySelector("#opt_rhel_packages").disabled, "Ubuntu installers hide RHEL packages");
+form.profile.value = "pi5";
+rebuildCatalogFilters();
+updateOsScopedOptionsVisibility();
+check(document.querySelector("#opt_snap_packages").disabled, "Pi profiles hide snaps");
 """)
+        for profile, options in (("pi5", {"snap_packages": ["firefox"]}), ("playbook-server", {"rhel_packages": ["git"]}),
+                                 ("playbook-server", {"snap_packages": ["code:devmode"]})):
+            payload = services.sd_prepare._sanitize_sd_prepare_payload({"profile": profile, "cloud_init_options": options})
+            self.assertTrue(payload.get("config_errors"), (profile, options))
         for options in ({"desktop_environment": "invalid"}, {"kde_wobbly_windows": True},
                         {"desktop_environment": "kde", "kde_wobbly_windows": "true"}):
             payload = services.sd_prepare._sanitize_sd_prepare_payload({

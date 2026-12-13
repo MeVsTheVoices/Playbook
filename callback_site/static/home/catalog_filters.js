@@ -213,7 +213,7 @@ function currentDistroFamilyForOptionScopes() {
 function optionScopeMatches(el) {
   if (!cloudInitProfileScopeMatches(el)) return false;
   const distroFamily = currentDistroFamilyForOptionScopes();
-  if (isUefiInstaller() && el.dataset.optionKey === "install_cli_tools" && !distroFamily.includes("ubuntu")) return false;
+  if (isUefiInstaller() && ["install_cli_tools", "packages"].includes(el.dataset.optionKey) && !distroFamily.includes("ubuntu")) return false;
   const requiredDesktop = el.dataset.optionDesktop;
   if (requiredDesktop && document.getElementById("opt_desktop_environment")?.value !== requiredDesktop) return false;
   const allowedOsRaw = String(el.dataset.optionOs || "").trim().toLowerCase();

@@ -49,6 +49,12 @@
   border: 1px solid #fca5a5;
 }
 
+.status-chip.present {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+}
+
 .status-chip.checking {
   background: var(--checking-bg);
   color: #92400e;

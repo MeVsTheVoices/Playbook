@@ -1,0 +1,156 @@
+---
+- name: Resolve additional callback sites
+  ansible.builtin.set_fact:
+    rack_callback_sites_effective: >-
+      {{
+        (provision_inputs.sites | default('') | string).splitlines()
+        | map('trim')
+        | reject('equalto', '')
+        | list
+      }}
+
+- name: Validate callback site count
+  ansible.builtin.assert:
+    that:
+      - rack_callback_sites_effective | length <= 8
+    fail_msg: "Configure no more than 8 additional callback sites."
+    quiet: true
+
+- name: Inspect callback scripts before enabling fanout
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/local/bin/rack-hardware-check
+    - /usr/local/bin/rack-power-restored-callback
+    - /usr/local/bin/rack-boot-log
+  register: rack_callback_script_stats
+
+- name: Collect installed callback scripts
+  ansible.builtin.set_fact:
+    rack_callback_scripts_available: >-
+      {{
+        rack_callback_script_stats.results
+        | selectattr('stat.exists')
+        | map(attribute='item')
+        | list
+      }}
+
+- name: Validate installed callback scripts
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg
+    fail_msg: "Installed node callback script is not a regular file: {{ item.item }}"
+    quiet: true
+  loop: "{{ rack_callback_script_stats.results }}"
+  when: item.stat.exists
+
+- name: Require hardware and power callback scripts
+  ansible.builtin.assert:
+    that:
+      - "'/usr/local/bin/rack-hardware-check' in rack_callback_scripts_available"
+      - "'/usr/local/bin/rack-power-restored-callback' in rack_callback_scripts_available"
+    fail_msg: "The hardware-check and power-restore callback scripts must be installed before enabling fanout."
+    quiet: true
+
+- name: Install durable callback sender
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/scripts/lib/rack_callback_sender.py"
+    dest: /usr/local/bin/rack-callback-send
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create private callback outbox directory
+  ansible.builtin.file:
+    path: /var/lib/rack-callback
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Install additional callback site configuration
+  ansible.builtin.copy:
+    dest: /etc/rack-node-callbacks.json
+    owner: root
+    group: root
+    mode: '0600'
+    content: "{{ {'version': 1, 'sites': rack_callback_sites_effective} | to_nice_json }}\n"
+
+- name: Route hardware checks through the durable callback sender
+  ansible.builtin.replace:
+    path: /usr/local/bin/rack-hardware-check
+    regexp: "(?m)^curl --retry 5[^\\n]*\\n[ \\t]*--data-binary[^\\n]*$"
+    replace: "printf '%s' \"$PAYLOAD_JSON\" | /usr/local/bin/rack-callback-send callback"
+    backup: true
+
+- name: Route power-restore reports through the durable callback sender
+  ansible.builtin.replace:
+    path: /usr/local/bin/rack-power-restored-callback
+    regexp: '(?m)^curl --retry 5.*"\$\{PAYLOAD_JSON\}".*"\$\{CALLBACK_URL\}"$'
+    replace: "printf '%s' \"${PAYLOAD_JSON}\" | /usr/local/bin/rack-callback-send callback"
+    backup: true
+
+- name: Route pushed boot logs through the durable callback sender
+  ansible.builtin.replace:
+    path: /usr/local/bin/rack-boot-log
+    regexp: '(?m)\| curl --retry 2[^\n]*$'
+    replace: ' | /usr/local/bin/rack-callback-send boot-log || true'
+    backup: true
+  when: "'/usr/local/bin/rack-boot-log' in rack_callback_scripts_available"
+
+- name: Verify the callback scripts use the durable sender
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -Fq
+      - /usr/local/bin/rack-callback-send
+      - "{{ item }}"
+  loop: "{{ rack_callback_scripts_available }}"
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Install callback outbox service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/rack-callback-outbox.service
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Deliver queued rack node reports
+      Wants=network-online.target
+      After=network-online.target
+
+      [Service]
+      Type=oneshot
+      User=root
+      ExecStart=/usr/local/bin/rack-callback-send --flush
+      TimeoutStartSec=10min
+
+- name: Install callback outbox timer
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/rack-callback-outbox.timer
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Retry pending rack node report deliveries
+
+      [Timer]
+      OnBootSec=2min
+      OnUnitActiveSec=1min
+      RandomizedDelaySec=15s
+      Persistent=true
+      Unit=rack-callback-outbox.service
+
+      [Install]
+      WantedBy=timers.target
+
+- name: Enable callback delivery retries without restarting workloads
+  ansible.builtin.systemd:
+    name: rack-callback-outbox.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode

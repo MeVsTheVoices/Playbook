@@ -63,7 +63,10 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
         self.assertEqual(_default_profiles_for_group(toolkit.GROUP), ["baseline", "tailscale", toolkit.PROFILE])
         self.assertEqual(_default_profiles_for_group("rpi_3bplus_active"), ["baseline", "tailscale", "telegraf"])
         modules = [p["id"] for p in NODE_PROVISION_PROFILES if toolkit.GROUP in p["groups"]]
-        self.assertEqual(set(modules), {"baseline", "tailscale", toolkit.PROFILE})
+        self.assertEqual(
+            set(modules),
+            {"baseline", "tailscale", "cgroups", "systemd", "callback-sites", toolkit.PROFILE},
+        )
         images = [e for e in IMAGE_CATALOG if toolkit.PROFILE in e["profiles"]]
         self.assertEqual(len(images), 1)
         self.assertEqual(images[0]["image_url"], toolkit.IMAGE_URL)
@@ -233,7 +236,7 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
         code, data, err = self.render(packages=["iperf3", "whois", "tcpdump", "iperf3"])
         self.assertEqual(code, 0, err)
         base = yaml.safe_load((toolkit.ROLE_DIR / "defaults/main.yml").read_text())["toolkit_packages"]
-        self.assertEqual(data["packages"], base + ["iperf3", "whois"])
+        self.assertEqual(data["packages"], base + ["iperf3", "whois", "nfs-common"])
         self.assertEqual(toolkit.extra_packages({"toolkit_extra_packages": "iperf3, whois\nstrace"}),
                          ["iperf3", "whois", "strace"])
         env: dict[str, str] = {}

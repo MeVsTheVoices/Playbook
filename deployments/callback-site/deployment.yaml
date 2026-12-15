@@ -1,0 +1,104 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: callback-secondary
+  labels:
+    app.kubernetes.io/name: callback-site
+    app.kubernetes.io/instance: callback-secondary
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: callback-site
+      app.kubernetes.io/instance: callback-secondary
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: callback-site
+        app.kubernetes.io/instance: callback-secondary
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        playbook.dedicated/callback-site: "true"
+      tolerations:
+        - key: rack/dedicated
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: callback-site
+          image: playbook-callback-site:callback-fanout-v1
+          imagePullPolicy: IfNotPresent
+          command:
+            - gunicorn
+          args:
+            - --workers
+            - "1"
+            - --threads
+            - "8"
+            - --bind
+            - 0.0.0.0:8088
+            - --access-logfile
+            - "-"
+            - --error-logfile
+            - "-"
+            - app:app
+          ports:
+            - name: node-callback
+              containerPort: 8088
+              hostPort: 18088
+              hostIP: 127.0.0.1
+              protocol: TCP
+          env:
+            - name: CALLBACK_APPDATA_DIR
+              value: /data
+            - name: CALLBACK_NODE_ONLY_PORT
+              value: "8088"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: node-callback
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: node-callback
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: node-callback
+            periodSeconds: 30
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: callback-secondary-data

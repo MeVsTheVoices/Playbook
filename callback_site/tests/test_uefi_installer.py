@@ -169,6 +169,7 @@ class UefiInstallerTests(unittest.TestCase):
                 form["cloud_init_options"] = {"tailscale_enable": True, "tailscale_auth_key": key}
                 root = Path(tmp)
                 seed(form, family, root)
+                playbook = root / "playbook"
                 key_file = root / "playbook/tailscale-authkey"
                 self.assertEqual(key_file.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(key_file.read_text().strip(), key)
@@ -178,6 +179,7 @@ class UefiInstallerTests(unittest.TestCase):
                 config = (root / ("nocloud/user-data" if family == "ubuntu" else "ks.cfg")).read_text()
                 self.assertNotIn(form["callback_url"], config)
                 self.assertIn("rack-uefi-bootstrap.service", config)
+                self.assertIn(f'"installer_family": "{family}"', (playbook / "bootstrap.sh").read_text())
                 self.assertLess(config.index("tailscale-authkey"), config.rindex("enable"))
                 if family == "rocky":
                     self.assertIn("repo --name=playbook-appstream", config)

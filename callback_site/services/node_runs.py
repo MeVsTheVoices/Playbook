@@ -22,7 +22,7 @@ from network_toolkit import GROUP as TOOLKIT_GROUP, PROFILE as TOOLKIT_PROFILE, 
 from playbook_server import GROUP as SERVER_GROUP, PROFILE as SERVER_PROFILE, validate_options as validate_server_options
 from package_options import package_names
 
-from services.network import _default_callback_url, _preferred_node_connect_target
+from services.network import _default_callback_url, _normalize_callback_sites, _preferred_node_connect_target
 from services.node_inventory import _node_ops_inventory_view
 from services.node_state import (
     _load_node_config,
@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 _RESULTS_LOCK = threading.Lock()
 
 OUTPUT_LIMIT = 100_000
+PROVISION_TIMEOUTS = {"kubernetes": 1200, "package-manager": 4800}
 
 
 def _clip_output(text: str, limit: int = OUTPUT_LIMIT) -> str:
@@ -97,6 +98,11 @@ def _run_node_profile(
         toolkit_errors = validate_toolkit_options(profile_inputs)
     elif profile_id == SERVER_PROFILE:
         toolkit_errors = validate_server_options(profile_inputs)
+    elif profile_id == "callback-sites":
+        try:
+            _normalize_callback_sites(profile_inputs.get("sites", ""))
+        except ValueError as exc:
+            toolkit_errors.append(str(exc))
     elif node_group == TOOLKIT_GROUP and profile_id == "tailscale":
         tags_input = str(profile_inputs.get("advertise_tags") or "").strip()
         if tags_input and tags_input not in {"tag:network-toolkit", "tag:shared"}:
@@ -211,7 +217,7 @@ def _run_node_profile(
             capture_output=True,
             text=True,
             stdin=subprocess.DEVNULL,
-            timeout=4800 if profile_id == "package-manager" else 420,
+            timeout=PROVISION_TIMEOUTS.get(profile_id, 420),
             cwd=str(BASE_DIR.parent),
             env=env,
         )
@@ -297,8 +303,8 @@ def _run_node_profile(
             "output": "ansible-playbook command not found on host.",
         }
     except subprocess.TimeoutExpired as exc:
-        stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
-        stderr = (exc.stderr or "") if isinstance(exc.stderr, str) else ""
+        stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         return {
             "profile_id": profile_id,
             "status": "timeout",

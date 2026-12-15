@@ -44,9 +44,10 @@ WantedBy=multi-user.target
 """
 
 
-def callback_script(form: dict[str, Any]) -> str:
+def callback_script(form: dict[str, Any], installer_family: str) -> str:
     event = json.dumps({"hostname": form["hostname"], "profile": form["profile"],
-                        "status": "ready", "workflow": "uefi-installer"})
+                        "status": "ready", "workflow": "uefi-installer",
+                        "installer_family": installer_family})
     payload = shlex.quote(event)
     prefix = ""
     if form["cloud_init_options"].get("tailscale_enable"):
@@ -127,7 +128,7 @@ def seed(form: dict[str, Any], family: str, root: Path) -> None:
             ("tailscale-authkey", "/etc/rack-tailscale-authkey", "0600"),
         ])
         bootstrap += "RACK_NODE_ENV=/etc/rack-uefi-tailscale.env RACK_TS_REQUIRED=true /usr/local/sbin/rack-tailscale-bootstrap\n"
-    bootstrap += callback_script(form) + "\ninstall -d -m 0755 /var/lib/rack\ntouch /var/lib/rack/uefi-ready\n"
+    bootstrap += callback_script(form, family) + "\ninstall -d -m 0755 /var/lib/rack\ntouch /var/lib/rack/uefi-ready\n"
     (playbook / "bootstrap.sh").write_text(bootstrap)
     desktop_script = desktop_setup_script(options)
     desktop_command = ""

@@ -22,7 +22,7 @@
 - name: Wait for the system clock to synchronise
   ansible.builtin.command: timedatectl show --property=NTPSynchronized --value
   register: rack_node_clock_sync
-  until: (rack_node_clock_sync.rc != 0) or (rack_node_clock_sync.stdout | trim == 'yes')
+  until: ansible_check_mode or (rack_node_clock_sync.rc != 0) or (rack_node_clock_sync.stdout | trim == 'yes')
   retries: 60
   delay: 5
   changed_when: false
@@ -1656,3 +1656,15 @@
     - rack_node_k3s_server_active.rc == 0
   tags:
     - longhorn
+
+- name: Apply callback site fanout settings
+  ansible.builtin.include_role:
+    name: rack_callback_fanout
+    apply:
+      tags:
+        - callback-sites
+  when:
+    - rack_manage_with_ansible | bool
+    - provision_profile | default('') == 'callback-sites'
+  tags:
+    - callback-sites

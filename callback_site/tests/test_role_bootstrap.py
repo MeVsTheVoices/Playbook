@@ -20,6 +20,7 @@ BOARDS = {
     "pi5": {"role_dir": "rack_node", "worker": "worker", "docker": True},
     "pi4": {"role_dir": "rack_node", "worker": "worker", "docker": True},
     "pi3bplus": {"role_dir": "rack_node", "worker": "light-worker", "docker": False},
+    "x64": {"role_dir": "rack_node", "worker": "worker", "docker": True},
 }
 
 SHARED_TASKS = (
@@ -169,6 +170,19 @@ class RoleBootstrapRenderTests(unittest.TestCase):
                 capture_output=True, text=True, timeout=180, cwd=str(REPO_ROOT),
             )
         return result.returncode, result.stdout + result.stderr
+
+    def test_clock_sync_check_mode_runs_once_without_waiting(self) -> None:
+        task = copy.deepcopy(by_name(load_tasks("rack_node"))["Wait for the system clock to synchronise"])
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = Path(tmp) / "clock-check-runs"
+            task["ansible.builtin.command"] = {
+                "argv": ["/bin/sh", "-c", f"printf x >> {marker}; printf no"],
+            }
+            task["retries"] = 3
+            task["delay"] = 0
+            code, output = self.run_play([task], {"rack_manage_with_ansible": True}, check=True)
+            self.assertEqual(code, 0, output[-1500:])
+            self.assertEqual(marker.read_text(encoding="utf-8"), "x")
 
     def test_tailscale_inputs_are_applied_on_connected_nodes(self) -> None:
         for board, info in BOARDS.items():

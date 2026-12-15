@@ -41,6 +41,7 @@ def register_boot_log_routes(app: Any) -> None:
             stage=str(payload.get("stage", "")).strip()[:40],
             instance_id=str(payload.get("instance_id", "")).strip()[:120],
             source=str(request.remote_addr or ""),
+            delivery_id=str(request.headers.get("X-Callback-Delivery-ID") or payload.get("delivery_id") or ""),
         )
         return jsonify({"ok": True, "id": meta["id"]})
 

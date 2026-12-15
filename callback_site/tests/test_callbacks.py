@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from unittest.mock import patch
 
@@ -12,6 +13,42 @@ except ImportError:
 
 
 class CallbackEndpointTests(BaseCallbackSiteTest):
+    def test_delivery_id_makes_callback_retries_idempotent(self) -> None:
+        delivery_id = "a" * 32
+        payload = {
+            "hostname": "fanout-retry-node",
+            "instance_id": "fanout-retry-instance",
+            "stage": "hardware-check",
+            "delivery_id": delivery_id,
+            "node_report_b64": base64.b64encode(b'{"health":"ok"}').decode("ascii"),
+        }
+        first = self.client.post("/api/cloud-init/callback", json=payload)
+        second = self.client.post(
+            "/api/cloud-init/callback",
+            json=payload,
+            headers={"X-Callback-Delivery-ID": delivery_id},
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertFalse(first.get_json()["deduped"])
+        self.assertEqual(second.status_code, 200)
+        self.assertTrue(second.get_json()["deduped"])
+
+        from services.storage import DATA_FILE
+        from services.reports import NODE_REPORTS_DIR
+
+        events = []
+        for line in DATA_FILE.read_text().splitlines():
+            event = json.loads(line)
+            if event.get("delivery_id") == delivery_id:
+                events.append(event)
+        self.assertEqual(len(events), 1)
+        reports = []
+        for path in NODE_REPORTS_DIR.glob("*.json"):
+            report = json.loads(path.read_text())
+            if report.get("hostname") == "fanout-retry-node":
+                reports.append(report)
+        self.assertEqual(len(reports), 1)
+
     def test_callback_ignores_identifiers_that_are_not_names(self) -> None:
         response = self.client.post(
             "/api/cloud-init/callback",

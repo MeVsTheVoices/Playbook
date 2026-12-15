@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from datetime import datetime, timezone
 from typing import Any
@@ -18,7 +19,13 @@ from services.callback_payload import (
     _normalize_stage,
     _recent_event_defaults,
 )
-from services.events import _clear_events, _read_events, _store_callback_event
+from services.events import (
+    _clear_events,
+    _callback_event_write_lock,
+    _find_callback_event_by_delivery_id,
+    _read_events,
+    _store_callback_event,
+)
 from services.node_archive import active_nodes
 from services.network import _header_or_payload, _resolve_source_ip
 from services.node_views import _trigger_initial_callback_closer
@@ -100,6 +107,10 @@ def register_callback_routes(app: Any) -> None:
         profile = _normalize_profile(payload, hostname, instance_id)
         profile_source = "payload" if raw_profile else "inferred"
         stage = _normalize_stage(payload)
+        raw_delivery_id = str(
+            request.headers.get("X-Callback-Delivery-ID") or payload.get("delivery_id") or ""
+        ).strip().lower()
+        delivery_id = raw_delivery_id if re.fullmatch(r"[0-9a-f]{32}", raw_delivery_id) else ""
         recent_defaults = _recent_event_defaults(hostname, instance_id, fqdn)
 
         if profile == "unknown" and recent_defaults.get("profile") not in {"", "unknown"}:
@@ -127,6 +138,7 @@ def register_callback_routes(app: Any) -> None:
             "raw_profile": raw_profile,
             "profile_source": profile_source,
             "stage": stage,
+            "delivery_id": delivery_id,
             "cert_subject": cert_subject,
             "cert_issuer": cert_issuer,
             "cert_fingerprint": cert_fingerprint,
@@ -135,25 +147,29 @@ def register_callback_routes(app: Any) -> None:
             "raw": payload,
         }
 
-        node_report_payload = _decode_node_report_payload(payload)
-        try:
-            node_report_id = _store_node_report(node_report_payload, event)
-        except OSError as exc:
-            logger.warning("Node report storage raised unexpectedly for hostname=%s: %s", hostname, exc)
-            node_report_id = ""
-        event["node_report_id"] = node_report_id
-        event["node_report_present"] = bool(node_report_id)
-    
         # Log hardware check data if present
         if event.get("stage") == "hardware-check" and payload.get("hardware"):
             hardware_data = payload.get("hardware")
             logger.info(f"Hardware check reported: hostname={event.get('hostname')}, hardware={hardware_data}")
     
         # Publish the callback address before a worker reads inventory; serialize first-callback scheduling.
-        with INITIAL_CALLBACK_LOCK:
+        with INITIAL_CALLBACK_LOCK, _callback_event_write_lock():
+            prior_delivery_event = _find_callback_event_by_delivery_id(delivery_id)
+            if prior_delivery_event:
+                node_report_id = str(prior_delivery_event.get("node_report_id", ""))
+            else:
+                node_report_payload = _decode_node_report_payload(payload)
+                try:
+                    node_report_id = _store_node_report(node_report_payload, event)
+                except OSError as exc:
+                    logger.warning("Node report storage raised unexpectedly for hostname=%s: %s", hostname, exc)
+                    node_report_id = ""
+            event["node_report_id"] = node_report_id
+            event["node_report_present"] = bool(node_report_id)
             deduped = _store_callback_event(event)
             job_id = _trigger_initial_callback_closer(event) if not deduped else ""
-        _schedule_boot_log_fetch(event)
+        if not deduped:
+            _schedule_boot_log_fetch(event)
         return jsonify({"ok": True, "deduped": deduped, "closer_job_id": job_id})
 
     @app.get("/api/cloud-init/reports/<report_id>")

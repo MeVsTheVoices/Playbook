@@ -1,12 +1,12 @@
 ---
-- name: Manage packages on any Linux node
+- name: Manage Linux packages, cgroups and services
   hosts: all
   gather_facts: false
   become: true
   roles:
     - role: node_maintenance
-      when: (provision_profile | default('')) == 'package-manager'
-      tags: [package-manager]
+      when: (provision_profile | default('')) in ['package-manager', 'cgroups', 'systemd']
+      tags: [package-manager, cgroups, systemd]
 
 - name: Configure active Raspberry Pi 5 hosts
   hosts: rpi5_active

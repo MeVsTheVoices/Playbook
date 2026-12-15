@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import logging
+import os
+import re
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List
 
 from k3s_lightweight import ROLE_PROFILES as K3S_ROLE_PROFILES
 
@@ -19,6 +23,20 @@ logger = logging.getLogger(__name__)
 # Callbacks are unauthenticated; keep the newest events so a noisy sender cannot fill the disk.
 MAX_STORED_EVENTS = 5000
 EVENT_TRIM_SLACK = 500
+
+
+@contextlib.contextmanager
+def _callback_event_write_lock() -> Iterator[None]:
+    _ensure_data_file()
+    lock_path = DATA_FILE.with_name(f".{DATA_FILE.name}.lock")
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
 
 
 def _trim_events() -> None:
@@ -75,7 +93,24 @@ def _callback_event_fingerprint(event: Dict[str, Any]) -> str:
     return json.dumps(seed, sort_keys=True, separators=(",", ":"))
 
 
+def _find_callback_event_by_delivery_id(delivery_id: str) -> Dict[str, Any] | None:
+    normalized_id = str(delivery_id or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{32}", normalized_id):
+        return None
+    return next(
+        (
+            prior for prior in _read_events(limit=MAX_STORED_EVENTS)
+            if str(prior.get("delivery_id", "")).strip().lower() == normalized_id
+        ),
+        None,
+    )
+
+
 def _is_duplicate_callback_event(event: Dict[str, Any], within_seconds: int = 15) -> bool:
+    delivery_id = str(event.get("delivery_id", "")).strip().lower()
+    if _find_callback_event_by_delivery_id(delivery_id):
+        return True
+
     hostname = str(event.get("hostname", "")).strip()
     instance_id = str(event.get("instance_id", "")).strip()
     fqdn = str(event.get("fqdn", "")).strip()

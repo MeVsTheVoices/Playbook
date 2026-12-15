@@ -111,6 +111,9 @@ module.exit_json(changed=False)
         self.assertEqual(specs["service_state"]["options"], ["started", "stopped"])
         tasks = yaml.safe_load((ROOT / "roles/node_maintenance/tasks/systemd.yml").read_text())
         self.assertEqual(set(tasks[-1]["ansible.builtin.systemd"]), {"name", "state", "enabled"})
+        site = yaml.safe_load((ROOT / "site.yml").read_text())
+        maintenance = next(play for play in site if any(role.get("role") == "node_maintenance" for role in play["roles"]))
+        self.assertTrue({"package-manager", "cgroups", "systemd"}.issubset(maintenance["roles"][0]["tags"]))
 
     def test_cgroups_preserves_arguments_checks_without_writing_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

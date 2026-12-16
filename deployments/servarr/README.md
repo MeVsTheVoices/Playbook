@@ -173,6 +173,22 @@ default `/downloads` location to the shared `/media/downloads` directory; it
 does not replace a custom downloads location.
 
 The command requires local `kubectl` access and the in-cluster runner; it is
-not automatically run by the deployment. Indexer accounts and Seerr's
+not automatically run by the deployment. Indexer credentials and Seerr's
 first-run administrator are separate prerequisites and are not configured by
 this command.
+
+The current Prowlarr indexer selection is tracked in
+[runner/indexers.json](runner/indexers.json). After Prowlarr and the runner are
+ready, apply that configuration with:
+
+```sh
+python3 deployments/servarr/runner/setup_indexers.py
+```
+
+The script builds new indexers from the schemas exposed by the running
+Prowlarr, tests them before saving, and updates only the enabled state,
+priority, and explicitly listed field overrides on existing matching entries.
+Other settings, including credentials, are preserved and are not stored in the
+repository. It does not remove indexers absent from the manifest. Run it again
+after changing the manifest; the persistent Prowlarr configuration PVC is not
+automatically reconciled by Helm.

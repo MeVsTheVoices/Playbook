@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -10,7 +12,8 @@ import subprocess
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Any, Dict, Iterator, List
 
 from services.network import _preferred_node_connect_target
 from services.node_inventory import _node_ops_inventory_view
@@ -57,8 +60,22 @@ def _safe_name(value: str) -> str:
     return text if SAFE_NAME.fullmatch(text) else ""
 
 
-def _node_dir(node_name: str):
+def _node_dir(node_name: str) -> Path:
     return BOOT_LOGS_DIR / node_name
+
+
+@contextlib.contextmanager
+def _pushed_log_write_lock(directory: Path) -> Iterator[None]:
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / ".delivery.lock"
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        os.chmod(lock_path, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
 
 
 def _auto_fetch_enabled() -> bool:
@@ -200,30 +217,52 @@ def _fetch_boot_logs(node_name: str, trigger: str = "manual", address: str | Non
     return _write_entry(name, meta, text)
 
 
-def _store_pushed_boot_log(node_name: str, text: str, stage: str = "", instance_id: str = "", source: str = "") -> Dict[str, Any]:
+def _store_pushed_boot_log(
+    node_name: str,
+    text: str,
+    stage: str = "",
+    instance_id: str = "",
+    source: str = "",
+    delivery_id: str = "",
+) -> Dict[str, Any]:
     """Keep a log the node sent itself; works for nodes the site cannot SSH into."""
     name = _safe_name(node_name)
     if not name:
         raise ValueError("invalid node name")
-    now = datetime.now(timezone.utc)
-    truncated = len(text) > MAX_LOG_CHARS
-    if truncated:
-        text = "[earlier output truncated]\n" + text[-MAX_LOG_CHARS:]
-    meta: Dict[str, Any] = {
-        "id": now.strftime("%Y%m%dT%H%M%S%fZ"),
-        "node": name,
-        "fetched_at": now.isoformat(),
-        "trigger": "pushed",
-        "status": "ok",
-        "bytes": len(text.encode("utf-8")),
-        "truncated": truncated,
-        "target": f"sent by the node{f' from {source}' if source else ''}",
-        "error": "",
-        "stage": stage,
-        "instance_id": instance_id,
-    }
-    logger.info("Stored pushed boot log for node=%s stage=%s (%s bytes)", name, stage, meta["bytes"])
-    return _write_entry(name, meta, text)
+    delivery_id = str(delivery_id or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{32}", delivery_id):
+        delivery_id = ""
+    directory = _node_dir(name)
+    with _pushed_log_write_lock(directory):
+        if delivery_id:
+            prior = next(
+                (entry for entry in _list_boot_logs(name) if entry.get("delivery_id") == delivery_id),
+                None,
+            )
+            if prior:
+                return prior
+
+        now = datetime.now(timezone.utc)
+        truncated = len(text) > MAX_LOG_CHARS
+        if truncated:
+            text = "[earlier output truncated]\n" + text[-MAX_LOG_CHARS:]
+        meta: Dict[str, Any] = {
+            "id": now.strftime("%Y%m%dT%H%M%S%fZ"),
+            "node": name,
+            "fetched_at": now.isoformat(),
+            "trigger": "pushed",
+            "status": "ok",
+            "bytes": len(text.encode("utf-8")),
+            "truncated": truncated,
+            "target": f"sent by the node{f' from {source}' if source else ''}",
+            "error": "",
+            "stage": stage,
+            "instance_id": instance_id,
+        }
+        if delivery_id:
+            meta["delivery_id"] = delivery_id
+        logger.info("Stored pushed boot log for node=%s stage=%s (%s bytes)", name, stage, meta["bytes"])
+        return _write_entry(name, meta, text)
 
 
 def _pushed_recently(name: str) -> bool:

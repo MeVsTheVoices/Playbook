@@ -125,6 +125,33 @@ class BootLogTests(BaseCallbackSiteTest):
             services.boot_logs._boot_log_auto_worker("natted-pi", "")
         fetch.assert_not_called()
 
+    def test_delivery_id_makes_pushed_boot_log_retries_idempotent(self) -> None:
+        delivery_id = "b" * 32
+        payload = {
+            "hostname": "fanout-log-node",
+            "instance_id": "fanout-log-instance",
+            "stage": "power_restore",
+            "log": "boot report",
+            "delivery_id": delivery_id,
+        }
+        first = self.client.post(
+            "/api/cloud-init/boot-log",
+            json=payload,
+            headers={"X-Callback-Delivery-ID": delivery_id},
+        )
+        second = self.client.post(
+            "/api/cloud-init/boot-log",
+            json=payload,
+            headers={"X-Callback-Delivery-ID": delivery_id},
+        )
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.get_json()["id"], second.get_json()["id"])
+        self.assertEqual(
+            len(self.client.get("/api/nodes/fanout-log-node/boot-logs").get_json()["logs"]),
+            1,
+        )
+
     def test_pushed_boot_log_rejects_bad_requests(self) -> None:
         self.assertEqual(self.client.post("/api/cloud-init/boot-log", json={"hostname": "x"}).status_code, 400)
         self.assertEqual(self.client.post("/api/cloud-init/boot-log", json={"hostname": "../x", "log": "a"}).status_code, 400)

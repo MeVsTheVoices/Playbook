@@ -38,7 +38,75 @@ class NodeProvisioningTests(BaseCallbackSiteTest):
         for group in ("rpi5_active", "manual", "ubuntu", "fedora", "openwrt"):
             node = {"name": "node", "group": group}
             self.assertEqual(services.node_state._profiles_to_run(node, state, ["package-manager"]), ["package-manager"])
-            self.assertEqual(services.node_state._profiles_to_run(node, state, None), ["tailscale"])
+            expected = ["tailscale"] if group in {"rpi5_active", "manual"} else []
+            self.assertEqual(services.node_state._profiles_to_run(node, state, None), expected)
+
+    def test_module_picker_only_lists_profiles_supported_by_the_selected_group(self) -> None:
+        from domain_defaults import NODE_PROVISION_PROFILES
+        self.browser_probe("/nodes", ["nodes/state.js", "nodes/module_config.js"], """
+function renderModulePresets() {}
+""", """
+nodes = [
+  {name: "toolkit", group: "network_toolkit_active", selected_profiles: ["network-toolkit"]},
+  {name: "manual", group: "manual", selected_profiles: []},
+  {name: "rocky", group: "manual", callback_profile: "uefi-x86_64", callback_installer_family: "rocky", selected_profiles: []},
+  {name: "pi3", group: "rpi_3bplus_active", selected_profiles: []},
+];
+profiles = PROFILE_LIST;
+renderNodeSelector();
+const visibleIds = (name) => {
+  provisionNode.value = name;
+  selectedModuleId = "";
+  renderModuleSection();
+  return [...document.querySelectorAll("tr[data-module-id]")].map((row) => row.dataset.moduleId);
+};
+const toolkit = visibleIds("toolkit");
+check(toolkit.includes("network-toolkit") && toolkit.includes("tailscale") && toolkit.includes("baseline"), "toolkit modules are shown");
+check(toolkit.includes("callback-sites"), "callback sites can be configured on toolkit nodes");
+check(!toolkit.includes("docker") && !toolkit.includes("kubernetes") && !toolkit.includes("telegraf"), "unsupported modules are hidden for toolkit");
+check(toolkit.includes("cgroups") && toolkit.includes("systemd"), "shared Linux maintenance modules are available for toolkit");
+const manual = visibleIds("manual");
+check(manual.includes("package-manager") && manual.includes("baseline") && manual.includes("tailscale") && manual.includes("kubernetes"), "manual Linux nodes show registered compatible modules");
+check(!manual.includes("network-toolkit") && !manual.includes("cgroups"), "manual nodes do not get appliance- or Pi-only modules");
+const rocky = visibleIds("rocky");
+check(rocky.length === 3 && rocky.includes("package-manager") && rocky.includes("tcp-congestion") && rocky.includes("network-facts"), "Rocky UEFI nodes only get compatible modules and read-only facts");
+const pi3 = visibleIds("pi3");
+check(pi3.includes("kubernetes") && pi3.includes("telegraf") && !pi3.includes("network-toolkit") && !pi3.includes("docker"), "Pi 3B+ modules follow its profile");
+check(pi3.includes("callback-sites"), "callback sites are available on supported Pi nodes");
+""".replace("PROFILE_LIST", json.dumps(NODE_PROVISION_PROFILES)))
+
+    def test_unrecognized_node_groups_have_no_implicit_profiles(self) -> None:
+        self.assertEqual(services.node_state._default_profiles_for_group("provisioned"), [])
+        self.assertEqual(
+            services.node_state._effective_node_profiles(
+                {"name": "node", "group": "provisioned"},
+                {"node_configs": {"node": ["baseline", "package-manager"]}},
+            ),
+            ["package-manager"],
+        )
+        self.assertIn("baseline", services.node_state._default_profiles_for_group("manual"))
+        rocky_node = {
+            "name": "rocky",
+            "group": "manual",
+            "callback_profile": "uefi-x86_64",
+            "callback_installer_family": "rocky",
+        }
+        self.assertEqual(
+            services.node_state._effective_node_profiles(
+                rocky_node,
+                {"node_configs": {"rocky": ["baseline", "package-manager"]}},
+            ),
+            ["package-manager"],
+        )
+        self.assertEqual(
+            services.node_state._profiles_to_run(
+                rocky_node,
+                {"node_configs": {"rocky": ["baseline", "systemd", "package-manager"]}},
+                ["baseline", "systemd", "package-manager"],
+            ),
+            ["package-manager"],
+        )
+        self.assertEqual(services.node_state._profiles_to_run(rocky_node, {}, ["tcp-congestion"]), ["tcp-congestion"])
 
     def test_package_update_requires_explicit_single_node_reboot_confirmation(self) -> None:
         base = {"node": "node", "mode": "apply", "profile_ids": ["package-manager"], "package_update": True, "confirm_reboot": True}
@@ -434,6 +502,11 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertEqual(baseline_specs["packages"].get("input_type"), "csv")
         self.assertTrue(baseline_specs["enable_hardware_checks"].get("default"))
 
+        tcp_specs = {s["id"]: s for s in profiles["tcp-congestion"]["input_specs"]}
+        self.assertTrue(tcp_specs["algorithm"]["required"])
+        self.assertEqual(tcp_specs["action"]["options"], ["load-only", "set-default"])
+        self.assertEqual(tcp_specs["action"]["default"], "load-only")
+
         telegraf_ids = {s["id"] for s in profiles["telegraf"]["input_specs"]}
         self.assertIn("telegraf_config_url", telegraf_ids)
 
@@ -669,6 +742,54 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertIn("ansible_ssh_private_key_file", inventory_text)
         self.assertIn("rack-bootstrap-ed25519", inventory_text)
         self.assertIn("PreferredAuthentications=publickey", inventory_text)
+        self.assertEqual(run_mock.call_args.kwargs["timeout"], 420)
+
+    def test_kubernetes_profile_uses_extended_timeout(self) -> None:
+        with patch.object(services.node_runs.logger, "info"), patch.object(
+            shutil, "which", return_value="/tmp/fake-ansible"
+        ), patch.object(
+            subprocess,
+            "run",
+            return_value=SimpleNamespace(returncode=0, stdout="ok\n", stderr=""),
+        ) as run_mock, patch_in("_ssh_private_key_preflight", return_value=""):
+            result = services.node_runs._run_node_profile(
+                "node-01",
+                {"id": "kubernetes", "tags": ["kubernetes"]},
+                mode="apply",
+                run_ansible=True,
+                profile_inputs={},
+                node_group="linux_x64_active",
+                node_address="192.0.2.10",
+            )
+
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(run_mock.call_args.kwargs["timeout"], 1200)
+
+    def test_run_node_profile_retains_partial_output_on_timeout(self) -> None:
+        timeout = subprocess.TimeoutExpired(
+            "ansible-playbook",
+            1200,
+            output=b"TASK [Wait for the system clock to synchronise]\n",
+            stderr=b"connection closed",
+        )
+        with patch.object(services.node_runs.logger, "info"), patch.object(
+            shutil, "which", return_value="/tmp/fake-ansible"
+        ), patch.object(subprocess, "run", side_effect=timeout), patch_in(
+            "_seed_known_host"
+        ), patch_in("_ssh_private_key_preflight", return_value=""):
+            result = services.node_runs._run_node_profile(
+                "node-01",
+                {"id": "kubernetes", "tags": ["kubernetes"]},
+                mode="apply",
+                run_ansible=True,
+                profile_inputs={},
+                node_group="linux_x64_active",
+                node_address="192.0.2.10",
+            )
+
+        self.assertEqual(result["status"], "timeout")
+        self.assertIn("Wait for the system clock to synchronise", result["output"])
+        self.assertIn("connection closed", result["output"])
 
     def test_run_node_profile_nests_active_group_under_family_group(self) -> None:
         with patch.object(services.node_runs.logger, "info"), patch.object(shutil, "which", return_value="/tmp/fake-ansible"), patch.object(

@@ -11,10 +11,27 @@ from werkzeug.serving import make_server
 
 from test_support import BaseCallbackSiteTest, app, patch_in
 import test_sd_cloud_init_render as render_tests
-from services import network, node_archive, sd_prepare
+from services import network, node_archive, node_inventory, node_state, sd_prepare
 
 
 class CallbackPipelineTests(BaseCallbackSiteTest):
+    def test_rocky_uefi_callback_limits_node_ops_to_compatible_modules(self):
+        response = self.client.post("/api/cloud-init/callback", json={
+            "hostname": "rocky-callback-proof",
+            "profile": "uefi-x86_64",
+            "installer_family": "rocky",
+        })
+        self.assertEqual(response.status_code, 200)
+        with patch.object(node_inventory, "_inventory_nodes", return_value=[]), \
+             patch.object(node_inventory, "_load_node_provisioning", return_value={
+                 "node_configs": {}, "node_inputs": {}, "results": {}, "manual_nodes": {},
+             }), \
+             patch.object(node_inventory, "active_nodes", side_effect=lambda nodes: nodes):
+            node = next(n for n in node_inventory._node_ops_inventory_view() if n["name"] == "rocky-callback-proof")
+        self.assertEqual(node["group"], "manual")
+        self.assertEqual(node["callback_installer_family"], "rocky")
+        self.assertEqual(node_state._effective_node_profiles(node, {"node_configs": {}}), [])
+
     def test_container_requires_an_explicit_public_callback_address(self):
         with patch.dict(os.environ, {
             "CALLBACK_RUNTIME": "container", "CALLBACK_PUBLIC_URL": "",

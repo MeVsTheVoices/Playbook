@@ -205,6 +205,8 @@ def _save_node_config(payload: Dict[str, Any]) -> Dict[str, Any]:
 def _default_profiles_for_group(group: str) -> List[str]:
     if group == "linux_x64_active":
         return ["linux-x64"]
+    if group == "manual":
+        return ["baseline", "tailscale", "telegraf"]
     if group == TOOLKIT_GROUP:
         return ["baseline", "tailscale", "network-toolkit"]
     if group == SERVER_GROUP:
@@ -212,7 +214,10 @@ def _default_profiles_for_group(group: str) -> List[str]:
     defaults = ["baseline", "tailscale", "telegraf"]
     if group == "rpi5_active":
         defaults.append("docker")
-    return defaults
+        return defaults
+    if group in {"rpi4_active", "rpi_3bplus_active"}:
+        return defaults
+    return []
 
 
 def _load_node_provisioning() -> Dict[str, Any]:
@@ -431,9 +436,25 @@ def _redact_profile_inputs(profile_id: str, inputs: Dict[str, str]) -> Dict[str,
 def _effective_node_profiles(node: Dict[str, Any], state: Dict[str, Any]) -> List[str]:
     node_configs = state.get("node_configs", {})
     selected = node_configs.get(node["name"])
-    if isinstance(selected, list):
-        return [str(v) for v in selected]
-    return _default_profiles_for_group(node.get("group", ""))
+    profile_ids = [str(v) for v in selected] if isinstance(selected, list) else _default_profiles_for_group(node.get("group", ""))
+    group = str(node.get("group", "") or "")
+    profiles = _profile_map()
+    rocky_uefi = (
+        str(node.get("callback_profile", "")).lower() == "uefi-x86_64"
+        and str(node.get("callback_installer_family", "")).lower() == "rocky"
+    )
+    return [
+        profile_id for profile_id in profile_ids
+        if profile_id in profiles
+        and (
+            profile_id in {"package-manager", "tcp-congestion"}
+            if rocky_uefi
+            else (
+                group in (profiles[profile_id].get("groups") or [])
+                or "*" in (profiles[profile_id].get("groups") or [])
+            )
+        )
+    ]
 
 
 def _profiles_to_run(node: Dict[str, Any], state: Dict[str, Any], profile_filter: List[str] | None) -> List[str]:
@@ -441,15 +462,25 @@ def _profiles_to_run(node: Dict[str, Any], state: Dict[str, Any], profile_filter
     selected = _effective_node_profiles(node, state)
     if not profile_filter:
         return selected
-    # A module asked for by name runs even when it is not ticked for the node, if it applies to the node's group.
     group = str(node.get("group", "") or "")
     profile_by_id = _profile_map()
+    rocky_uefi = (
+        str(node.get("callback_profile", "")).lower() == "uefi-x86_64"
+        and str(node.get("callback_installer_family", "")).lower() == "rocky"
+    )
     return [
         pid for pid in profile_filter
-        if (
+        if pid in profile_by_id
+        and (
             pid in selected
-            or group in (profile_by_id.get(pid, {}).get("groups") or [])
-            or "*" in (profile_by_id.get(pid, {}).get("groups") or [])
+            or (
+                pid in {"package-manager", "tcp-congestion"}
+                if rocky_uefi
+                else (
+                    group in (profile_by_id[pid].get("groups") or [])
+                    or "*" in (profile_by_id[pid].get("groups") or [])
+                )
+            )
         )
     ]
 

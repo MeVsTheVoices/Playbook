@@ -39,6 +39,82 @@ def _validate_node_callback_url(value: str) -> None:
         raise ValueError("The callback URL points inside Docker. Use the Docker host's LAN or Tailscale address.")
 
 
+def _normalize_callback_sites(value: str) -> List[str]:
+    text = str(value or "")
+    if len(text) > 8192:
+        raise ValueError("Callback-site list must be no more than 8192 characters.")
+
+    raw_sites = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(raw_sites) > 8:
+        raise ValueError("Configure no more than 8 additional callback sites.")
+
+    normalized: List[str] = []
+    seen: set[str] = set()
+    for raw in raw_sites:
+        if any(char.isspace() or ord(char) < 32 for char in raw) or "?" in raw or "#" in raw:
+            raise ValueError("Callback-site URLs cannot contain whitespace, query strings, or fragments.")
+        try:
+            parsed = urlparse.urlsplit(raw)
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("Callback-site URL has an invalid host or port.") from exc
+        if port == 0:
+            raise ValueError("Callback-site URL ports must be between 1 and 65535.")
+
+        host = (parsed.hostname or "").rstrip(".").lower()
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not host
+            or parsed.username
+            or parsed.password
+            or parsed.path not in {"", "/", "/api/cloud-init/callback"}
+        ):
+            raise ValueError(
+                "Use an HTTP(S) callback-site origin or its /api/cloud-init/callback URL, without credentials."
+            )
+        if host == "localhost" or host.endswith(".localhost"):
+            raise ValueError("Callback sites cannot use localhost.")
+
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is None and (
+            len(host) > 253
+            or not re.fullmatch(r"[a-z0-9.-]+", host)
+            or any(
+                not label or len(label) > 63 or label.startswith("-") or label.endswith("-")
+                for label in host.split(".")
+            )
+        ):
+            raise ValueError("Callback-site URL has an invalid hostname.")
+        if address and (
+            address.is_loopback or address.is_unspecified or address.is_link_local or address.is_multicast
+        ):
+            raise ValueError("Callback sites must use a node-reachable address, not loopback or link-local.")
+
+        tailnet = host.endswith(".ts.net")
+        if address:
+            tailnet = (
+                address in ipaddress.ip_network("100.64.0.0/10")
+                if address.version == 4
+                else address in ipaddress.ip_network("fd7a:115c:a1e0::/48")
+            )
+        if parsed.scheme.lower() == "http" and not tailnet:
+            raise ValueError("Additional callback sites must use HTTPS or a Tailscale address/domain.")
+
+        if (parsed.scheme.lower(), port) in {("http", 80), ("https", 443)}:
+            port = None
+        rendered_host = f"[{host}]" if ":" in host else host
+        netloc = rendered_host + (f":{port}" if port is not None else "")
+        site = f"{parsed.scheme.lower()}://{netloc}"
+        if site not in seen:
+            normalized.append(site)
+            seen.add(site)
+
+    return normalized
+
+
 def _detect_local_ip() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:

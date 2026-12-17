@@ -36,6 +36,9 @@ yesno() { if "$@" >/dev/null 2>&1; then echo true; else echo false; fi; }
 '''
 
 _READERS: Dict[str, str] = {
+    "tcp-congestion": r'''
+emit algorithm "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"
+''',
     "package-manager": r'''
 $S python3 - <<'PY' || exit $?
 import pathlib, re, sys

@@ -13,6 +13,7 @@ from package_options import package_names
 
 from services.k3s_config import LONGFORM_CHECKS, _check_longform, _longform_input_errors
 from services.module_presets import _record_save
+from services.network import _normalize_callback_sites
 from services.connection_profiles import gather_profiles, remember_profiles, select_profile
 from services.live_config import read_live_config
 from services.node_storage import read_longhorn_disks
@@ -293,6 +294,13 @@ def register_node_routes(app: Any) -> None:
         profile_ids = _effective_node_profiles(node, state)
         ignored = [str(pid) for pid in raw_inputs if str(pid) not in profile_ids]
         sanitized = _sanitize_node_profile_inputs(raw_inputs, profile_ids=profile_ids)
+        if "callback-sites" in sanitized:
+            try:
+                sanitized["callback-sites"]["sites"] = "\n".join(
+                    _normalize_callback_sites(sanitized["callback-sites"].get("sites", ""))
+                )
+            except ValueError as exc:
+                return jsonify({"ok": False, "error": str(exc)}), 400
         if "package-manager" in sanitized:
             try:
                 package_names(sanitized["package-manager"].get("packages", ""), debian_only=False)

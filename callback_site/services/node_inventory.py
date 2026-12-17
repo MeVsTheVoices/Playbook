@@ -295,12 +295,17 @@ def _latest_callback_details_by_host(limit: int = 2000) -> Dict[str, Dict[str, A
             continue
         source_ip = str(event.get("source_ip", "")).strip()
         event_ts = _parse_event_time(str(event.get("received_at", "")))
+        raw_payload = event.get("raw") if isinstance(event.get("raw"), dict) else {}
+        installer_family = str(raw_payload.get("installer_family", "")).strip().lower()
+        if installer_family not in {"ubuntu", "rocky"}:
+            installer_family = ""
         payload: Dict[str, Any] = {
             "last_callback": str(event.get("received_at", "")).strip(),
             "source_ip": source_ip,
             "source_ips": [],
             "source_ip_source": str(event.get("source_ip_source", "")).strip(),
             "profile": str(event.get("profile", "")).strip(),
+            "installer_family": installer_family,
             "raw_profile": str(event.get("raw_profile", "")).strip(),
             "profile_source": str(event.get("profile_source", "")).strip(),
             "stage": str(event.get("stage", "")).strip(),
@@ -385,17 +390,23 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
     # provisioning state so Node Ops can immediately act on fresh callbacks.
     for discovered_name, details in callback_details.items():
         node_name = str(discovered_name or "").strip()
+        profile = str(details.get("profile", "")).strip().lower()
+        is_rocky_uefi = profile == "uefi-x86_64" and details.get("installer_family") == "rocky"
+        if is_rocky_uefi and node_name in inventory_by_name:
+            inventory_by_name[node_name]["group"] = "manual"
+            continue
         if not node_name or node_name in inventory_by_name:
             continue
         if "." in node_name and node_name.split(".", 1)[0] in callback_details:
             # Avoid duplicate rows when both fqdn and short hostname aliases exist.
             continue
-        profile = str(details.get("profile", "")).strip().lower()
         group = {
             TOOLKIT_PROFILE: TOOLKIT_GROUP,
             SERVER_PROFILE: SERVER_GROUP,
             "uefi-x86_64": "linux_x64_active",
         }.get(profile) or _k3s_group_for_profile(profile, "callback")
+        if is_rocky_uefi:
+            group = "manual"
         inventory_by_name[node_name] = {
             "name": node_name,
             "group": group,
@@ -448,6 +459,7 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
 
         item["last_callback"] = str(callback.get("last_callback", "")).strip()
         item["callback_profile"] = str(callback.get("profile", "")).strip()
+        item["callback_installer_family"] = str(callback.get("installer_family", "")).strip()
         item["callback_raw_profile"] = str(callback.get("raw_profile", "")).strip()
         item["callback_profile_source"] = str(callback.get("profile_source", "")).strip()
         item["callback_stage"] = str(callback.get("stage", "")).strip()

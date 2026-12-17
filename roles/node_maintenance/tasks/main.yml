@@ -13,3 +13,8 @@
   ansible.builtin.import_tasks: systemd.yml
   when: (provision_profile | default('')) == 'systemd'
   tags: [systemd]
+
+- name: Manage TCP congestion control
+  ansible.builtin.import_tasks: tcp_congestion.yml
+  when: (provision_profile | default('')) == 'tcp-congestion'
+  tags: [tcp-congestion]

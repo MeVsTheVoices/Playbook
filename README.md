@@ -47,9 +47,10 @@ flowchart LR
 
 **The loop is simple:**
 
-1. **Flash** a card from the portal. Pick a profile (Pi 5, Pi 4, 3B+, router,
-   toolkit) and the modules you want: baseline, Tailscale, Telegraf, Docker,
-   K3s, and so on.
+1. **Provision** from the portal. Flash a Pi or Network Toolkit SD card, build
+   a Playbook Server USB, or create a generic x86_64 UEFI installer. Pick the
+   matching profile and the modules it supports: baseline, Tailscale, Telegraf,
+   Docker, K3s, and so on.
 2. **Boot** it. Cloud-init joins your tailnet, and the node **calls back** so
    you know it's alive, where it is, and what hardware it has.
 3. **Shape** it. Apply modules with Ansible from the Nodes page. K3s nodes join
@@ -65,7 +66,7 @@ another card.
 
 | Area | What you get |
 | --- | --- |
-| 🚀 **Bootstrap** | SD images and cloud-init for Pi 5, Pi 4 and Pi 3B+. First-boot Tailscale join. Callbacks with hardware profiles. |
+| 🚀 **Bootstrap** | Pi and Network Toolkit SD images, Playbook Server USB images, and generic x86_64 UEFI installers. First-boot callbacks and optional Tailscale join. |
 | 🩺 **Operate** | Callback history, Hardware Monitor, Node Ops, SSH diagnostics, boot logs. |
 | 🧩 **Configure** | Reusable node modules backed by Ansible roles. Profile-specific options show up only where they apply. |
 | 📡 **Routers** | OpenWrt SSH onboarding, key push, and an organized UCI readout: LAN, WAN, DHCP, Wi-Fi. |

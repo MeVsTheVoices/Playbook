@@ -353,11 +353,18 @@ function renderModuleSection() {
   const nodeGroup = String(selectedNode.group || "");
   // A module that targets a single group belongs to that profile: it is listed below, not in the shared table.
   const isProfileSpecific = (profile) => Array.isArray(profile.groups) && profile.groups.length === 1 && profile.groups[0] !== "*";
-  const sharedProfiles = profiles.filter((profile) => !isProfileSpecific(profile));
+  const isRockyUefi = selectedNode.callback_profile === "uefi-x86_64" &&
+    selectedNode.callback_installer_family === "rocky";
+  const supportsNodeGroup = (profile) => {
+    if (isRockyUefi) return Array.isArray(profile.groups) && profile.groups.includes("*");
+    return Array.isArray(profile.groups) && (profile.groups.includes("*") || profile.groups.includes(nodeGroup));
+  };
+  const sharedProfiles = profiles.filter((profile) => !isProfileSpecific(profile) && supportsNodeGroup(profile));
   sharedProfiles.push(NETWORK_FACTS_PROFILE);
-  const groupProfiles = profiles.filter((profile) => isProfileSpecific(profile) && profile.groups[0] === nodeGroup);
+  const groupProfiles = profiles.filter((profile) =>
+    !isRockyUefi && isProfileSpecific(profile) && profile.groups[0] === nodeGroup);
   const current = profileById(selectedModuleId);
-  if (current && isProfileSpecific(current) && current.groups[0] !== nodeGroup) selectedModuleId = "";
+  if (current && !supportsNodeGroup(current)) selectedModuleId = "";
   document.getElementById("module-apply").textContent = selectedModuleId === "package-manager" ? "Install packages" : "Apply Module";
   renderProfileSpecificHead(nodeGroup, groupProfiles.length);
   let selectedRow = null;

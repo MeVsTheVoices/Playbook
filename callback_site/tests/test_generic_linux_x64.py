@@ -16,7 +16,7 @@ import domain_defaults
 from services import node_inventory
 from services.callback_payload import _normalize_profile
 from services.installer_config import validate as validate_installer
-from services.node_state import _default_profiles_for_group
+from services.node_state import _default_profiles_for_group, _effective_node_profiles
 from services.sd_prepare import _sanitize_sd_prepare_payload
 
 
@@ -53,6 +53,46 @@ class GenericLinuxX64Tests(unittest.TestCase):
             node = node_inventory._node_ops_inventory_view()[0]
         self.assertEqual(node["group"], "linux_x64_active")
         self.assertEqual(node["callback_profile"], "uefi-x86_64")
+
+    def test_rocky_uefi_callback_uses_the_package_manager_only_group(self):
+        callbacks = {
+            "rocky-nuc": {
+                "profile": "uefi-x86_64",
+                "installer_family": "rocky",
+                "source_ip": "192.0.2.31",
+                "source_ips": ["192.0.2.31"],
+            }
+        }
+        with patch.object(node_inventory, "_inventory_nodes", return_value=[]), \
+             patch.object(node_inventory, "_latest_callback_details_by_host", return_value=callbacks), \
+             patch.object(node_inventory, "_load_node_provisioning", return_value={
+                 "node_configs": {}, "node_inputs": {}, "results": {}, "manual_nodes": {},
+             }), \
+             patch.object(node_inventory, "active_nodes", side_effect=lambda nodes: nodes):
+            node = node_inventory._node_ops_inventory_view()[0]
+        self.assertEqual(node["group"], "manual")
+        self.assertEqual(node["callback_installer_family"], "rocky")
+        self.assertEqual(_effective_node_profiles(node, {"node_configs": {}}), [])
+
+    def test_rocky_callback_overrides_an_incompatible_inventory_group(self):
+        callbacks = {
+            "rocky-nuc": {
+                "profile": "uefi-x86_64",
+                "installer_family": "rocky",
+                "source_ip": "192.0.2.31",
+                "source_ips": ["192.0.2.31"],
+            }
+        }
+        with patch.object(node_inventory, "_inventory_nodes", return_value=[
+            {"name": "rocky-nuc", "group": "linux_x64_active", "address": "192.0.2.31"},
+        ]), \
+             patch.object(node_inventory, "_latest_callback_details_by_host", return_value=callbacks), \
+             patch.object(node_inventory, "_load_node_provisioning", return_value={
+                 "node_configs": {}, "node_inputs": {}, "results": {}, "manual_nodes": {},
+             }), \
+             patch.object(node_inventory, "active_nodes", side_effect=lambda nodes: nodes):
+            node = node_inventory._node_ops_inventory_view()[0]
+        self.assertEqual(node["group"], "manual")
 
     def test_x64_uefi_usb_pins_a_supported_image_and_requires_authorization(self):
         entry = next(item for item in domain_defaults.IMAGE_CATALOG if item.get("id") == "uefi-ubuntu-noble-amd64")

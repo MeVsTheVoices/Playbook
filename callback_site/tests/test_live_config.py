@@ -82,6 +82,10 @@ class ParseTests(BaseCallbackSiteTest):
         parsed = live.parse_live_output("enable_fail2ban=true\nenable_unattended_upgrades=false\n", "baseline", "rpi4_active")
         self.assertEqual(parsed, {"enable_fail2ban": "true", "enable_unattended_upgrades": "false"})
 
+    def test_tcp_algorithm_reads_the_host_default(self) -> None:
+        self.assertIn("net.ipv4.tcp_congestion_control", live.build_script("tcp-congestion"))
+        self.assertEqual(live.parse_live_output("algorithm=cubic\n", "tcp-congestion", "manual"), {"algorithm": "cubic"})
+
     def test_worker_is_reported_as_light_worker_on_a_3bplus(self) -> None:
         self.assertEqual(live.parse_live_output("node_role=worker\n", "kubernetes", "rpi_3bplus_active"), {"node_role": "light-worker"})
         self.assertEqual(live.parse_live_output("node_role=worker\n", "kubernetes", "rpi5_active"), {"node_role": "worker"})

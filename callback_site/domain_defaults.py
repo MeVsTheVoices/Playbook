@@ -235,6 +235,23 @@ ETCD_SNAPSHOT_SPECS = [
 
 NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
     {
+        "id": "callback-sites",
+        "label": "Callback Sites",
+        "description": "Deliver future node callbacks and boot logs to the primary callback site plus these additional trusted sites. The primary destination is preserved.",
+        "tags": ["callback-sites"],
+        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", TOOLKIT_GROUP, "linux_x64_active"],
+        "input_specs": [
+            {
+                "id": "sites",
+                "label": "Additional callback-site URLs (one per line)",
+                "input_type": "textarea",
+                "placeholder": "https://callbacks.example.net\nhttp://100.64.0.10:8088",
+                "hint": "Use HTTPS or a Tailscale 100.x / fd7a address or *.ts.net name. Enter a site origin or its /api/cloud-init/callback URL; credentials, query strings, and fragments are not allowed. The primary callback URL is retained automatically.",
+                "required": False,
+            },
+        ],
+    },
+    {
         "id": "linux-x64",
         "label": "Generic Linux x86_64",
         "description": "Reusable Debian/Ubuntu x86_64 host baseline for NUCs, mini-PCs and OptiPlex-class systems. Installs the common package baseline; upgrades are opt-in. Does not assign Kubernetes or network roles.",
@@ -282,6 +299,73 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
         ],
     },
     {
+        "id": "tcp-congestion",
+        "label": "TCP congestion control (Linux)",
+        "description": "Load a Linux TCP congestion algorithm, optionally setting the host network namespace default.",
+        "tags": ["tcp-congestion"],
+        "groups": ["*"],
+        "input_specs": [
+            {
+                "id": "algorithm",
+                "label": "TCP algorithm",
+                "placeholder": "bbr",
+                "hint": "For example bbr, cubic or reno. The running kernel must provide it.",
+                "input_type": "text",
+                "required": True,
+            },
+            {
+                "id": "action",
+                "label": "Action",
+                "input_type": "select",
+                "options": ["load-only", "set-default"],
+                "default": "load-only",
+                "hint": "Load-only makes the algorithm available without changing the host TCP default. Container network namespaces have separate defaults.",
+                "required": True,
+            },
+        ],
+    },
+    {
+        "id": "cgroups",
+        "label": "Pi cgroups",
+        "description": "Enable cpuset and memory cgroup boot flags on Raspberry Pi nodes; reboot manually to activate them.",
+        "tags": ["cgroups"],
+        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", TOOLKIT_GROUP],
+        "input_specs": [],
+    },
+    {
+        "id": "systemd",
+        "label": "Systemd Service",
+        "description": "Set the runtime and boot-enabled state of one existing systemd service.",
+        "tags": ["systemd"],
+        "groups": [
+            "rpi5_active", "rpi4_active", "rpi_3bplus_active", TOOLKIT_GROUP,
+            SERVER_GROUP, "linux_x64_active", "manual",
+        ],
+        "input_specs": [
+            {
+                "id": "service_name",
+                "label": "Service unit",
+                "placeholder": "ssh.service",
+                "input_type": "text",
+                "required": True,
+            },
+            {
+                "id": "service_state",
+                "label": "Runtime state",
+                "input_type": "select",
+                "options": ["started", "stopped"],
+                "required": True,
+            },
+            {
+                "id": "service_enabled",
+                "label": "Enable at boot",
+                "input_type": "select",
+                "options": ["true", "false"],
+                "required": True,
+            },
+        ],
+    },
+    {
         "id": "network-toolkit",
         "label": "Network Toolkit (Pi 3B+)",
         "description": "Serial/Ethernet tools, a restricted browser terminal and opt-in authenticated Tailscale Funnel. Wi-Fi uplink; no forwarding.",
@@ -302,7 +386,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
         "label": "Baseline",
         "description": "Core system baseline and host-level defaults.",
         "tags": ["baseline"],
-        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", TOOLKIT_GROUP],
+        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", TOOLKIT_GROUP, "manual"],
         "input_specs": [
             {
                 "id": "timezone",
@@ -351,7 +435,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
         "label": "Tailscale",
         "description": "Tailnet agent and related ACL tag setup.",
         "tags": ["tailscale"],
-        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active", TOOLKIT_GROUP],
+        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active", TOOLKIT_GROUP, "manual"],
         "input_specs": [
             {
                 "id": "auth_key",
@@ -490,7 +574,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
         "label": "Kubernetes",
         "description": "Kubernetes role and join settings.",
         "tags": ["kubernetes"],
-        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active"],
+        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active", "manual"],
         "input_specs": [
             {
                 "id": "node_role",
@@ -610,7 +694,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
         "label": "Telegraf",
         "description": "Telegraf provisioning with InfluxDB bucket credentials.",
         "tags": ["monitoring", "telegraf"],
-        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active"],
+        "groups": ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active", "manual"],
         "input_specs": [
             {
                 "id": "influx_endpoint",

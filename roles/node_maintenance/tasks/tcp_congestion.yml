@@ -1,0 +1,80 @@
+---
+- name: Read the target operating system
+  ansible.builtin.setup:
+    filter: ansible_system
+
+- name: Validate TCP congestion control inputs
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.system == 'Linux'
+      - (provision_inputs.algorithm | default('')) is regex('[a-z][a-z0-9_]{0,14}', match_type='fullmatch')
+      - (provision_inputs.action | default('')) in ['load-only', 'set-default']
+    fail_msg: Specify a Linux TCP congestion algorithm and either load-only or set-default.
+
+- name: Read available TCP congestion algorithms
+  ansible.builtin.command:
+    argv: [sysctl, -n, net.ipv4.tcp_available_congestion_control]
+  register: tcp_congestion_available
+  changed_when: false
+  check_mode: false
+
+- name: Inspect the requested kernel module
+  ansible.builtin.command:
+    argv: [modinfo, -F, filename, "tcp_{{ provision_inputs.algorithm }}"]
+  register: tcp_congestion_module
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Require an available or installable TCP algorithm
+  ansible.builtin.assert:
+    that:
+      - provision_inputs.algorithm in tcp_congestion_available.stdout.split() or tcp_congestion_module.rc == 0
+    fail_msg: >-
+      {{ provision_inputs.algorithm }} is not available and tcp_{{ provision_inputs.algorithm }}
+      is not installed for the running kernel. Install a matching kernel module before retrying.
+
+- name: Load the requested TCP congestion module
+  ansible.builtin.command:
+    argv: [modprobe, "tcp_{{ provision_inputs.algorithm }}"]
+  when:
+    - provision_inputs.algorithm not in tcp_congestion_available.stdout.split()
+    - not ansible_check_mode
+  changed_when: true
+
+- name: Verify the requested algorithm is available
+  ansible.builtin.command:
+    argv: [sysctl, -n, net.ipv4.tcp_available_congestion_control]
+  register: tcp_congestion_after_load
+  changed_when: false
+  failed_when: provision_inputs.algorithm not in tcp_congestion_after_load.stdout.split()
+  when: not ansible_check_mode
+
+- name: Persist the TCP congestion module at boot
+  ansible.builtin.copy:
+    dest: "/etc/modules-load.d/rack-tcp-{{ provision_inputs.algorithm }}.conf"
+    content: "tcp_{{ provision_inputs.algorithm }}\n"
+    owner: root
+    group: root
+    mode: '0644'
+  when:
+    - tcp_congestion_module.rc == 0
+    - tcp_congestion_module.stdout | trim != '(builtin)'
+
+- name: Set the host TCP congestion default
+  ansible.posix.sysctl:
+    name: net.ipv4.tcp_congestion_control
+    value: "{{ provision_inputs.algorithm }}"
+    sysctl_file: /etc/sysctl.d/99-zz-rack-tcp-congestion.conf
+    sysctl_set: true
+    reload: false
+    state: present
+  when: provision_inputs.action == 'set-default'
+
+- name: Report TCP congestion control status
+  ansible.builtin.debug:
+    msg: >-
+      Available before this run: {{ tcp_congestion_available.stdout }}.
+      {{ 'Check mode does not load modules or change the default.' if ansible_check_mode
+         else ('Host default set to ' ~ provision_inputs.algorithm ~ '.' if provision_inputs.action == 'set-default'
+               else 'The host default was not changed.') }}

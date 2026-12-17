@@ -447,7 +447,7 @@ def _effective_node_profiles(node: Dict[str, Any], state: Dict[str, Any]) -> Lis
         profile_id for profile_id in profile_ids
         if profile_id in profiles
         and (
-            profile_id == "package-manager"
+            profile_id in {"package-manager", "tcp-congestion"}
             if rocky_uefi
             else (
                 group in (profiles[profile_id].get("groups") or [])
@@ -474,7 +474,7 @@ def _profiles_to_run(node: Dict[str, Any], state: Dict[str, Any], profile_filter
         and (
             pid in selected
             or (
-                pid == "package-manager"
+                pid in {"package-manager", "tcp-congestion"}
                 if rocky_uefi
                 else (
                     group in (profile_by_id[pid].get("groups") or [])

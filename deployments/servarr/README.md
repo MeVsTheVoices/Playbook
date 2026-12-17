@@ -1,5 +1,38 @@
 # Servarr deployment
 
+## Jellyfin and BBR
+
+The current Jellyfin Tailscale ingress uses Tailscale Serve in an operator-managed
+userspace proxy. Its tailnet-facing TCP connection is terminated by Tailscale's
+gVisor netstack, not the Linux TCP stack; changing the host or pod sysctl does
+not select BBR for that stream. The observed `tailscale/tailscale:v1.104.7`
+proxy uses CUBIC in its
+[netstack source](https://github.com/tailscale/tailscale/blob/v1.104.7/wgengine/netstack/netstack.go).
+The proxy-to-Jellyfin connection is a separate leg. Verify the deployed proxy
+mode and version again before acting; this observation is not a permanent
+guarantee about later releases.
+
+One possible design for a kernel-controlled sender is a separate TLS-capable
+reverse proxy exposed through the operator's
+[layer-3 ingress](https://tailscale.com/docs/kubernetes-operator/ingress),
+which forwards rather than terminating that TCP connection. The reverse
+proxy's pod network namespace would then be the sender to test. This is a
+design to evaluate, not a deployed or validated replacement: it needs separate
+TLS certificate lifecycle, tailnet access policy, network-policy and routing
+review, an explicit rollback plan, and a canary. Preserve the existing
+ingress until those are verified.
+
+For such a kernel TCP pod, all eligible nodes need the `tcp_bbr` module and
+the kubelet must explicitly allow the unsafe
+`net.ipv4.tcp_congestion_control` sysctl. Set it in the sender pod's security
+context; otherwise the pod may fail to start. Schedule only on prepared nodes.
+First compare new CUBIC and BBR connections on the same client path using
+`ss -tni`, delivery rates, retransmissions and playback, and check whether
+Tailscale uses a direct path or a relay. Do not infer a benefit from the
+[article's measurements](https://www.paolomainardi.com/posts/improve-tcp-streaming-jellyfin-tailscale-bbr/)
+on a different network. BBR can increase retransmissions and affect competing
+flows. No configuration in this repository enables BBR for Jellyfin.
+
 The [upstream overlay](upstream/) renders the public
 [Kubito Servarr chart](https://github.com/kubitodev/helm/tree/main/charts/servarr)
 at chart version 1.5.2. Its rendered resources were verified against the

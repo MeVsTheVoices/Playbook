@@ -141,6 +141,44 @@ Drain Kubernetes workloads before rebooting a cluster node. Updating/rebooting
 the machine hosting this dashboard can interrupt its job tracking; use a
 dashboard on another host for an observed reboot.
 
+### Node Ops: TCP congestion control
+
+**TCP congestion control (Linux)** is opt-in. Choose an algorithm such as
+`bbr`, `cubic`, or `reno`; the running kernel must provide it. **load-only**
+loads its `tcp_<algorithm>` module when needed and arranges to load that module
+at boot without changing the host's default. **set-default** also sets and
+persists `net.ipv4.tcp_congestion_control` in the host network namespace.
+Check mode validates the installed module without loading it. The module does
+not install kernel packages, change the queue discipline, restart services, or
+reboot. Unsupported algorithms fail rather than falling back.
+
+For direct Ansible use, substitute an inventory host and remove `--check` only
+after reviewing the result:
+
+```sh
+ansible-playbook -i inventory.yml site.yml --limit INVENTORY_HOST --tags tcp-congestion \
+  --extra-vars '{"provision_profile":"tcp-congestion","provision_inputs":{"algorithm":"bbr","action":"load-only"}}' --check
+```
+
+The host setting is not a setting for existing Kubernetes pod namespaces.
+For a kernel TCP sender in a pod, use the pod's `securityContext.sysctls`,
+ensure every eligible node has the algorithm, and explicitly allow this unsafe
+sysctl on those kubelets. Pods cannot start on nodes where it is disallowed.
+See [Kubernetes sysctls](https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/).
+Userspace TCP stacks do not use the kernel's congestion-control setting.
+See the [Servarr guide](../deployments/servarr/README.md#jellyfin-and-bbr)
+for the Jellyfin ingress caveat.
+
+Verify the host after applying and after a reboot with
+`sysctl net.ipv4.tcp_available_congestion_control net.ipv4.tcp_congestion_control`;
+other sysctl files may override the persisted value. Check the actual sender's
+network namespace and newly established sockets when testing; long-running
+listeners may need a planned restart to use a changed default. The managed
+module-load files are retained if another algorithm is selected. To roll back
+the host default, select `cubic` and **set-default**, or choose the node's
+previous algorithm. Remove an unneeded managed module-load file manually only
+after confirming no workloads need it.
+
 ## Runtime Contract
 
 Image URL downloads during flashing now populate the persistent `image_cache/`

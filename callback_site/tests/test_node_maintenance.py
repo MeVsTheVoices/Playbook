@@ -158,6 +158,90 @@ module.exit_json(changed=False)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("Apply selected service runtime and boot state", result.stdout)
 
+    def test_tcp_congestion_load_and_default_are_independent_and_idempotent(self) -> None:
+        ansible = shutil.which("ansible-playbook")
+        if not ansible:
+            self.skipTest("ansible-playbook is required for local maintenance tests")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mock = root / "mock.py"
+            mock.write_text("""#!/usr/bin/python3
+import os, pathlib, sys
+root = pathlib.Path(os.environ["TCP_TEST_DIR"])
+cmd = pathlib.Path(sys.argv[0]).name
+if cmd == "modinfo":
+    if sys.argv[-1] == "tcp_bbr":
+        print("/lib/modules/tcp_bbr.ko")
+    else:
+        sys.exit(1)
+elif cmd == "modprobe":
+    (root / "loaded").write_text("yes")
+elif "-w" in sys.argv:
+    (root / "default").write_text(sys.argv[-1].split("=")[1])
+elif "net.ipv4.tcp_available_congestion_control" in sys.argv:
+    print("reno cubic" + (" bbr" if (root / "loaded").exists() else ""))
+else:
+    print((root / "default").read_text() if (root / "default").exists() else "cubic")
+""")
+            mock.chmod(0o755)
+            for name in ("modinfo", "modprobe", "sysctl"):
+                (root / name).symlink_to(mock)
+            tasks = yaml.safe_load((ROOT / "roles/node_maintenance/tasks/tcp_congestion.yml").read_text())
+            for task in tasks:
+                if task["name"] == "Persist the TCP congestion module at boot":
+                    task["ansible.builtin.copy"]["dest"] = str(root / "module.conf")
+                    task["ansible.builtin.copy"].pop("owner")
+                    task["ansible.builtin.copy"].pop("group")
+                if task["name"] == "Set the host TCP congestion default":
+                    task["ansible.posix.sysctl"]["sysctl_file"] = str(root / "sysctl.conf")
+            play = root / "play.yml"
+            play.write_text(yaml.safe_dump([{
+                "hosts": "all", "gather_facts": False, "tasks": tasks,
+                "environment": {"PATH": f"{tmp}:/usr/bin:/bin", "TCP_TEST_DIR": tmp},
+            }]))
+
+            def run(algorithm: str, action: str, check: bool = False) -> subprocess.CompletedProcess:
+                command = [ansible, "-i", "localhost,", "-c", "local", str(play),
+                           "-e", json.dumps({"provision_inputs": {"algorithm": algorithm, "action": action}})]
+                return subprocess.run(command + (["--check"] if check else []), cwd=ROOT,
+                                      text=True, capture_output=True, timeout=60)
+
+            preview = run("bbr", "set-default", check=True)
+            self.assertEqual(preview.returncode, 0, preview.stdout + preview.stderr)
+            self.assertFalse((root / "loaded").exists())
+            self.assertFalse((root / "sysctl.conf").exists())
+
+            load = run("bbr", "load-only")
+            self.assertEqual(load.returncode, 0, load.stdout + load.stderr)
+            self.assertEqual((root / "module.conf").read_text(), "tcp_bbr\n")
+            self.assertFalse((root / "default").exists())
+            self.assertFalse((root / "sysctl.conf").exists())
+
+            applied = run("bbr", "set-default")
+            self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
+            self.assertEqual((root / "default").read_text(), "bbr")
+            self.assertIn("net.ipv4.tcp_congestion_control=bbr", (root / "sysctl.conf").read_text().replace(" ", ""))
+            again = run("bbr", "set-default")
+            self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+            self.assertIn("changed=0", again.stdout)
+
+            missing = run("notinstalled", "set-default")
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("not installed for the running kernel", missing.stdout)
+            self.assertEqual((root / "default").read_text(), "bbr")
+
+    def test_tcp_congestion_rejects_invalid_inputs_before_loading(self) -> None:
+        for inputs in (
+            {"algorithm": "bbr\n", "action": "set-default"},
+            {"algorithm": "../bbr", "action": "load-only"},
+            {"algorithm": "bbr", "action": "reboot"},
+            {"algorithm": "", "action": "set-default"},
+        ):
+            with self.subTest(inputs=inputs):
+                result = self.run_role("tcp-congestion", {"provision_inputs": inputs}, check=True)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn("Load the requested TCP congestion module", result.stdout)
+
     def test_unselected_role_does_not_run_maintenance(self) -> None:
         result = self.run_role("baseline", {})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -299,6 +299,32 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
         ],
     },
     {
+        "id": "tcp-congestion",
+        "label": "TCP congestion control (Linux)",
+        "description": "Load a Linux TCP congestion algorithm, optionally setting the host network namespace default.",
+        "tags": ["tcp-congestion"],
+        "groups": ["*"],
+        "input_specs": [
+            {
+                "id": "algorithm",
+                "label": "TCP algorithm",
+                "placeholder": "bbr",
+                "hint": "For example bbr, cubic or reno. The running kernel must provide it.",
+                "input_type": "text",
+                "required": True,
+            },
+            {
+                "id": "action",
+                "label": "Action",
+                "input_type": "select",
+                "options": ["load-only", "set-default"],
+                "default": "load-only",
+                "hint": "Load-only makes the algorithm available without changing the host TCP default. Container network namespaces have separate defaults.",
+                "required": True,
+            },
+        ],
+    },
+    {
         "id": "cgroups",
         "label": "Pi cgroups",
         "description": "Enable cpuset and memory cgroup boot flags on Raspberry Pi nodes; reboot manually to activate them.",

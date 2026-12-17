@@ -1,12 +1,12 @@
 ---
-- name: Manage Linux packages, cgroups and services
+- name: Manage Linux packages, cgroups, services and TCP congestion control
   hosts: all
   gather_facts: false
   become: true
   roles:
     - role: node_maintenance
-      when: (provision_profile | default('')) in ['package-manager', 'cgroups', 'systemd']
-      tags: [package-manager, cgroups, systemd]
+      when: (provision_profile | default('')) in ['package-manager', 'cgroups', 'systemd', 'tcp-congestion']
+      tags: [package-manager, cgroups, systemd, tcp-congestion]
 
 - name: Configure active Raspberry Pi 5 hosts
   hosts: rpi5_active

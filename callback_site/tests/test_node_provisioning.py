@@ -69,7 +69,7 @@ const manual = visibleIds("manual");
 check(manual.includes("package-manager") && manual.includes("baseline") && manual.includes("tailscale") && manual.includes("kubernetes"), "manual Linux nodes show registered compatible modules");
 check(!manual.includes("network-toolkit") && !manual.includes("cgroups"), "manual nodes do not get appliance- or Pi-only modules");
 const rocky = visibleIds("rocky");
-check(rocky.length === 2 && rocky.includes("package-manager") && rocky.includes("network-facts"), "Rocky UEFI nodes only get package manager and read-only facts");
+check(rocky.length === 3 && rocky.includes("package-manager") && rocky.includes("tcp-congestion") && rocky.includes("network-facts"), "Rocky UEFI nodes only get compatible modules and read-only facts");
 const pi3 = visibleIds("pi3");
 check(pi3.includes("kubernetes") && pi3.includes("telegraf") && !pi3.includes("network-toolkit") && !pi3.includes("docker"), "Pi 3B+ modules follow its profile");
 check(pi3.includes("callback-sites"), "callback sites are available on supported Pi nodes");
@@ -106,6 +106,7 @@ check(pi3.includes("callback-sites"), "callback sites are available on supported
             ),
             ["package-manager"],
         )
+        self.assertEqual(services.node_state._profiles_to_run(rocky_node, {}, ["tcp-congestion"]), ["tcp-congestion"])
 
     def test_package_update_requires_explicit_single_node_reboot_confirmation(self) -> None:
         base = {"node": "node", "mode": "apply", "profile_ids": ["package-manager"], "package_update": True, "confirm_reboot": True}
@@ -500,6 +501,11 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         baseline_specs = {s["id"]: s for s in profiles["baseline"]["input_specs"]}
         self.assertEqual(baseline_specs["packages"].get("input_type"), "csv")
         self.assertTrue(baseline_specs["enable_hardware_checks"].get("default"))
+
+        tcp_specs = {s["id"]: s for s in profiles["tcp-congestion"]["input_specs"]}
+        self.assertTrue(tcp_specs["algorithm"]["required"])
+        self.assertEqual(tcp_specs["action"]["options"], ["load-only", "set-default"])
+        self.assertEqual(tcp_specs["action"]["default"], "load-only")
 
         telegraf_ids = {s["id"] for s in profiles["telegraf"]["input_specs"]}
         self.assertIn("telegraf_config_url", telegraf_ids)

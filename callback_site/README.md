@@ -673,6 +673,13 @@ The profile-specific form requires:
   **`tag:network-toolkit`**. This class uses only that tag, not the rack tags.
 - A non-root administrative user and SSH public key for private management.
 
+If Delta loses Tailscale registration and cannot be reached over SSH, attach
+its SD card to a Linux host. From the repository root, run
+`sudo bash scripts/network_toolkit_reauth_sd.sh /dev/sdd2`, replacing `/dev/sdd2`
+with the card's unmounted ext4 root partition. Enter a new preauthorized,
+non-ephemeral `tag:network-toolkit` key at the hidden prompt. Return the card
+to Delta and boot it. The helper removes the stored key after a successful join.
+
 Before booting a Pi 3B+, use a reliable 5 V / 2.5 A supply (more USB equipment may
 need a powered hub). The Wi-Fi form supports personal WPA/WPA2 PSK networks,
 not enterprise EAP credentials or captive-portal login. Verify that the callback

@@ -664,8 +664,11 @@ space- or comma-separated package list.
 The profile-specific form requires:
 
 - Wi-Fi SSID, password and country code for the `wlan0` uplink.
-- A browser password **hash**, generated locally with `openssl passwd -6 -stdin`.
-  Use a long, unique, randomly generated password; the browser login is `operator`.
+- A long, unique, randomly generated password for the `operator` browser login.
+  The SD form hashes it with SHA-512 crypt before saving or preparing media;
+  only the hash is retained in the browser session's private server-side storage.
+  Use the dashboard over HTTPS or a trusted local connection when entering credentials.
+  For CLI imaging or Node Ops, still supply a hash from `openssl passwd -6 -stdin`.
 - A preauthorized Tailscale auth key in the Tailscale section, authorized for
   **`tag:network-toolkit`**. This class uses only that tag, not the rack tags.
 - A non-root administrative user and SSH public key for private management.

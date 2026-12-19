@@ -34,7 +34,7 @@ from services.ssh_keys import _archive_ssh_public_key
 from services.storage import IMAGE_CACHE_DIR, INVENTORY_FILE, SCRIPT_PATH
 from network_toolkit import BOOT_INPUT_SPECS as TOOLKIT_SPECS, PROFILE as TOOLKIT_PROFILE, SECRET_OPTIONS as TOOLKIT_SECRETS, validate_options as validate_toolkit_options
 from wifi_networks import combined_networks, validate_interface
-from network_toolkit import EXTRA_PACKAGES_OPTION, extra_packages
+from network_toolkit import EXTRA_PACKAGES_OPTION, TERMINAL_PASSWORD_HASH, extra_packages
 from playbook_server import INPUT_SPECS as SERVER_SPECS, PROFILE as SERVER_PROFILE, validate_options as validate_server_options
 from package_options import package_names, snap_names
 from desktop_options import validate as validate_desktop
@@ -55,6 +55,41 @@ _DEFAULT_CATALOG_ENTRY = {
     SERVER_PROFILE: "playbook-server-ubuntu-noble-amd64",
 }
 SD_SECRET_OPTIONS = {"tailscale_auth_key", "password", "telegraf_influx_token", "wifi_psk", "wifi_networks", *TOOLKIT_SECRETS}
+TOOLKIT_PASSWORD_INPUT = "toolkit_terminal_password"
+
+
+class ToolkitPasswordHashError(RuntimeError):
+    pass
+
+
+def _hash_toolkit_password_input(options: dict[str, Any]) -> dict[str, Any]:
+    if TOOLKIT_PASSWORD_INPUT not in options:
+        return options
+    options = dict(options)
+    password = options.pop(TOOLKIT_PASSWORD_INPUT)
+    if "toolkit_terminal_password_hash" in options:
+        raise ValueError("Provide either a browser login password or an existing hash, not both.")
+    if not isinstance(password, str) or any(c in password for c in "\x00\r\n"):
+        raise ValueError("Browser login password must be a single line without null characters.")
+    try:
+        encoded = password.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("Browser login password must be valid UTF-8.") from None
+    # OpenSSL truncates longer input rather than rejecting it.
+    if not 1 <= len(encoded) <= 256:
+        raise ValueError("Browser login password must be 1-256 UTF-8 bytes.")
+    try:
+        result = subprocess.run(
+            ["openssl", "passwd", "-6", "-stdin"],
+            input=encoded, capture_output=True, check=True, timeout=5,
+        )
+        password_hash = result.stdout.decode("ascii").strip()
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        raise ToolkitPasswordHashError() from None
+    if not TERMINAL_PASSWORD_HASH.fullmatch(password_hash):
+        raise ToolkitPasswordHashError()
+    options["toolkit_terminal_password_hash"] = password_hash
+    return options
 
 
 def _ensure_prereqs() -> List[str]:
@@ -328,7 +363,7 @@ def _redact_sd_secret_options(options: Any) -> Dict[str, Any]:
     """
     if not isinstance(options, dict):
         return {}
-    return {key: value for key, value in options.items() if key not in SD_SECRET_OPTIONS}
+    return {key: value for key, value in options.items() if key not in SD_SECRET_OPTIONS and key != TOOLKIT_PASSWORD_INPUT}
 
 
 def _map_cloud_init_options_to_env(env: Dict[str, str], distribution: str, cloud_init_options: Dict[str, Any]) -> List[str]:

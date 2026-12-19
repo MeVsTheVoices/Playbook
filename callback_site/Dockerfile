@@ -21,6 +21,7 @@ RUN apt-get update \
         iproute2 \
         iputils-ping \
         openssh-client \
+        openssl \
         util-linux \
     && rm -rf /var/lib/apt/lists/*
 

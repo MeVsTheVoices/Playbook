@@ -41,6 +41,7 @@ BOOT_INPUT_SPECS = INPUT_SPECS + [
 ]
 EXTRA_PACKAGES_OPTION = "toolkit_extra_packages"
 SECRET_OPTIONS = {"toolkit_terminal_password_hash", "toolkit_wifi_password"}
+TERMINAL_PASSWORD_HASH = re.compile(r"\$6\$(?:rounds=[1-9][0-9]{3,8}\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}")
 TEMPLATES = {
     "/etc/systemd/journald.conf.d/60-rack-toolkit.conf": ("journald.conf.j2", "0644"),
     "/etc/nginx/sites-enabled/network-toolkit": ("nginx.conf.j2", "0644"),
@@ -66,7 +67,7 @@ def validate_options(options: dict[str, Any], *, boot: bool = False) -> list[str
     except ValueError as exc:
         errors.append(str(exc))
     password_hash = str(options.get("toolkit_terminal_password_hash") or "")
-    if not re.fullmatch(r"\$6\$(?:rounds=[1-9][0-9]{3,8}\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}", password_hash):
+    if not TERMINAL_PASSWORD_HASH.fullmatch(password_hash):
         errors.append("Browser password hash must be SHA-512 crypt, generated with openssl passwd -6 -stdin.")
     funnel = options.get("toolkit_enable_funnel")
     if funnel is not None and str(funnel).lower() not in ("false", "true"):

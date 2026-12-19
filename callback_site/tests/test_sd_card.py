@@ -335,6 +335,17 @@ check(optional.open && toolkitSection.open
   "collapsed required credential opens and focuses");
 check(statusEl.textContent.includes("Wi-Fi password, Tailscale Auth Key") && statusEl.textContent.includes("re-enter them"),
   "missing toolkit credentials are reported instead of silently blocking write");
+const terminalPassword = document.getElementById("opt_toolkit_terminal_password_hash");
+check(terminalPassword.labels[0].textContent === "Browser login password" && terminalPassword.type === "password",
+  "the toolkit form asks for a password rather than a precomputed hash");
+terminalPassword.value = "  browser-password-test  ";
+let options = gatherCloudInitOptions();
+check(options.toolkit_terminal_password === terminalPassword.value && !("toolkit_terminal_password_hash" in options),
+  "a new password is sent for hashing without trimming");
+applyCloudInitOptions({toolkit_terminal_password_hash: "__CONFIGURED__"});
+options = gatherCloudInitOptions();
+check(options.toolkit_terminal_password_hash === "__CONFIGURED__" && !("toolkit_terminal_password" in options),
+  "saved hashes use the configured marker, not the password input");
 """)
 
     def test_misc_options_are_visible_and_map_to_provisioning(self) -> None:

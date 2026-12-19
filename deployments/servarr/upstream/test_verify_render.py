@@ -1,6 +1,9 @@
 import copy
+import re
 import subprocess
+import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 import yaml
@@ -153,6 +156,37 @@ class VerifyRenderTests(unittest.TestCase):
 
     def test_accepts_required_resources(self):
         verify(example())
+
+    def test_theme_stylesheets_load_without_entering_the_arr_asset_mapper(self):
+        class Stylesheets(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.urls = []
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "link" and attrs.get("rel") == "stylesheet":
+                    self.urls.append(attrs["href"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            page = Path(directory) / "login.html"
+            page.write_text('<head><link rel="stylesheet" href="/local.css"></head>')
+            command = [
+                "bash", "-ec", 'source "$1"; inject_theme "$2" radarr', "test",
+                str(HERE / "themepark-init.sh"), str(page),
+            ]
+            subprocess.run(command, check=True, capture_output=True)
+            injected = page.read_text()
+            subprocess.run(command, check=True, capture_output=True)
+            self.assertEqual(page.read_text(), injected)
+
+        browser = Stylesheets()
+        browser.feed(injected)
+        base = "https://themepark.tail00c2ce.ts.net/css"
+        self.assertEqual(browser.urls, [
+            "/local.css", f"{base}/base/radarr/radarr-base.css", f"{base}/theme-options/current.css",
+        ])
+        self.assertEqual(re.findall(r'(?:href|src)="(.*?css)"', injected), ["/local.css"])
 
     def test_rejects_affected_app_placement_or_rollout_changes(self):
         for app in ("jellyfin", "radarr", "sonarr", "prowlarr", "qbittorrent"):

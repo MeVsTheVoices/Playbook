@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail closed when a rendered Servarr chart loses required local settings."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -36,7 +37,14 @@ def verify(objects):
     if not objects or any(not isinstance(obj, dict) for obj in objects):
         raise ValueError("rendered resources must be nonempty Kubernetes objects")
     for obj in objects:
-        if obj.get("kind") not in ALLOWED_KINDS or obj.get("metadata", {}).get("namespace") != "servarr":
+        kind = obj.get("kind")
+        metadata = obj.get("metadata", {})
+        theme_config = (
+            kind == "ConfigMap"
+            and re.fullmatch(r"servarr-arr-themepark-init-[a-z0-9]{10}", metadata.get("name", ""))
+            and set(obj.get("data", {})) == {"themepark-init.sh"}
+        )
+        if (kind not in ALLOWED_KINDS and not theme_config) or metadata.get("namespace") != "servarr":
             raise ValueError("unexpected resource kind or namespace; review the chart update")
 
     deployments = [obj for obj in objects if obj["kind"] == "Deployment"]

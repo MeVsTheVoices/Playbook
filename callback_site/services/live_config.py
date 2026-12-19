@@ -78,6 +78,7 @@ emit server_install_flasher "$(conf PLAYBOOK_INSTALL_FLASHER)"
 ''',
     "network-toolkit": r'''
 emit toolkit_enable_funnel "$(yesno systemctl is-enabled --quiet rack-toolkit-funnel.service)"
+emit toolkit_max_clients "$(sed -n 's/^Environment=TOOLKIT_MAX_CLIENTS=//p' /etc/systemd/system/rack-toolkit-terminal.service 2>/dev/null | tail -n1)"
 ''',
     "baseline": r'''
 emit timezone "$(timedatectl show -p Timezone --value 2>/dev/null)"

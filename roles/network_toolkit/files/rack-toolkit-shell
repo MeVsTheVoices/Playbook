@@ -1,0 +1,32 @@
+#!/bin/bash
+# Login shell for each browser terminal session: print a status banner, then hand over to bash.
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+  B=$'\e[1m' D=$'\e[2m' R=$'\e[0m'
+  C=$'\e[38;5;45m' M=$'\e[38;5;213m' G=$'\e[38;5;120m' Y=$'\e[38;5;221m' O=$'\e[38;5;209m'
+else
+  B='' D='' R='' C='' M='' G='' Y='' O=''
+fi
+
+addr() { ip -4 -o addr show dev "$1" 2>/dev/null | awk '{print $4}' | head -n1; }
+sessions=$(pgrep -c -P "$PPID" 2>/dev/null || echo "?")
+limit=${TOOLKIT_MAX_CLIENTS:-?}
+ts_name=$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)
+serial=$(find /dev/serial/by-id -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
+wifi=$(addr wlan0)
+eth=$(addr eth0)
+
+printf '\n'
+printf '%s  ╭───────────────────────────────────────────────────────╮%s\n' "$C$B" "$R"
+printf '%s  │%s  %s🧰 NETWORK TOOLKIT%s  %s%-33.33s%s%s│%s\n' "$C$B" "$R" "$M$B" "$R" "$D" "$(hostname)" "$R" "$C$B" "$R"
+printf '%s  ╰───────────────────────────────────────────────────────╯%s\n' "$C$B" "$R"
+printf '   %sTailnet%s   %s\n' "$Y" "$R" "${ts_name:-unavailable}"
+printf '   %sWi-Fi%s     %-20s %sEthernet%s  %s\n' "$Y" "$R" "${wifi:-down}" "$Y" "$R" "${eth:-no link}"
+printf '   %sSessions%s  %s%s of %s in use%s  %s(each tab is a separate shell)%s\n' "$Y" "$R" "$G$B" "$sessions" "$limit" "$R" "$D" "$R"
+printf '   %sSerial%s    %s adapter(s) under /dev/serial/by-id\n' "$Y" "$R" "$serial"
+printf '\n'
+printf '   %s▸%s Share a session  %sscreen -S work%s, then %sscreen -x work%s in another tab\n' "$O" "$R" "$G" "$R" "$G" "$R"
+printf '   %s▸%s Device port      %ssudo rack-device-network static 192.168.1.2/24%s\n' "$O" "$R" "$G" "$R"
+printf '   %s▸%s Serial console   %spicocom -b 115200 /dev/serial/by-id/<adapter>%s\n' "$O" "$R" "$G" "$R"
+printf '   %sClose tabs you are not using so others can connect.%s\n\n' "$D" "$R"
+
+exec /bin/bash -l

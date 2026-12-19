@@ -33,6 +33,14 @@ INPUT_SPECS = [
         "default": False,
         "required": False,
     },
+    {
+        "id": "toolkit_max_clients",
+        "label": "Concurrent browser terminal sessions (1-10)",
+        "input_type": "text",
+        "default": "5",
+        "placeholder": "5",
+        "required": False,
+    },
 ]
 BOOT_INPUT_SPECS = INPUT_SPECS + [
     {"id": "toolkit_wifi_ssid", "label": "Wi-Fi uplink SSID", "input_type": "text", "required": True},
@@ -42,6 +50,8 @@ BOOT_INPUT_SPECS = INPUT_SPECS + [
 EXTRA_PACKAGES_OPTION = "toolkit_extra_packages"
 SECRET_OPTIONS = {"toolkit_terminal_password_hash", "toolkit_wifi_password"}
 TERMINAL_PASSWORD_HASH = re.compile(r"\$6\$(?:rounds=[1-9][0-9]{3,8}\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}")
+MAX_CLIENTS_DEFAULT = 5
+MAX_CLIENTS_LIMIT = 10
 TEMPLATES = {
     "/etc/systemd/journald.conf.d/60-rack-toolkit.conf": ("journald.conf.j2", "0644"),
     "/etc/nginx/sites-enabled/network-toolkit": ("nginx.conf.j2", "0644"),
@@ -60,10 +70,26 @@ def extra_packages(options: dict[str, Any]) -> list[str]:
     return package_names(options.get(EXTRA_PACKAGES_OPTION, []), "Extra diagnostic tools")
 
 
+def max_clients(options: dict[str, Any]) -> int:
+    raw = options.get("toolkit_max_clients")
+    if isinstance(raw, bool):
+        raise ValueError("Concurrent browser terminal sessions must be a whole number, not true/false.")
+    value = "" if raw is None else str(raw).strip()
+    if not value:
+        return MAX_CLIENTS_DEFAULT
+    if not re.fullmatch(r"[0-9]{1,2}", value) or not 1 <= int(value) <= MAX_CLIENTS_LIMIT:
+        raise ValueError(f"Concurrent browser terminal sessions must be a whole number from 1 to {MAX_CLIENTS_LIMIT}.")
+    return int(value)
+
+
 def validate_options(options: dict[str, Any], *, boot: bool = False) -> list[str]:
     errors = []
     try:
         extra_packages(options)
+    except ValueError as exc:
+        errors.append(str(exc))
+    try:
+        max_clients(options)
     except ValueError as exc:
         errors.append(str(exc))
     password_hash = str(options.get("toolkit_terminal_password_hash") or "")
@@ -101,6 +127,7 @@ def render_files(options: dict[str, Any]) -> list[dict[str, str]]:
     if errors:
         raise ValueError("; ".join(errors))
     env = Environment(loader=FileSystemLoader(ROLE_DIR / "templates"), undefined=StrictUndefined, keep_trailing_newline=True)
+    options = {**options, "toolkit_max_clients": max_clients(options)}
     files = []
     for path, (template, mode) in TEMPLATES.items():
         entry = {"path": path, "permissions": mode, "content": env.get_template(template).render(**options)}

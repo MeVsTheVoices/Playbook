@@ -17,7 +17,7 @@ toolkit_packages:
   - iproute2
   - iputils-ping
   - iputils-arping
-  - dnsutils
+  - bind9-dnsutils
   - traceroute
   - mtr-tiny
   - tcpdump

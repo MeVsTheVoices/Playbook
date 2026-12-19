@@ -252,13 +252,14 @@
             <div class="segment-list" style="margin-top: 0.8rem;">
               <details id="network-toolkit-section" data-cloud-init-section="toolkit" class="segment" hidden>
                 <summary>🧰 Network Toolkit (Pi 3B+)</summary>
-                <p class="segment-hint">Pi OS Lite 64-bit, Wi-Fi uplink, dedicated Ethernet and USB serial console. Browser login: operator. Generate a hash from a strong, unique password with <code>openssl passwd -6 -stdin</code>. Saving retains credentials privately for this browser session; restored fields are masked. Expired or single-use Tailscale keys still need replacement.</p>
+                <p class="segment-hint">Pi OS Lite 64-bit, Wi-Fi uplink, dedicated Ethernet and USB serial console. Browser login: operator. Enter a strong, unique password; the dashboard hashes it before saving. Saving retains credentials privately for this browser session; restored fields are masked. Expired or single-use Tailscale keys still need replacement.</p>
                 <p class="segment-hint">SSH stays private on Tailscale. Funnel publishes the authenticated browser terminal only when explicitly enabled, and requires tag:network-toolkit permission in your tailnet policy. No Docker, Kubernetes or Telegraf is installed.</p>
                 <div class="form-grid">
                   {% for spec in toolkit_specs %}
                   <div data-os-option-wrapper="1">
-                    <label for="opt_{{ spec.id }}">{{ spec.label }}</label>
-                    <input id="opt_{{ spec.id }}" data-option-key="{{ spec.id }}" data-option-type="{{ spec.input_type }}" data-option-profile="network-toolkit" data-option-default="{{ spec.default | default('') }}" type="{{ 'checkbox' if spec.input_type == 'checkbox' else ('password' if spec.sensitive | default(false) else 'text') }}" value="{{ spec.default | default('') }}" placeholder="{{ spec.placeholder | default('') }}" autocomplete="off"{% if spec.required %} required{% endif %}>
+                    {% set terminal_password = spec.id == "toolkit_terminal_password_hash" %}
+                    <label for="opt_{{ spec.id }}">{{ "Browser login password" if terminal_password else spec.label }}</label>
+                    <input id="opt_{{ spec.id }}" data-option-key="{{ spec.id }}" data-option-type="{{ spec.input_type }}" data-option-profile="network-toolkit" data-option-default="{{ spec.default | default('') }}" type="{{ 'checkbox' if spec.input_type == 'checkbox' else ('password' if spec.sensitive | default(false) else 'text') }}" value="{{ spec.default | default('') }}" placeholder="{{ '' if terminal_password else spec.placeholder | default('') }}" autocomplete="{{ 'new-password' if terminal_password else 'off' }}"{% if spec.required %} required{% endif %}>
                   </div>
                   {% endfor %}
                   {% include "fragments/wifi_networks.html" %}

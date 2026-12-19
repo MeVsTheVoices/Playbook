@@ -15,7 +15,7 @@ from typing import Any, Dict
 from flask import g, jsonify, request, Response, stream_with_context
 
 from k3s_lightweight import ROLE_PROFILES as K3S_ROLE_PROFILES
-from network_toolkit import PROFILE as TOOLKIT_PROFILE
+from network_toolkit import PROFILE as TOOLKIT_PROFILE, TERMINAL_PASSWORD_HASH
 from playbook_server import PROFILE as SERVER_PROFILE
 from services.ssh_keys import _is_safe_key_name
 from services.storage import KEYS_DIR
@@ -34,7 +34,9 @@ from services.sd_devices import (
 from services.sd_prepare import (
     JOBS,
     JOBS_LOCK,
+    ToolkitPasswordHashError,
     _ensure_prereqs,
+    _hash_toolkit_password_input,
     _redact_sd_secret_options,
     _run_prepare_job,
     _sanitize_sd_prepare_payload,
@@ -107,6 +109,10 @@ def register_sd_routes(app: Any) -> None:
         def wrapped(*args: Any, **kwargs: Any) -> Any:
             try:
                 return handler(*args, **kwargs)
+            except ToolkitPasswordHashError:
+                message = "Unable to hash the browser login password. Check the dashboard's OpenSSL installation."
+                app.logger.error(message)
+                return jsonify(ok=False, error=message, errors=[message]), 500
             except (OSError, RuntimeError):
                 app.logger.error("Cloud-init configuration storage failed; check data-volume availability and session-file integrity.")
                 message = "Unable to read or save cloud-init configuration. Check the data volume and session files."
@@ -154,7 +160,11 @@ def register_sd_routes(app: Any) -> None:
         if not isinstance(clear, list) or any(not isinstance(key, str) or key not in SD_SECRET_OPTIONS for key in clear):
             return jsonify(ok=False, error="Invalid clear_secret_options."), 400
         try:
+            options = _hash_toolkit_password_input(options)
             resolved_options = _resolve_sd_session_secrets(str(payload.get("secret_source_profile") or name), options)
+            password_hash = resolved_options.get("toolkit_terminal_password_hash")
+            if password_hash and not TERMINAL_PASSWORD_HASH.fullmatch(password_hash):
+                raise ValueError("Browser login password hash must be SHA-512 crypt.")
         except ValueError as exc:
             app.logger.warning("Cloud-init credential save rejected: %s", exc)
             return jsonify(ok=False, error=str(exc)), 400
@@ -261,7 +271,9 @@ def register_sd_routes(app: Any) -> None:
         options = payload_raw.get("cloud_init_options")
         if isinstance(options, dict):
             try:
-                payload_raw["cloud_init_options"] = _resolve_sd_session_secrets(str(payload_raw.get("sd_options_profile") or ""), options)
+                payload_raw["cloud_init_options"] = _resolve_sd_session_secrets(
+                    str(payload_raw.get("sd_options_profile") or ""), _hash_toolkit_password_input(options),
+                )
             except ValueError as exc:
                 app.logger.warning("Cloud-init credential restore rejected: %s", exc)
                 return jsonify(ok=False, errors=[str(exc)]), 400

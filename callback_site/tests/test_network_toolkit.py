@@ -110,6 +110,41 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
             with self.subTest(key=key):
                 self.assertTrue(toolkit.validate_options({**OPTIONS, key: value}, boot=True))
 
+    def test_terminal_session_limit_defaults_to_five_and_is_configurable(self) -> None:
+        def terminal_unit(**extra: str) -> str:
+            env: dict[str, str] = {}
+            _map_cloud_init_options_to_env(env, "standard", {**OPTIONS, **extra})
+            code, data, err = sd_render.SdCloudInitRenderTests().render(
+                R_PROFILE=toolkit.PROFILE, R_DIST="standard", CLOUD_INIT_TAILSCALE_AUTH_KEY=AUTH_KEY, **env,
+            )
+            self.assertEqual(code, 0, err)
+            files = sd_render.SdCloudInitRenderTests.files(data)
+            self.assertEqual(files["/usr/local/bin/rack-toolkit-shell"]["permissions"], "0755")
+            return files["/etc/systemd/system/rack-toolkit-terminal.service"]["content"]
+
+        for extra, expected in (({}, "5"), ({"toolkit_max_clients": ""}, "5"), ({"toolkit_max_clients": " 8 "}, "8")):
+            with self.subTest(extra=extra):
+                unit = terminal_unit(**extra)
+                self.assertIn(f"--max-clients {expected} /usr/local/bin/rack-toolkit-shell", unit)
+                self.assertIn(f"Environment=TOOLKIT_MAX_CLIENTS={expected}\n", unit)
+        self.assertEqual(yaml.safe_load((toolkit.ROLE_DIR / "defaults/main.yml").read_text())["toolkit_max_clients"], 5)
+        for value in ("0", "11", "2.5", "-1", "five", "05x", True):
+            with self.subTest(value=value):
+                self.assertTrue(toolkit.validate_options({**OPTIONS, "toolkit_max_clients": value}, boot=True))
+
+    def test_terminal_banner_reports_limit_then_starts_login_shell(self) -> None:
+        script = toolkit.ROLE_DIR / "files" / "rack-toolkit-shell"
+        text = script.read_text().replace("exec /bin/bash -l", "echo SHELL-STARTED")
+        result = subprocess.run(
+            ["bash", "-c", text], capture_output=True, text=True, timeout=10,
+            env={"PATH": os.environ["PATH"], "TOOLKIT_MAX_CLIENTS": "5"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("NETWORK TOOLKIT", result.stdout)
+        self.assertRegex(result.stdout, r"Sessions\s+\S+ of 5 in use")
+        self.assertTrue(result.stdout.rstrip().endswith("SHELL-STARTED"))
+        self.assertNotIn("\x1b[", result.stdout, "colour is only emitted to a terminal")
+
     def test_multiple_wifi_networks_and_duplicate_validation(self) -> None:
         additional = json.dumps([
             {"ssid": "backup", "password": "another-password"},

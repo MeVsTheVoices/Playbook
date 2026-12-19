@@ -19,6 +19,31 @@ document.getElementById("payload-inspect-clear").addEventListener("click", () =>
   eventsBodyEl.querySelectorAll("tr.event-row-selected").forEach((r) => r.classList.remove("event-row-selected"));
 });
 
+// Native validation silently cancels submit when an invalid field sits in a collapsed <details>.
+let pendingInvalidFields = null;
+form.addEventListener("invalid", (e) => {
+  const field = e.target;
+  for (let details = field.closest("details"); details; details = details.parentElement?.closest("details")) {
+    details.open = true;
+  }
+  if (!pendingInvalidFields) {
+    pendingInvalidFields = [];
+    setTimeout(() => {
+      const fields = pendingInvalidFields;
+      pendingInvalidFields = null;
+      const names = fields.map((el) => {
+        const label = el.id && form.querySelector(`label[for="${el.id}"]`);
+        return (label ? label.textContent : el.name || el.id).replace(/\s*\(optional\)\s*$/i, "").trim().replace(/[.:]$/, "");
+      });
+      const secretMissing = fields.some((el) => SD_SECRET_KEYS.has(el.dataset.optionKey));
+      statusEl.textContent = `Fill in required field${names.length === 1 ? "" : "s"}: ${names.join(", ")}.`
+        + (secretMissing ? " Templates don't keep credentials once the browser session ends, so re-enter them before writing." : "");
+      fields[0].focus();
+    });
+  }
+  pendingInvalidFields.push(field);
+}, true);
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (flashSubmissionPending) return;

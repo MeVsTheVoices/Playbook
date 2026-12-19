@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -29,7 +30,7 @@ class SdProfileSessionTests(BaseCallbackSiteTest):
         self.credentials = {
             "tailscale_auth_key": "tskey-auth-session-proof",
             "toolkit_wifi_password": "session-wifi-proof",
-            "toolkit_terminal_password_hash": "$6$salt$session-hash-proof",
+            "toolkit_terminal_password_hash": "$6$salt$" + "A" * 86,
             "password": "session-login-proof",
             "telegraf_influx_token": "session-influx-proof",
             "wifi_psk": "general-wifi-proof",
@@ -99,6 +100,45 @@ class SdProfileSessionTests(BaseCallbackSiteTest):
         self.assertEqual(private["tailscale_auth_key"], "tskey-auth-replaced-proof")
         self.assertNotIn("toolkit_wifi_password", private)
 
+    def assert_password_matches(self, password, password_hash):
+        self.assertRegex(password_hash, r"^\$6\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$")
+        candidate = subprocess.run(
+            ["openssl", "passwd", "-6", "-salt", password_hash.split("$")[2], "-stdin"],
+            input=password.encode("utf-8"), capture_output=True, check=True,
+        ).stdout.decode("ascii").strip()
+        self.assertEqual(candidate, password_hash)
+
+    def test_terminal_password_is_hashed_before_saving_or_copying(self):
+        password = "  portal-\u00e9-password-test  "
+        response = self.save(options={"toolkit_terminal_password": password})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        masked = {"toolkit_terminal_password_hash": "__CONFIGURED__"}
+        self.assertEqual(response.get_json()["profile"]["options"], masked)
+        path = next(sd_profile_sessions.SESSION_DIR.glob("*.json"))
+        raw_session = path.read_text()
+        password_hash = json.loads(raw_session)["credentials"]["session-proof"]["toolkit_terminal_password_hash"]
+        self.assert_password_matches(password, password_hash)
+        self.assertNotIn("portal-", raw_session)
+        template = sd_profiles.SD_OPTION_PROFILES_FILE.read_text()
+        self.assertNotIn("toolkit_terminal_password", template)
+        self.assertNotIn(password_hash, template)
+        response = self.save("copy-proof", options=masked, secret_source_profile="session-proof")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(path.read_text())["credentials"]["copy-proof"],
+                         {"toolkit_terminal_password_hash": password_hash})
+
+    def test_invalid_terminal_password_or_hash_failure_does_not_save(self):
+        for password in ("", "test\nsecond-line", "test\0ignored", "\u00e9" * 129):
+            with self.subTest(password=password):
+                response = self.save(options={"toolkit_terminal_password": password})
+                self.assertEqual(response.status_code, 400)
+        with patch("services.sd_prepare.subprocess.run", side_effect=FileNotFoundError):
+            response = self.save(options={"toolkit_terminal_password": "terminal-password-test"})
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("Unable to hash", response.get_json()["error"])
+        self.assertFalse(sd_profiles.SD_OPTION_PROFILES_FILE.exists())
+        self.assertFalse(sd_profile_sessions.SESSION_DIR.exists())
+
     def test_prepare_resolves_credentials_before_validation_and_redacts_job(self):
         self.save()
         payload = {
@@ -141,6 +181,19 @@ class SdProfileSessionTests(BaseCallbackSiteTest):
             self.assertEqual(resolved[key], OPTIONS[key])
         with JOBS_LOCK:
             JOBS.pop(response.get_json()["job_id"])
+
+        password = "  direct-write-password-test  "
+        restored.pop("toolkit_terminal_password_hash")
+        restored["toolkit_terminal_password"] = password
+        with patch_in("_ensure_prereqs", return_value=[]), patch("routes.sd._list_sd_devices", return_value=[{"path": "/dev/sdb", "identity": "a" * 64}]), patch("routes.sd.threading.Thread") as worker:
+            response = self.client.post("/api/sd/prepare", json=payload)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        resolved = worker.call_args.kwargs["args"][1]["cloud_init_options"]
+        self.assertNotIn("toolkit_terminal_password", resolved)
+        self.assert_password_matches(password, resolved["toolkit_terminal_password_hash"])
+        with JOBS_LOCK:
+            job = JOBS.pop(response.get_json()["job_id"])
+        self.assertNotIn("toolkit_terminal_password", json.dumps(job))
 
     def test_auto_generated_profile_retains_credentials_for_session(self):
         payload = {

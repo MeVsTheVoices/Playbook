@@ -114,6 +114,15 @@ upstream overlay below rather than an older dashboard snapshot, which may omit
 VPN protection or later changes. The firewall blocks the configured
 unprivileged LinuxServer PUID, not arbitrary privileged or root processes.
 
+### Theme Park
+
+The overlay adds Theme Park to both the login and main UI for Radarr, Sonarr,
+Lidarr, and Prowlarr. The browser loads CSS from the separately managed
+`themepark.tail00c2ce.ts.net` service. Keep the injected `href` attributes
+single-quoted: the apps' HTML mapper tries to hash double-quoted CSS URLs as
+local files, which can make `/login` return HTTP 500 even when `/ping` is healthy.
+After theme changes, verify `/login` and the stylesheet requests on each app.
+
 ## Render and deploy the upstream chart
 
 Install Helm and kubectl, and create a Python virtual environment outside this

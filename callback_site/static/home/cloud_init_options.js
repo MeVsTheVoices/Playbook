@@ -35,7 +35,7 @@ const CLOUD_INIT_PROFILE_MATRIX = {
   "network-toolkit": {
     sections: ["toolkit", "toolkit-tools", "identity", "access", "tailscale", "telemetry", "nfs"],
     optionKeys: [
-      "toolkit_terminal_password_hash", "toolkit_enable_funnel",
+      "toolkit_terminal_password_hash", "toolkit_enable_funnel", "toolkit_max_clients",
       "toolkit_wifi_ssid", "toolkit_wifi_password", "toolkit_wifi_country", "wifi_networks",
       "toolkit_extra_packages",
       "full_name", "timezone", "locale", "username", "shell", "extra_ssh_keys",
@@ -135,6 +135,14 @@ function gatherCloudInitOptions() {
     }
 
     const inputValue = String(el.value || "");
+    if (key === "toolkit_terminal_password_hash") {
+      if (inputValue === SD_SAVED_SECRET && el.dataset.savedSecret === "1") {
+        options[key] = SD_SAVED_SECRET;
+      } else if (inputValue) {
+        options.toolkit_terminal_password = inputValue;
+      }
+      continue;
+    }
     const raw = ["toolkit_wifi_password", "toolkit_wifi_ssid", "wifi_ssid", "wifi_psk"].includes(key) ? inputValue : inputValue.trim();
     if (!raw) continue;
     if (kind === "csv") {
@@ -214,9 +222,10 @@ function applyCloudInitOptions(options) {
   for (const el of sdOptionsInputEls) {
     const key = String(el.dataset.optionKey || "").trim();
     const kind = String(el.dataset.optionType || "").trim();
-    const value = data[key];
+    const enteredPassword = key === "toolkit_terminal_password_hash" ? data.toolkit_terminal_password : undefined;
+    const value = enteredPassword ?? data[key];
     if (SD_SECRET_KEYS.has(key)) {
-      el.dataset.savedSecret = value === SD_SAVED_SECRET ? "1" : "";
+      el.dataset.savedSecret = enteredPassword === undefined && value === SD_SAVED_SECRET ? "1" : "";
     }
     if (kind === "checkbox") {
       const defaultChecked = String(el.dataset.optionDefault || "").trim().toLowerCase() === "true";

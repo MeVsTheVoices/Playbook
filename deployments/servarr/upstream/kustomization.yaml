@@ -8,6 +8,10 @@ helmCharts:
     releaseName: servarr
     namespace: servarr
     valuesFile: values.yaml
+configMapGenerator:
+  - name: servarr-arr-themepark-init
+    files:
+      - themepark-init.sh
 patches:
   - target:
       kind: Deployment
@@ -25,6 +29,10 @@ patches:
     target:
       kind: Deployment
       name: servarr-qbittorrent
+  - path: themepark-init.patch.yaml
+    target:
+      kind: Deployment
+      name: servarr-(lidarr|prowlarr|radarr|sonarr)
   - target:
       kind: "(PersistentVolumeClaim|ServiceAccount|Service|Deployment|Ingress)"
     patch: |-

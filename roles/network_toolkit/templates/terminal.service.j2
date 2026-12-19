@@ -8,10 +8,11 @@ Group=network-console
 SupplementaryGroups=dialout
 WorkingDirectory=/var/lib/network-console
 Environment=SCREENDIR=/var/lib/network-console/.screen
-ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7682 --writable --check-origin --max-clients 2 /bin/bash -l
+Environment=TOOLKIT_MAX_CLIENTS={{ toolkit_max_clients }}
+ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7682 --writable --check-origin --max-clients {{ toolkit_max_clients }} /usr/local/bin/rack-toolkit-shell
 Restart=on-failure
-MemoryMax=192M
-TasksMax=64
+MemoryMax=256M
+TasksMax=128
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/network-console /run/lock

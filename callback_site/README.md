@@ -664,8 +664,11 @@ space- or comma-separated package list.
 The profile-specific form requires:
 
 - Wi-Fi SSID, password and country code for the `wlan0` uplink.
-- A browser password **hash**, generated locally with `openssl passwd -6 -stdin`.
-  Use a long, unique, randomly generated password; the browser login is `operator`.
+- A long, unique, randomly generated password for the `operator` browser login.
+  The SD form hashes it with SHA-512 crypt before saving or preparing media;
+  only the hash is retained in the browser session's private server-side storage.
+  Use the dashboard over HTTPS or a trusted local connection when entering credentials.
+  For CLI imaging or Node Ops, still supply a hash from `openssl passwd -6 -stdin`.
 - A preauthorized Tailscale auth key in the Tailscale section, authorized for
   **`tag:network-toolkit`**. This class uses only that tag, not the rack tags.
 - A non-root administrative user and SSH public key for private management.
@@ -707,6 +710,14 @@ Funnel exposes HTTPS 443 to the authenticated loopback nginx proxy on 7681;
 ttyd itself listens only on loopback 7682. The browser terminal runs as
 `network-console`, with serial access but no general-purpose sudo. Only
 the dedicated Ethernet configuration and bounded packet-capture helpers are allowed.
+
+Each browser tab opens its own shell. **Concurrent browser terminal sessions**
+(`toolkit_max_clients`, CLI `CLOUD_INIT_TOOLKIT_MAX_CLIENTS`) defaults to 5 and
+accepts 1-10; ttyd refuses extra connections, which show "Press ⏎ to Reconnect",
+without dropping existing sessions. Node Ops and the role restart the terminal
+when this changes, which closes open sessions. Each session starts with a
+coloured banner (`rack-toolkit-shell`) showing the node, addresses, sessions in
+use and serial adapters; set `NO_COLOR` to disable colour.
 SSH password and root logins are disabled; the firewall allows inbound SSH only
 over Tailscale, and blocks forwarding. No router port-forward is needed.
 Funnel is public, not tailnet-authenticated: anyone on the internet can reach

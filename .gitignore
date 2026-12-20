@@ -24,6 +24,7 @@ cloud-init/*.rendered.yml
 cloud-init/*-seed.iso
 *.retry
 callback_site/data/callbacks.jsonl
+callback_site/data/.callbacks.jsonl.lock
 callback_site/data/app_settings.json
 callback_site/data/node_monitor_config.json
 callback_site/data/node_monitor_state.json

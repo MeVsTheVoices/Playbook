@@ -337,9 +337,11 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   are created and only empty fields are filled, so edits made in NetBox win,
   and rerunning reports `0 created, 0 filled in`. An IP address that already
   exists elsewhere is left alone and reported.
-- **Placement.** Nodes go into the site `Home` (`--site NAME` to change).
+- **Placement.** New nodes go into your only site, or `Home` when there is
+  none (`--site NAME` to choose).
   Names like `<prefix>-<word>-rack-<node>` go into a `<Word> rack`, created
-  19 inches wide unless you pass `--rack-width 10`.
+  19 inches wide unless you pass `--rack-width 10`. A device is only placed
+  in a rack when it is first created, so you can move or unrack it in NetBox.
 
 Imported devices are tagged `Playbook`. The import adds to NetBox only;
 Playbook's own inventory is unchanged.

@@ -10,6 +10,7 @@ from k3s_lightweight import LIGHTWEIGHT_OPTIONS as K3S_LIGHTWEIGHT_OPTIONS
 from k3s_lightweight import ROLE_PROFILES as K3S_ROLE_PROFILES
 from k3s_lightweight import ROLE_TAINTS as K3S_ROLE_TAINTS
 from k3s_lightweight import ui_defaults as k3s_role_ui_defaults
+from services import netbox
 from services.events import _read_events
 from services.node_archive import active_nodes
 from services.image_catalog import _image_state_summary
@@ -81,7 +82,7 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
 
     @pages.get("/nodes")
     def nodes_page() -> str:
-        return render_template("nodes.html")
+        return render_template("nodes.html", netbox_configured=netbox.configured())
 
     @pages.get("/monitor")
     def monitor_page() -> str:

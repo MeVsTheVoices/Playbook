@@ -11,6 +11,7 @@ from flask import jsonify, request
 from domain_defaults import NODE_PROVISION_PROFILES
 from package_options import package_names
 
+from services import netbox
 from services.k3s_config import LONGFORM_CHECKS, _check_longform, _longform_input_errors
 from services.module_presets import _record_save
 from services.network import _normalize_callback_sites
@@ -73,6 +74,18 @@ def _merged_telegraf_inputs(state: Dict[str, Any], node_name: str, raw_inputs: A
 
 
 def register_node_routes(app: Any) -> None:
+    @app.get("/api/nodes/netbox")
+    def nodes_netbox() -> Any:
+        name = request.args.get("node", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,253}", name):
+            return jsonify(ok=False, error="A valid node name is required."), 400
+        if not netbox.configured():
+            return jsonify(ok=False, error="NetBox requires NETBOX_URL and NETBOX_API_TOKEN."), 503
+        try:
+            return jsonify(ok=True, **netbox.lookup(name))
+        except netbox.NetBoxError as exc:
+            return jsonify(ok=False, error=str(exc)), 502
+
     @app.get("/api/nodes/profile-segments")
     def nodes_profile_segments() -> Any:
         return jsonify({"ok": True, "segments": _load_profile_segments()})

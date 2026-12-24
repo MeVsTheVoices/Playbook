@@ -141,6 +141,22 @@ Drain Kubernetes workloads before rebooting a cluster node. Updating/rebooting
 the machine hosting this dashboard can interrupt its job tracking; use a
 dashboard on another host for an observed reboot.
 
+### Node Ops: NetBox inventory
+
+Select a node under **Module Configuration**, expand **NetBox inventory**,
+and choose **Look up selected node**. The portal looks for exact,
+case-insensitive name matches among NetBox devices and virtual machines and
+links each result with its status, site, and primary IP when available.
+This does not enroll nodes or write to NetBox.
+
+In the portal's local `.env` for Docker Compose (or the process environment
+for other runtimes), set `NETBOX_URL` to the canonical HTTPS base URL reachable
+from the portal, without `/api`, and `NETBOX_API_TOKEN` to a read-only token
+with permission to view devices and virtual machines. Both NetBox v2 and legacy
+v1 tokens are accepted. Use a certificate trusted by the portal; redirects
+are not followed. Recreate the portal container after changing `.env`.
+The token stays server-side; do not commit it.
+
 ### Node Ops: TCP congestion control
 
 **TCP congestion control (Linux)** is opt-in. Choose an algorithm such as

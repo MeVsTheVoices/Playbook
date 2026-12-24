@@ -3,7 +3,8 @@
 #   NODES_JSON     output of scripts/netbox_clean_nodes.py
 #   NETBOX_OWNER   existing NetBox username; changes are logged as this user, and objects
 #                  are assigned to the Owner of the same name
-#   NETBOX_SITE    site for the nodes (default "Home"); NETBOX_RACK_WIDTH (default 19)
+#   NETBOX_SITE    site for new nodes (default: the only existing site, else "Home");
+#                  NETBOX_RACK_WIDTH (default 19)
 #   DRY_RUN=1      roll everything back at the end
 # Existing objects are never overwritten: the import only creates what is missing and fills
 # empty fields, so edits made in NetBox win.
@@ -91,7 +92,8 @@ def import_node(node, site, tag):
         details.append(f"NVMe {node['nvme']}")
     device = Device.objects.filter(name=name).first()
     created = device is None
-    device = upsert(Device, {"name": name}, site=site, rack=rack, role=role, device_type=device_type,
+    # Rack placement is only set on creation, so moving a device out of a rack in NetBox sticks.
+    device = upsert(Device, {"name": name}, site=site, rack=rack if created else None, role=role, device_type=device_type,
                     platform=platform, status=node.get("status") or "active", serial=node.get("serial") or "",
                     description=", ".join(d for d in details if d)[:200],
                     comments=f"Imported from Playbook Node Ops (group `{node.get('group')}`); "
@@ -138,8 +140,14 @@ def import_node(node, site, tag):
 
 
 def run():
-    site_name = os.environ.get("NETBOX_SITE") or "Home"
-    site = upsert(Site, {"slug": slugify(site_name)}, name=site_name, status="active")
+    site_name = os.environ.get("NETBOX_SITE")
+    sites = list(Site.objects.all()[:2])
+    if not site_name and len(sites) == 1:
+        site = sites[0]
+    else:
+        site_name = site_name or "Home"
+        site = Site.objects.filter(name=site_name).first() or upsert(
+            Site, {"slug": slugify(site_name)}, name=site_name, status="active")
     tag = upsert(Tag, {"slug": "playbook"}, name="Playbook", color="607d8b",
                  description="Imported from Playbook Node Ops")
     for node in json.loads(os.environ["NODES_JSON"]):

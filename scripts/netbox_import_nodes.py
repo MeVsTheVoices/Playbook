@@ -1,0 +1,175 @@
+# Import cleaned Playbook nodes into NetBox as a named NetBox user. See docs/netbox.md.
+# Run by scripts/netbox.sh import-nodes through `manage.py shell`. Inputs (environment):
+#   NODES_JSON     output of scripts/netbox_clean_nodes.py
+#   NETBOX_OWNER   existing NetBox username; changes are logged as this user, and objects
+#                  are assigned to the Owner of the same name
+#   NETBOX_SITE    site for the nodes (default "Home"); NETBOX_RACK_WIDTH (default 19)
+#   DRY_RUN=1      roll everything back at the end
+# Existing objects are never overwritten: the import only creates what is missing and fills
+# empty fields, so edits made in NetBox win.
+import ipaddress
+import json
+import os
+import uuid
+
+from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.test import RequestFactory
+from django.utils.text import slugify
+
+from dcim.models import Device, DeviceRole, DeviceType, Interface, MACAddress, Manufacturer, Platform, Rack, Site
+from extras.models import Tag
+from ipam.models import IPAddress, Prefix
+from netbox.context_managers import event_tracking
+from users.models import Owner, User
+
+ROLES = {
+    "network_toolkit": ("Network toolkit", "ff9800"),
+    "openwrt": ("Router", "4caf50"),
+}
+NODE_ROLE = ("Rack node", "2196f3")
+counts = {"created": 0, "filled": 0}
+problems = []
+
+
+class Rollback(Exception):
+    pass
+
+
+def owned(model):
+    return any(field.name == "owner" for field in model._meta.get_fields())
+
+
+def save(obj, created):
+    if owned(type(obj)) and obj.owner_id is None:
+        obj.owner = owner
+    obj.full_clean()
+    obj.save()
+    counts["created" if created else "filled"] += 1
+    return obj
+
+
+def upsert(cls, lookup, **values):
+    """Create the object, or fill only its empty fields."""
+    obj = cls.objects.filter(**lookup).first()
+    if obj is None:
+        return save(cls(**lookup, **values), True)
+    empty = {k: v for k, v in values.items() if v not in (None, "") and getattr(obj, k) in (None, "")}
+    if not empty and not (owned(cls) and obj.owner_id is None):
+        return obj
+    obj.snapshot()
+    for key, value in empty.items():
+        setattr(obj, key, value)
+    return save(obj, False)
+
+
+def role_for(group):
+    for prefix, role in ROLES.items():
+        if group.startswith(prefix):
+            return role
+    return NODE_ROLE
+
+
+def import_node(node, site, tag):
+    name = node["name"]
+    vendor = node.get("vendor") or "Unknown"
+    model = node.get("model") or "Unknown"
+    manufacturer = upsert(Manufacturer, {"slug": slugify(vendor)}, name=vendor)
+    device_type = upsert(DeviceType, {"manufacturer": manufacturer, "slug": slugify(model)}, model=model)
+    role_name, color = role_for(node.get("group") or "")
+    role = upsert(DeviceRole, {"slug": slugify(role_name)}, name=role_name, color=color)
+    platform = upsert(Platform, {"slug": slugify(node["os"])}, name=node["os"]) if node.get("os") else None
+    rack = None
+    if node.get("rack"):
+        rack = upsert(Rack, {"site": site, "name": node["rack"]},
+                      width=int(os.environ.get("NETBOX_RACK_WIDTH") or 19), status="active")
+    details = [node.get("architecture") or ""]
+    if node.get("memory_gib"):
+        details.append(f"{node['memory_gib']} GiB RAM")
+    if node.get("nvme"):
+        details.append(f"NVMe {node['nvme']}")
+    device = Device.objects.filter(name=name).first()
+    created = device is None
+    device = upsert(Device, {"name": name}, site=site, rack=rack, role=role, device_type=device_type,
+                    platform=platform, status=node.get("status") or "active", serial=node.get("serial") or "",
+                    description=", ".join(d for d in details if d)[:200],
+                    comments=f"Imported from Playbook Node Ops (group `{node.get('group')}`); "
+                             f"last node report {(node.get('reported_at') or 'none')[:10]}.")
+    if created:
+        device.tags.add(tag)
+
+    primary = None
+    interface_type = ContentType.objects.get_for_model(Interface)
+    for spec in node.get("interfaces") or []:
+        iname = spec["name"]
+        kind = "virtual" if spec.get("virtual") or iname.startswith("tailscale") else \
+            "other-wireless" if iname.startswith(("wlan", "wl")) else "1000base-t"
+        iface = upsert(Interface, {"device": device, "name": iname}, type=kind)
+        if spec.get("mac"):
+            mac = MACAddress.objects.filter(mac_address=spec["mac"], assigned_object_type=interface_type,
+                                            assigned_object_id=iface.pk).first()
+            if mac is None:
+                mac = save(MACAddress(mac_address=spec["mac"], assigned_object=iface), True)
+            if iface.primary_mac_address_id is None:
+                iface.snapshot()
+                iface.primary_mac_address = mac
+                save(iface, False)
+        for address in spec.get("addresses") or []:
+            host = str(ipaddress.ip_interface(address).ip)
+            existing = IPAddress.objects.filter(address__net_host=host, vrf=None).first()
+            if existing and (existing.assigned_object_type_id, existing.assigned_object_id) != (interface_type.pk, iface.pk):
+                problems.append(f"{name}: {address} already exists elsewhere in NetBox; left as is")
+                continue
+            ip = existing or save(IPAddress(address=address, assigned_object=iface, status="active"), True)
+            if address == node.get("primary"):
+                primary = ip
+            network = ipaddress.ip_interface(address).network
+            if network.version == 4 and network.prefixlen < 32:
+                upsert(Prefix, {"prefix": str(network), "vrf": None}, status="active",
+                       description="Seen on Playbook nodes")
+    if any(":" not in i and ipaddress.ip_interface(i).ip in ipaddress.ip_network("100.64.0.0/10")
+           for s in node.get("interfaces") or [] for i in s.get("addresses") or []):
+        upsert(Prefix, {"prefix": "100.64.0.0/10", "vrf": None}, status="active", description="Tailscale tailnet")
+    if primary and primary.address.version == 4 and device.primary_ip4_id is None:
+        device.snapshot()
+        device.primary_ip4 = primary
+        save(device, False)
+
+
+def run():
+    site_name = os.environ.get("NETBOX_SITE") or "Home"
+    site = upsert(Site, {"slug": slugify(site_name)}, name=site_name, status="active")
+    tag = upsert(Tag, {"slug": "playbook"}, name="Playbook", color="607d8b",
+                 description="Imported from Playbook Node Ops")
+    for node in json.loads(os.environ["NODES_JSON"]):
+        try:
+            with transaction.atomic():
+                import_node(node, site, tag)
+        except ValidationError as exc:
+            problems.append(f"{node['name']}: not imported: {'; '.join(exc.messages)}")
+
+
+user = User.objects.get(username=os.environ["NETBOX_OWNER"])
+dry_run = os.environ.get("DRY_RUN") == "1"
+with transaction.atomic():
+    owner, _ = Owner.objects.get_or_create(name=user.username)
+    owner.users.add(user)
+    try:
+        if dry_run:
+            # Without a request, nothing is change-logged or sent to event rules.
+            with transaction.atomic():
+                run()
+                raise Rollback
+        request = RequestFactory().get("/")
+        request.user = user
+        request.id = uuid.uuid4()
+        with event_tracking(request):
+            run()
+    except Rollback:
+        transaction.set_rollback(True)
+
+print(f"IMPORT {'dry run (rolled back)' if dry_run else 'done'} as {user.username}: "
+      f"{counts['created']} created, {counts['filled']} filled in")
+for problem in problems:
+    print(f"IMPORT note: {problem}")

@@ -299,10 +299,47 @@ adds to it until you decide otherwise.
    ```
 
    Then add primary IPs, interfaces, and tags. Node Ops confirms each node as
-   it lands.
+   it lands. To seed everything Node Ops already knows in one go, use
+   [`import-nodes`](#importing-playbook-nodes).
 4. **Let NetBox lead.** Once the inventory backend lands in Playbook, switch
    Node Ops to read from NetBox, then rerun `bootstrap --write` so provisioning
    results are written back. Until then, `--write` is not needed.
 
 Each step can be reversed: disabling the overlay returns Playbook to exactly
 how it runs today, and NetBox's data stays in its volumes.
+
+## Importing Playbook nodes
+
+`import-nodes` copies what Node Ops knows about each node into NetBox: device,
+type, role, platform, rack, interfaces, MAC and IP addresses, and the primary
+IPv4. Preview it first; a dry run rolls everything back:
+
+```bash
+scripts/netbox.sh import-nodes --owner <your NetBox username> --dry-run
+scripts/netbox.sh import-nodes --owner <your NetBox username>
+```
+
+- **Yours, not Playbook's.** The import runs as `--owner`. The changelog
+  shows that user, and every object is assigned to the Owner of the same
+  name. The `playbook` service account is not used, so read-only bootstrap is
+  enough.
+- **Cleaned first.** The Node Ops export is cleaned before import, and every
+  decision is printed so you can review it:
+  - Model and OS names are normalized.
+  - Missing MACs are derived from EUI-64 IPv6 addresses.
+  - Names that report the same hardware collapse to the newest one.
+  - Tailscale addresses and online status come from `tailscale status` on
+    the host.
+  - The primary IP is only ever an address actually seen on the node.
+
+  The result is kept in `.local/netbox/nodes.json`, which is gitignored.
+- **Fill-only.** Existing objects are matched by name. Only missing objects
+  are created and only empty fields are filled, so edits made in NetBox win,
+  and rerunning reports `0 created, 0 filled in`. An IP address that already
+  exists elsewhere is left alone and reported.
+- **Placement.** Nodes go into the site `Home` (`--site NAME` to change).
+  Names like `<prefix>-<word>-rack-<node>` go into a `<Word> rack`, created
+  19 inches wide unless you pass `--rack-width 10`.
+
+Imported devices are tagged `Playbook`. The import adds to NetBox only;
+Playbook's own inventory is unchanged.

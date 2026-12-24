@@ -30,6 +30,7 @@ ROLES = {
     "openwrt": ("Router", "4caf50"),
 }
 NODE_ROLE = ("Rack node", "2196f3")
+TAILNET_RANGES = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 counts = {"created": 0, "filled": 0}
 problems = []
 
@@ -137,7 +138,11 @@ def import_node(node, site, tag):
             network = ipaddress.ip_interface(address).network
             if network.prefixlen < network.max_prefixlen:
                 upsert(Prefix, {"prefix": str(network), "vrf": None}, status="active",
-                       description="Tailscale tailnet" if iname.startswith("tailscale") else "Seen on Playbook nodes")
+                       description="Seen on Playbook nodes")
+            # Tailscale addresses are host routes (/32, /128); record the tailnet range they come from.
+            tailnet = next((t for t in TAILNET_RANGES if ipaddress.ip_interface(address).ip in t), None)
+            if iname.startswith("tailscale") and tailnet:
+                upsert(Prefix, {"prefix": str(tailnet), "vrf": None}, status="active", description="Tailscale tailnet")
     if primary and primary.address.version == 4 and device.primary_ip4_id is None:
         device.snapshot()
         device.primary_ip4 = primary

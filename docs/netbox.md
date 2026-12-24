@@ -331,9 +331,10 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   - Tailscale addresses and online status come from `tailscale status` on
     the host.
   - The primary IP is only ever an address actually seen on the node.
-  - Address masks match the network they belong to: Tailscale addresses are
-    recorded as /10 (IPv4) and /48 (IPv6), the tailnet's ranges, and a node
-    known only by address takes the mask of a network seen on another node.
+  - Tailscale addresses are host addresses, as on `tailscale0` (/32 and
+    /128). The tailnet's ranges, 100.64.0.0/10 and fd7a:115c:a1e0::/48, are
+    recorded as prefixes. A node known only by address takes the mask of a
+    network seen on another node.
 
   The result is kept in `.local/netbox/nodes.json`, which is gitignored.
 - **Fill-only.** Existing objects are matched by name. Only missing objects

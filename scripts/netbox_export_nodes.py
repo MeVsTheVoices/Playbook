@@ -1,0 +1,108 @@
+"""Print Playbook's Node Ops inventory as JSON for scripts/netbox_import_nodes.py.
+
+Runs inside the portal container (read-only):
+  docker exec -i playbook-callback-site-1 python - < scripts/netbox_export_nodes.py
+Only inventory facts are emitted: names, groups, models, serials, interfaces and addresses.
+"""
+
+import glob
+import json
+import os
+import re
+
+from services.node_inventory import _latest_hardware_by_host, _node_ops_inventory_view
+
+REPORTS = os.path.join(os.environ.get("CALLBACK_APPDATA_DIR", "/data"), "node_reports")
+INTERFACE = re.compile(r"^(eth|en|wlan|wl|tailscale)\w*$")
+
+
+def latest_reports():
+    latest = {}
+    for path in glob.glob(os.path.join(REPORTS, "*.json")):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        name = str(data.get("hostname") or "")
+        if name and str(data.get("received_at", "")) >= str(latest.get(name, {}).get("received_at", "")):
+            latest[name] = data
+    return latest
+
+
+def lshw_networks(node, found):
+    if isinstance(node, dict):
+        if node.get("class") == "network" and node.get("serial"):
+            names = node.get("logicalname") or []
+            for name in [names] if isinstance(names, str) else names:
+                found[name] = node["serial"].lower()
+        for child in node.get("children") or []:
+            lshw_networks(child, found)
+    return found
+
+
+def interfaces(report):
+    macs = lshw_networks(report.get("lshw") or {}, {})
+    result = []
+    for line in str(report.get("network") or "").splitlines():
+        parts = line.split()
+        if len(parts) < 2 or not INTERFACE.match(parts[0]):
+            continue
+        addresses = [p for p in parts[2:] if "/" in p and not p.lower().startswith("fe80:")]
+        result.append({"name": parts[0], "up": parts[1] == "UP", "mac": macs.get(parts[0], ""),
+                       "addresses": addresses})
+    return result
+
+
+def memory_gib(report):
+    match = re.search(r"^Mem:\s+([\d.]+)(Gi|Mi)", str(report.get("memory") or ""), re.M)
+    if not match:
+        return None
+    value = float(match.group(1))
+    return round(value if match.group(2) == "Gi" else value / 1024, 1)
+
+
+def nvme(report):
+    for line in str(report.get("storage") or "").splitlines():
+        parts = line.split()
+        if parts and parts[0].startswith("nvme") and len(parts) >= 3 and parts[2] == "disk":
+            return f"{' '.join(parts[3:])} {parts[1]}".strip()
+    return ""
+
+
+def os_name(report):
+    match = re.search(r'^PRETTY_NAME="?([^"\n]+)', str(report.get("os_release") or ""), re.M)
+    return match.group(1) if match else ""
+
+
+def main():
+    reports = latest_reports()
+    # Hardware-check callbacks fill gaps for nodes whose reports lack lshw.
+    hardware = _latest_hardware_by_host()
+    nodes = []
+    for entry in _node_ops_inventory_view():
+        name = entry.get("name")
+        data = reports.get(name, {})
+        report = data.get("report") or {}
+        lshw = report.get("lshw") or {}
+        check = hardware.get(name) or {}
+        arch = re.search(r"Architecture:\s+(\S+)", str(report.get("cpu") or ""))
+        ram_mb = check.get("ram_mb") or 0
+        nodes.append({
+            "name": name,
+            "group": entry.get("group") or "",
+            "address": entry.get("address") or "",
+            "model": str(lshw.get("product") or check.get("model") or "").strip().strip("\"'"),
+            "vendor": str(lshw.get("vendor") or ""),
+            "serial": str(lshw.get("serial") or ""),
+            "architecture": arch.group(1) if arch else str(check.get("architecture") or ""),
+            "memory_gib": memory_gib(report) or (round(ram_mb / 1024, 1) if ram_mb else None),
+            "nvme": nvme(report) or ("present" if check.get("nvme") else ""),
+            "os": os_name(report),
+            "reported_at": str(data.get("received_at") or ""),
+            "interfaces": interfaces(report),
+        })
+    print(json.dumps(nodes, indent=1))
+
+
+main()

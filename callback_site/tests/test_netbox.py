@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -11,7 +12,8 @@ from test_support import app
 
 class NetBoxTests(unittest.TestCase):
     endpoint = "/api/nodes/netbox?node=lab-01.example"
-    env = {"NETBOX_URL": "https://netbox.example/inventory/", "NETBOX_API_TOKEN": "nbt_test.example"}
+    env = {"NETBOX_URL": "https://netbox.example/inventory/", "NETBOX_API_TOKEN": "nbt_test.example",
+           "NETBOX_ALLOW_HTTP": "", "NETBOX_PUBLIC_URL": ""}
 
     def test_selected_node_matches_devices_and_vms_without_using_upstream_links(self):
         requests = []
@@ -57,6 +59,45 @@ class NetBoxTests(unittest.TestCase):
         self.assertEqual(response.json, {"ok": True, "matches": [], "truncated": False})
         request = opener.return_value.open.call_args.args[0]
         self.assertEqual(request.get_header("Authorization"), "Token legacy-test")
+
+    def test_bundled_http_requires_opt_in_and_links_use_public_url(self):
+        bundled = {**self.env, "NETBOX_URL": "http://netbox:8080", "NETBOX_ALLOW_HTTP": "true",
+                   "NETBOX_PUBLIC_URL": "http://127.0.0.1:8000/"}
+        body = b'{"next":null,"results":[{"id":3,"name":"lab-01.example"}]}'
+        with patch.dict(os.environ, bundled), patch("services.netbox.build_opener") as opener:
+            opener.return_value.open.side_effect = lambda *a, **k: io.BytesIO(body)
+            response = app.test_client().get(self.endpoint)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["matches"][0]["url"], "http://127.0.0.1:8000/dcim/devices/3/")
+        self.assertTrue(opener.return_value.open.call_args.args[0].full_url.startswith("http://netbox:8080/api/"))
+        with patch.dict(os.environ, {**bundled, "NETBOX_PUBLIC_URL": "javascript:alert(1)"}), \
+                patch("services.netbox.build_opener") as opener:
+            response = app.test_client().get(self.endpoint)
+            self.assertEqual(response.status_code, 502)
+            self.assertIn("NETBOX_PUBLIC_URL", response.json["error"])
+            opener.assert_not_called()
+
+    def test_token_file_is_read_per_lookup_and_env_token_wins(self):
+        body = b'{"next":null,"results":[]}'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "api-token")
+            env = {**self.env, "NETBOX_API_TOKEN": "", "NETBOX_API_TOKEN_FILE": path}
+            with patch.dict(os.environ, env), patch("services.netbox.build_opener") as opener:
+                opener.return_value.open.side_effect = lambda *a, **k: io.BytesIO(body)
+                self.assertEqual(app.test_client().get(self.endpoint).status_code, 503)
+                with open(path, "w") as handle:
+                    handle.write("")
+                self.assertEqual(app.test_client().get(self.endpoint).status_code, 503)
+                for token in ("nbt_first.one", "nbt_rotated.two"):
+                    with open(path, "w") as handle:
+                        handle.write(token + "\n")
+                    self.assertEqual(app.test_client().get(self.endpoint).status_code, 200)
+                    request = opener.return_value.open.call_args.args[0]
+                    self.assertEqual(request.get_header("Authorization"), f"Bearer {token}")
+                with patch.dict(os.environ, {"NETBOX_API_TOKEN": "nbt_env.wins"}):
+                    app.test_client().get(self.endpoint)
+                request = opener.return_value.open.call_args.args[0]
+                self.assertEqual(request.get_header("Authorization"), "Bearer nbt_env.wins")
 
     def test_invalid_configuration_and_upstream_errors_are_explicit(self):
         with patch.dict(os.environ, {**self.env, "NETBOX_URL": "http://netbox.example"}), \

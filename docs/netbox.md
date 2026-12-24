@@ -1,0 +1,308 @@
+# Optional NetBox stack
+
+Playbook can run alongside a lean, self-hosted [NetBox](https://netboxlabs.com/docs/netbox/)
+and treat it as the source of truth for inventory. NetBox stays **optional**:
+without it Playbook behaves exactly as before, and you can add or remove the
+stack at any time without touching Playbook's own data.
+
+What you get when it is enabled:
+
+- **Node Ops → NetBox inventory** looks up the selected node among NetBox
+  devices and virtual machines and links straight to them.
+- A **`playbook` service account** with an object permission scoped to inventory
+  types: read-only by default, add/change when you opt in. Every change it makes
+  appears in NetBox's changelog under `playbook`.
+- **Change notifications**: an event rule notifies the *Playbook operators*
+  notification group whenever a device, VM, or IP address is created, updated,
+  or deleted, including changes Playbook makes.
+- **LDAP or SSO sign-in** for people (NetBox's built-in LDAP backend or
+  python-social-auth, for example OIDC through Authentik or Keycloak).
+
+## What it costs
+
+Measured on this repository's Docker Desktop host (4 CPUs, 2.6 GiB VM):
+
+| Service | Steady state | Limit (`.env` override) |
+| --- | --- | --- |
+| `netbox` (web, 1 worker) | ~310–360 MiB; first-boot migrations peak ~1.05 GiB | 1280 MiB (`NETBOX_WEB_MEMORY`) |
+| `netbox-worker` (background jobs, event rules) | ~180–265 MiB | 384 MiB (`NETBOX_WORKER_MEMORY`) |
+| `netbox-postgres` | ~65–120 MiB | 256 MiB (`NETBOX_POSTGRES_MEMORY`) |
+| `netbox-valkey` (queue and cache) | ~16–20 MiB | 96 MiB (`NETBOX_VALKEY_MEMORY`) |
+
+Budget roughly **600–800 MiB** steady and **1.5 GiB** for the first start. The first
+start applies every database migration and took about 17 minutes on this host; later
+starts take about a minute. If the web container is starved of memory during
+that first migration it does not crash, it just thrashes (a 768 MiB cap stalled
+for over 20 minutes), so keep `NETBOX_WEB_MEMORY` at 1280m or more.
+
+NetBox Labs' Kubernetes discovery (Diode and NetBox Assurance) is out of scope:
+it needs a much larger host (NetBox Labs lists 16 GB for non-production).
+
+## Enable
+
+1. Generate local secrets. They land in `.local/netbox/` (gitignored, mode
+   `0600`); existing files are never overwritten. This also creates `.local/netbox/portal/`, the
+   token directory the portal mounts, so run it before the first `up`.
+
+   ```sh
+   scripts/netbox.sh init
+   ```
+
+2. Add the overlay to `COMPOSE_FILE` in `.env`, keeping any overlays you
+   already use:
+
+   ```sh
+   COMPOSE_FILE=compose.yaml:compose.kubernetes.yaml:compose.netbox.yaml
+   ```
+
+3. Start NetBox and wait for it to become healthy. The first start migrates
+   the database (about 17 minutes on this host); the portal keeps running and
+   stays usable the whole time.
+
+   ```sh
+   docker compose up -d --wait --wait-timeout 1800 netbox netbox-worker
+   ```
+
+4. Create your own administrator:
+
+   ```sh
+   docker compose exec netbox /opt/netbox/netbox/manage.py createsuperuser
+   ```
+
+5. Create the Playbook service account, its permission, the notification rule,
+   and an API token. The token goes into `.local/netbox/portal/api-token`, which
+   the portal reads on each lookup; if the running portal cannot see the new
+   file, the helper recreates it:
+
+   ```sh
+   scripts/netbox.sh bootstrap
+   ```
+
+6. Add yourself to the **Playbook operators** notification group (NetBox
+   **Admin → Notification Groups**) if you want change notifications.
+
+Open NetBox at `NETBOX_PUBLIC_URL` (below). Node Ops now shows **Look up
+selected node** under **NetBox inventory**; until step 5 it says *Not
+configured*.
+
+The portal talks to NetBox over the private Compose network
+(`http://netbox:8080`, allowed by `NETBOX_ALLOW_HTTP=true`) and builds browser
+links from `NETBOX_PUBLIC_URL`. Playbook does not depend on NetBox to start: if
+NetBox is down, only the lookup reports that it cannot reach it. A
+`NETBOX_API_TOKEN` set in `.env` overrides the bootstrapped token file.
+
+### Where NetBox listens
+
+NetBox follows the dashboard's exposure. It binds to `CALLBACK_ADMIN_BIND`
+(default `127.0.0.1`) on port `8000`, and derives its browser URL and allowed
+host names from that address. With `CALLBACK_ADMIN_BIND=100.65.24.76` it is
+reachable at `http://100.65.24.76:8000/` from the tailnet with no extra
+settings. Override any piece in `.env`:
+
+```sh
+NETBOX_BIND=127.0.0.1                     # listen somewhere other than the dashboard
+NETBOX_PORT=8000
+NETBOX_PUBLIC_URL=https://netbox.tail00c2ce.ts.net   # e.g. behind tailscale serve
+NETBOX_ALLOWED_HOSTS=netbox localhost netbox.tail00c2ce.ts.net
+```
+
+If the dashboard binds `0.0.0.0`, set `NETBOX_BIND`, `NETBOX_PUBLIC_URL`, and
+`NETBOX_ALLOWED_HOSTS` explicitly; `0.0.0.0` is not a usable browser address,
+and NetBox rejects requests for host names it was not told about. Keep it off
+the LAN and never port-forward it.
+
+### Running from a separate deploy checkout
+
+When the Compose files come from a different checkout than the one holding
+`.env` and `.local/` (as on the NucBox, where `/home/jdizzle/Playbook-deploy`
+tracks `main` and `/home/jdizzle/Playbook` is the project directory), pass the
+project directory and absolute file paths to both Compose and the helper.
+Compose resolves `.local/...` and build contexts against the project
+directory, so build the portal image in the deploy checkout first:
+
+```sh
+D=/home/jdizzle/Playbook-deploy P=/home/jdizzle/Playbook
+export COMPOSE_FILE=$D/compose.yaml:$P/compose.kubernetes.yaml:$D/compose.netbox.yaml
+export PLAYBOOK_PROJECT_DIR=$P
+(cd "$D" && docker compose -f compose.yaml build callback-site)
+"$D/scripts/netbox.sh" init
+docker compose --project-directory "$P" up -d --no-build --wait --wait-timeout 1800
+docker compose --project-directory "$P" exec netbox /opt/netbox/netbox/manage.py createsuperuser
+"$D/scripts/netbox.sh" bootstrap
+```
+
+Keep that `COMPOSE_FILE` for later portal redeploys too, or the next `up`
+without the overlay will remove NetBox's containers (its volumes stay).
+
+To rehearse next to a live portal, use another `COMPOSE_PROJECT_NAME`, other
+`CALLBACK_PORT`/`CALLBACK_ADMIN_PORT` values, and an extra override file that
+renames the portal's data volume. `compose.yaml` pins it to
+`playbook_callback-site-data`, so without that both portals share live state:
+
+```yaml
+volumes:
+  callback-site-data:
+    name: playbook-rehearsal_callback-site-data
+```
+
+### Upgrades
+
+The image tag is pinned (`NETBOX_IMAGE_TAG`). To upgrade, take a backup
+(below), set the new tag in `.env`, and run the same `up -d --wait` command;
+NetBox applies migrations on start. Follow NetBox's release notes and do not
+skip major versions.
+
+## Disable or remove
+
+- **Pause:** `docker compose stop netbox netbox-worker netbox-postgres netbox-valkey`.
+- **Disable:** remove `compose.netbox.yaml` from `COMPOSE_FILE` and run
+  `docker compose up -d --remove-orphans`. NetBox's volumes are kept, so
+  re-enabling later brings your data back.
+- **Delete data:** with the overlay still enabled, run
+  `docker compose rm -sf netbox netbox-worker netbox-postgres netbox-valkey`,
+  then remove the volumes listed by `docker volume ls | grep netbox`. This is
+  irreversible; back up first (below).
+
+## Use an existing NetBox instead
+
+Leave `compose.netbox.yaml` out and set `NETBOX_URL` (HTTPS) and
+`NETBOX_API_TOKEN` in `.env`, as described in
+[Node Ops: NetBox inventory](../callback_site/README.md#node-ops-netbox-inventory).
+Create the token for a dedicated user with the permissions described next.
+
+## The Playbook service account
+
+`scripts/netbox.sh bootstrap` is safe to rerun. Each run:
+
+- ensures a `playbook` user exists, active, non-superuser, with no usable
+  password (it can only authenticate by token);
+- sets the **Playbook inventory** object permission for that user on devices,
+  VMs, sites, locations, racks, roles, types, manufacturers, platforms,
+  interfaces, MAC and IP addresses, prefixes, VLANs, services, clusters, tags,
+  and tenants;
+- revokes the previous Playbook token and writes a new one into
+  `.local/netbox/portal/api-token`, then checks that the running portal sees
+  it (recreating the portal if not).
+
+By default the permission and token are **view-only**. When Playbook starts
+pushing changes into NetBox, rerun with:
+
+```sh
+scripts/netbox.sh bootstrap --write
+```
+
+That grants `add` and `change` and enables writes on the token. Delete is
+deliberately not granted: retiring an object should be a human decision in
+NetBox. Running `bootstrap` again without `--write` takes write access away.
+To broaden or narrow scope, edit the permission in NetBox under
+**Admin → Permissions**; the next `bootstrap` run resets it to the list above.
+
+## Notifications and subscriptions
+
+NetBox notifies people in two ways, and both work here:
+
+- **Subscriptions:** anyone can open an object and choose **Subscribe**, and
+  then gets a notification whenever that object changes.
+- **Event rules:** `bootstrap` creates **Playbook inventory changes**, which
+  sends a notification to the **Playbook operators** group for every create,
+  update, or delete of a device, VM, or IP address. Add people, or an
+  LDAP-mirrored group, to that group under **Admin → Notification Groups**.
+  The group starts empty, so nobody is notified until you add someone.
+
+Notifications appear under the bell icon in NetBox. The same event rule can
+also call a webhook or run a script, for example to post to chat or to call
+back into Playbook later.
+
+## LDAP and SSO
+
+Copy [deployments/netbox/auth.env.example](../deployments/netbox/auth.env.example)
+to `.local/netbox/auth.env`, keep one of its two blocks, fill it in, and
+recreate NetBox:
+
+```sh
+install -m 600 deployments/netbox/auth.env.example .local/netbox/auth.env
+"${EDITOR:-vi}" .local/netbox/auth.env
+docker compose up -d netbox netbox-worker
+```
+
+- **LDAP:** NetBox binds as `AUTH_LDAP_BIND_DN`, finds the user under
+  `AUTH_LDAP_USER_SEARCH_BASEDN`, then checks their password. Membership of
+  `AUTH_LDAP_REQUIRE_GROUP_DN` is required to sign in; the admin DN grants staff
+  and superuser. With `AUTH_LDAP_MIRROR_GROUPS=true`, LDAP groups become NetBox
+  groups, which you can grant object permissions or add to notification groups.
+  Prefer `ldaps://`, or set `AUTH_LDAP_START_TLS=true` with `ldap://`.
+- **OIDC:** register NetBox with your identity provider using the callback URL
+  `<NETBOX_PUBLIC_URL>/oauth/complete/oidc/`, then fill in the OIDC block.
+  python-social-auth also supports GitHub, GitLab, Google, Entra ID, Okta, and
+  Keycloak; see NetBox's
+  [authentication docs](https://netboxlabs.com/docs/netbox/features/authentication-permissions/).
+
+Local NetBox accounts, including the administrator you created, keep working.
+Playbook's own dashboard login is separate and unchanged.
+
+## Backups
+
+NetBox's data lives in the Compose project's `netbox-postgres` and
+`netbox-media` volumes. A database dump is enough for most restores:
+
+```sh
+docker compose exec -T netbox-postgres pg_dump -U netbox -Fc netbox > netbox-$(date +%F).dump
+```
+
+Keep `.local/netbox/netbox.env` with the dump: its `API_TOKEN_PEPPER_1` is
+needed for existing API tokens to keep working after a restore.
+
+## Speaking NetBox
+
+Playbook is moving toward NetBox's vocabulary so that inventory can later come
+from NetBox instead of Playbook's own files, without reworking every page. The
+mapping Playbook follows:
+
+| Playbook | NetBox |
+| --- | --- |
+| Node (Pi, x64 host) | Device (`dcim.device`); a VM is a Virtual Machine |
+| Board (`pi5`, `pi4`, `x64`, ...) | Device type, with a manufacturer |
+| Node purpose (K3s server, agent, toolkit) | Device role |
+| Rack / location | Site, location, rack |
+| Node address, tailnet IP | IP address; the main one is the device's primary IP |
+| Network interface, MAC | Interface, MAC address |
+| OS image | Platform |
+| K3s cluster | Cluster (`virtualization.cluster`) |
+| Labels and module flags | Tags |
+| Ad hoc notes | Journal entries |
+
+Today Playbook only reads from NetBox. The next step is an inventory backend
+interface inside the portal, with Playbook's current files and NetBox as two
+implementations; once NetBox is enabled and trusted, Node Ops can read nodes
+from it, then write provisioning results back through the `--write` service
+account.
+
+## Migrating in over time
+
+Nothing has to move at once. Playbook keeps its own inventory, and NetBox only
+adds to it until you decide otherwise.
+
+1. **Run alongside (read-only).** Enable the stack and bootstrap without
+   `--write`. Playbook behaves as before; Node Ops gains the lookup.
+2. **Model the basics in NetBox.** Create a site, the manufacturers and device
+   types for your boards, and roles for node purposes, following the table
+   above.
+3. **Add nodes as you touch them.** Use the node's Playbook name as the NetBox
+   device name; the lookup matches names exactly (ignoring case), and that is
+   how the two are tied together. One node at a time through the UI is fine.
+   For a batch, use **Devices → Import** with CSV:
+
+   ```csv
+   name,role,manufacturer,device_type,site,status
+   pi5-01,Rack node,Raspberry Pi,Pi 5,Lab,active
+   pi5-02,Rack node,Raspberry Pi,Pi 5,Lab,active
+   ```
+
+   Then add primary IPs, interfaces, and tags. Node Ops confirms each node as
+   it lands.
+4. **Let NetBox lead.** Once the inventory backend lands in Playbook, switch
+   Node Ops to read from NetBox, then rerun `bootstrap --write` so provisioning
+   results are written back. Until then, `--write` is not needed.
+
+Each step can be reversed: disabling the overlay returns Playbook to exactly
+how it runs today, and NetBox's data stays in its volumes.

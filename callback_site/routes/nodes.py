@@ -80,7 +80,7 @@ def register_node_routes(app: Any) -> None:
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,253}", name):
             return jsonify(ok=False, error="A valid node name is required."), 400
         if not netbox.configured():
-            return jsonify(ok=False, error="NetBox requires NETBOX_URL and NETBOX_API_TOKEN."), 503
+            return jsonify(ok=False, error="NetBox requires NETBOX_URL and NETBOX_API_TOKEN (or NETBOX_API_TOKEN_FILE)."), 503
         try:
             return jsonify(ok=True, **netbox.lookup(name))
         except netbox.NetBoxError as exc:

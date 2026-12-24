@@ -23,6 +23,7 @@ import subprocess
 import sys
 
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
+TAILNET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 
 def in_tailnet(address):
@@ -129,6 +130,10 @@ def main():
             continue
         kept.append(node)
 
+    seen_networks = {ipaddress.ip_interface(a).network for n in kept for i in n["interfaces"]
+                     if not i["name"].startswith("tailscale") for a in i["addresses"]}
+    seen_networks = {n for n in seen_networks if n.prefixlen < n.max_prefixlen}
+
     for node in kept:
         name = node["name"]
         had_tailscale = any(i["name"].startswith("tailscale") for i in node["interfaces"])
@@ -136,7 +141,9 @@ def main():
             peer = find_peer(peers, name)
             node["interfaces"] = [i for i in node["interfaces"] if not i["name"].startswith("tailscale")]
             if peer:
-                addresses = [f"{ip}/{32 if ':' not in ip else 128}" for ip in peer.get("TailscaleIPs") or []]
+                # Masks follow the tailnet's ranges, the networks these addresses belong to.
+                addresses = [f"{ip}/{TAILNET.prefixlen if ':' not in ip else TAILNET6.prefixlen}"
+                             for ip in peer.get("TailscaleIPs") or []]
                 node["interfaces"].append({"name": "tailscale0", "up": bool(peer.get("Online")), "mac": "",
                                            "addresses": addresses})
                 if not peer.get("Online"):
@@ -156,9 +163,12 @@ def main():
             note(name, f"Node Ops address {address} is stale; using tailnet address {current or 'none'}")
         elif address and not node["interfaces"]:
             # No node report: the Node Ops address is the only address known.
-            node["interfaces"] = [{"name": "mgmt", "up": True, "mac": "", "addresses": [f"{address}/32"],
+            # The mask comes from a network seen on another node, when there is one.
+            ip = ipaddress.ip_address(address)
+            prefixlen = next((n.prefixlen for n in seen_networks if ip in n), ip.max_prefixlen)
+            node["interfaces"] = [{"name": "mgmt", "up": True, "mac": "", "addresses": [f"{address}/{prefixlen}"],
                                    "virtual": True}]
-            node["primary"] = f"{address}/32"
+            node["primary"] = f"{address}/{prefixlen}"
         else:
             wired = [a for i in node["interfaces"] if i["up"] and not i["name"].startswith("tailscale")
                      for a in i["addresses"] if ":" not in a]

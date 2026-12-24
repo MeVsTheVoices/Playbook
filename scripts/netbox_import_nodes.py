@@ -105,6 +105,13 @@ def import_node(node, site, tag):
     interface_type = ContentType.objects.get_for_model(Interface)
     for spec in node.get("interfaces") or []:
         iname = spec["name"]
+        hosts = [str(ipaddress.ip_interface(a).ip) for a in spec.get("addresses") or []]
+        on_device = [IPAddress.objects.filter(address__net_host=h, interface__device=device).first() for h in hosts]
+        if spec.get("virtual") and hosts and all(on_device):
+            # A placeholder for a node without a report, already modeled on a real interface.
+            if node.get("primary") in spec["addresses"]:
+                primary = on_device[spec["addresses"].index(node["primary"])]
+            continue
         kind = "virtual" if spec.get("virtual") or iname.startswith("tailscale") else \
             "other-wireless" if iname.startswith(("wlan", "wl")) else "1000base-t"
         iface = upsert(Interface, {"device": device, "name": iname}, type=kind)
@@ -121,18 +128,16 @@ def import_node(node, site, tag):
             host = str(ipaddress.ip_interface(address).ip)
             existing = IPAddress.objects.filter(address__net_host=host, vrf=None).first()
             if existing and (existing.assigned_object_type_id, existing.assigned_object_id) != (interface_type.pk, iface.pk):
-                problems.append(f"{name}: {address} already exists elsewhere in NetBox; left as is")
-                continue
+                if getattr(existing.assigned_object, "device_id", None) != device.pk:
+                    problems.append(f"{name}: {address} already exists elsewhere in NetBox; left as is")
+                    continue
             ip = existing or save(IPAddress(address=address, assigned_object=iface, status="active"), True)
             if address == node.get("primary"):
                 primary = ip
             network = ipaddress.ip_interface(address).network
-            if network.version == 4 and network.prefixlen < 32:
+            if network.prefixlen < network.max_prefixlen:
                 upsert(Prefix, {"prefix": str(network), "vrf": None}, status="active",
-                       description="Seen on Playbook nodes")
-    if any(":" not in i and ipaddress.ip_interface(i).ip in ipaddress.ip_network("100.64.0.0/10")
-           for s in node.get("interfaces") or [] for i in s.get("addresses") or []):
-        upsert(Prefix, {"prefix": "100.64.0.0/10", "vrf": None}, status="active", description="Tailscale tailnet")
+                       description="Tailscale tailnet" if iname.startswith("tailscale") else "Seen on Playbook nodes")
     if primary and primary.address.version == 4 and device.primary_ip4_id is None:
         device.snapshot()
         device.primary_ip4 = primary

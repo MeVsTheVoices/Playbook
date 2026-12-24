@@ -45,13 +45,13 @@ class NetBoxCleanNodesTests(unittest.TestCase):
         cleaned = self.run_clean([
             node("lab-rack-a", "2026-01-01", [dict(tail), dict(eth)], address="100.64.0.9"),
             node("lab-rack-b", "2026-01-01", [dict(tail), dict(eth)], address="hostname.example"),
-            node("lab-router", "", [], address="198.51.100.1", group="openwrt"),
+            node("lab-router", "", [], address="192.0.2.1", group="openwrt"),
         ], {"lab-rack-a": {"TailscaleIPs": ["100.64.0.10"], "Online": True}})
         a, b, router = cleaned["lab-rack-a"], cleaned["lab-rack-b"], cleaned["lab-router"]
-        self.assertEqual((a["status"], a["primary"], a["rack"]), ("active", "100.64.0.10/32", "Lab rack"))
+        self.assertEqual((a["status"], a["primary"], a["rack"]), ("active", "100.64.0.10/10", "Lab rack"))
         self.assertEqual((b["status"], b["primary"]), ("offline", "192.0.2.5/24"))
         self.assertEqual([i["name"] for i in b["interfaces"]], ["eth0"])
-        self.assertEqual((router["primary"], router["os"], router["rack"]), ("198.51.100.1/32", "OpenWrt", ""))
+        self.assertEqual((router["primary"], router["os"], router["rack"]), ("192.0.2.1/24", "OpenWrt", ""))
 
 
 if __name__ == "__main__":

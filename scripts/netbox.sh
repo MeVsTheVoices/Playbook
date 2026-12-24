@@ -3,7 +3,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIR="$ROOT/.local/netbox"
+# Where .env and .local/ live; set it when the Compose files come from another checkout.
+PROJECT_DIR="$(cd "${PLAYBOOK_PROJECT_DIR:-$ROOT}" && pwd)"
+DIR="$PROJECT_DIR/.local/netbox"
+
+compose() { docker compose --project-directory "$PROJECT_DIR" "$@"; }
 
 usage() {
   cat <<'EOF'
@@ -12,11 +16,13 @@ Usage: scripts/netbox.sh init
 
 init       Create local NetBox secrets under .local/netbox/ (existing files are kept).
 bootstrap  Create or update the "playbook" NetBox service account and its object
-           permission, issue a fresh API token into .local/netbox/playbook.env,
-           and recreate the portal (if running) so it picks the token up.
+           permission and issue a fresh API token into .local/netbox/portal/api-token,
+           which the portal reads on its next lookup.
            Read-only by default; --write also grants add/change on inventory objects.
 
-Run bootstrap with the same COMPOSE_FILE (or -f flags via COMPOSE_FILE) that runs the stack.
+Secrets live in $PLAYBOOK_PROJECT_DIR/.local/netbox (default: this checkout). Run bootstrap
+with the same COMPOSE_FILE that runs the stack; use absolute paths when the files come
+from more than one checkout.
 EOF
 }
 
@@ -56,6 +62,9 @@ init() {
     "API_TOKEN_PEPPER_1=$(secret 32)" \
     "DB_PASSWORD=$db" \
     "REDIS_PASSWORD=$redis"
+  # The portal bind-mounts this directory, so it must exist before the stack starts.
+  mkdir -p "$DIR/portal"
+  [[ -e "$DIR/portal/api-token" ]] || : >"$DIR/portal/api-token"
 }
 
 bootstrap() {
@@ -65,21 +74,26 @@ bootstrap() {
     --write) access=write ;;
     *) usage >&2; exit 2 ;;
   esac
-  cd "$ROOT"
   umask 077
   mkdir -p "$DIR"
   local token
-  token="$(docker compose exec -T -e PLAYBOOK_ACCESS="$access" netbox \
+  token="$(compose exec -T -e PLAYBOOK_ACCESS="$access" netbox \
     /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell \
     <"$ROOT/scripts/netbox_bootstrap.py" | sed -n 's/^PLAYBOOK_TOKEN=//p' | tail -n 1)"
   [[ -n "$token" ]] || { echo "NetBox did not return a token; see the output above." >&2; exit 1; }
-  printf 'NETBOX_API_TOKEN=%s\n' "$token" >"$DIR/playbook.env.tmp"
-  mv "$DIR/playbook.env.tmp" "$DIR/playbook.env"
-  echo "Wrote $DIR/playbook.env ($access access)."
-  if [[ -n "$(docker compose ps --status running -q callback-site)" ]]; then
-    docker compose up -d --no-build --no-deps callback-site
-  else
-    echo "callback-site is not running; it will read the token when it starts."
+  mkdir -p "$DIR/portal"
+  # Rewrite in place: Docker Desktop does not pass a renamed-over file through a bind mount.
+  printf '%s\n' "$token" >"$DIR/portal/api-token"
+  echo "Wrote $DIR/portal/api-token ($access access)."
+  if [[ -n "$(compose ps --status running -q callback-site)" ]]; then
+    local seen
+    seen="$(compose exec -T callback-site cat /run/netbox/api-token 2>/dev/null || true)"
+    if [[ "$seen" == "$token" ]]; then
+      echo "The running portal already sees the new token."
+    else
+      echo "The running portal does not see the new token; recreating it."
+      compose up -d --no-build --no-deps --force-recreate callback-site
+    fi
   fi
 }
 

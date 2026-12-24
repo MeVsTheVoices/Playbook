@@ -41,7 +41,8 @@ it needs a much larger host (NetBox Labs lists 16 GB for non-production).
 ## Enable
 
 1. Generate local secrets. They land in `.local/netbox/` (gitignored, mode
-   `0600`); existing files are never overwritten.
+   `0600`); existing files are never overwritten. This also creates `.local/netbox/portal/`, the
+   token directory the portal mounts, so run it before the first `up`.
 
    ```sh
    scripts/netbox.sh init
@@ -54,7 +55,9 @@ it needs a much larger host (NetBox Labs lists 16 GB for non-production).
    COMPOSE_FILE=compose.yaml:compose.kubernetes.yaml:compose.netbox.yaml
    ```
 
-3. Start NetBox and wait for it to become healthy (the first start is slow):
+3. Start NetBox and wait for it to become healthy. The first start migrates
+   the database (about 17 minutes on this host); the portal keeps running and
+   stays usable the whole time.
 
    ```sh
    docker compose up -d --wait --wait-timeout 1800 netbox netbox-worker
@@ -67,33 +70,87 @@ it needs a much larger host (NetBox Labs lists 16 GB for non-production).
    ```
 
 5. Create the Playbook service account, its permission, the notification rule,
-   and an API token, then recreate the portal so it picks the token up:
+   and an API token. The token goes into `.local/netbox/portal/api-token`, which
+   the portal reads on each lookup; if the running portal cannot see the new
+   file, the helper recreates it:
 
    ```sh
    scripts/netbox.sh bootstrap
    ```
 
-Open NetBox at <http://127.0.0.1:8000/>. Node Ops now shows **Look up
-selected node** under **NetBox inventory**.
+6. Add yourself to the **Playbook operators** notification group (NetBox
+   **Admin → Notification Groups**) if you want change notifications.
+
+Open NetBox at `NETBOX_PUBLIC_URL` (below). Node Ops now shows **Look up
+selected node** under **NetBox inventory**; until step 5 it says *Not
+configured*.
 
 The portal talks to NetBox over the private Compose network
 (`http://netbox:8080`, allowed by `NETBOX_ALLOW_HTTP=true`) and builds browser
 links from `NETBOX_PUBLIC_URL`. Playbook does not depend on NetBox to start: if
-NetBox is down, only the lookup reports that it cannot reach it.
+NetBox is down, only the lookup reports that it cannot reach it. A
+`NETBOX_API_TOKEN` set in `.env` overrides the bootstrapped token file.
 
-### Reach NetBox from the tailnet
+### Where NetBox listens
 
-NetBox binds to `127.0.0.1:8000` by default. To use it from other machines, set
-these in `.env` and recreate both `netbox` and `callback-site`:
+NetBox follows the dashboard's exposure. It binds to `CALLBACK_ADMIN_BIND`
+(default `127.0.0.1`) on port `8000`, and derives its browser URL and allowed
+host names from that address. With `CALLBACK_ADMIN_BIND=100.65.24.76` it is
+reachable at `http://100.65.24.76:8000/` from the tailnet with no extra
+settings. Override any piece in `.env`:
 
 ```sh
-NETBOX_BIND=100.65.24.76            # this host's tailnet IP
-NETBOX_PUBLIC_URL=http://100.65.24.76:8000
-NETBOX_ALLOWED_HOSTS=netbox localhost 100.65.24.76
+NETBOX_BIND=127.0.0.1                     # listen somewhere other than the dashboard
+NETBOX_PORT=8000
+NETBOX_PUBLIC_URL=https://netbox.tail00c2ce.ts.net   # e.g. behind tailscale serve
+NETBOX_ALLOWED_HOSTS=netbox localhost netbox.tail00c2ce.ts.net
 ```
 
-Keep it off the LAN and never port-forward it. For HTTPS, put it behind
-`tailscale serve` or a reverse proxy and use that URL for `NETBOX_PUBLIC_URL`.
+If the dashboard binds `0.0.0.0`, set `NETBOX_BIND`, `NETBOX_PUBLIC_URL`, and
+`NETBOX_ALLOWED_HOSTS` explicitly; `0.0.0.0` is not a usable browser address,
+and NetBox rejects requests for host names it was not told about. Keep it off
+the LAN and never port-forward it.
+
+### Running from a separate deploy checkout
+
+When the Compose files come from a different checkout than the one holding
+`.env` and `.local/` (as on the NucBox, where `/home/jdizzle/Playbook-deploy`
+tracks `main` and `/home/jdizzle/Playbook` is the project directory), pass the
+project directory and absolute file paths to both Compose and the helper.
+Compose resolves `.local/...` and build contexts against the project
+directory, so build the portal image in the deploy checkout first:
+
+```sh
+D=/home/jdizzle/Playbook-deploy P=/home/jdizzle/Playbook
+export COMPOSE_FILE=$D/compose.yaml:$P/compose.kubernetes.yaml:$D/compose.netbox.yaml
+export PLAYBOOK_PROJECT_DIR=$P
+(cd "$D" && docker compose -f compose.yaml build callback-site)
+"$D/scripts/netbox.sh" init
+docker compose --project-directory "$P" up -d --no-build --wait --wait-timeout 1800
+docker compose --project-directory "$P" exec netbox /opt/netbox/netbox/manage.py createsuperuser
+"$D/scripts/netbox.sh" bootstrap
+```
+
+Keep that `COMPOSE_FILE` for later portal redeploys too, or the next `up`
+without the overlay will remove NetBox's containers (its volumes stay).
+
+To rehearse next to a live portal, use another `COMPOSE_PROJECT_NAME`, other
+`CALLBACK_PORT`/`CALLBACK_ADMIN_PORT` values, and an extra override file that
+renames the portal's data volume. `compose.yaml` pins it to
+`playbook_callback-site-data`, so without that both portals share live state:
+
+```yaml
+volumes:
+  callback-site-data:
+    name: playbook-rehearsal_callback-site-data
+```
+
+### Upgrades
+
+The image tag is pinned (`NETBOX_IMAGE_TAG`). To upgrade, take a backup
+(below), set the new tag in `.env`, and run the same `up -d --wait` command;
+NetBox applies migrations on start. Follow NetBox's release notes and do not
+skip major versions.
 
 ## Disable or remove
 
@@ -123,8 +180,9 @@ Create the token for a dedicated user with the permissions described next.
   VMs, sites, locations, racks, roles, types, manufacturers, platforms,
   interfaces, MAC and IP addresses, prefixes, VLANs, services, clusters, tags,
   and tenants;
-- revokes the previous Playbook token and issues a new one into
-  `.local/netbox/playbook.env`.
+- revokes the previous Playbook token and writes a new one into
+  `.local/netbox/portal/api-token`, then checks that the running portal sees
+  it (recreating the portal if not).
 
 By default the permission and token are **view-only**. When Playbook starts
 pushing changes into NetBox, rerun with:
@@ -218,3 +276,33 @@ interface inside the portal, with Playbook's current files and NetBox as two
 implementations; once NetBox is enabled and trusted, Node Ops can read nodes
 from it, then write provisioning results back through the `--write` service
 account.
+
+## Migrating in over time
+
+Nothing has to move at once. Playbook keeps its own inventory, and NetBox only
+adds to it until you decide otherwise.
+
+1. **Run alongside (read-only).** Enable the stack and bootstrap without
+   `--write`. Playbook behaves as before; Node Ops gains the lookup.
+2. **Model the basics in NetBox.** Create a site, the manufacturers and device
+   types for your boards, and roles for node purposes, following the table
+   above.
+3. **Add nodes as you touch them.** Use the node's Playbook name as the NetBox
+   device name; the lookup matches names exactly (ignoring case), and that is
+   how the two are tied together. One node at a time through the UI is fine.
+   For a batch, use **Devices → Import** with CSV:
+
+   ```csv
+   name,role,manufacturer,device_type,site,status
+   pi5-01,Rack node,Raspberry Pi,Pi 5,Lab,active
+   pi5-02,Rack node,Raspberry Pi,Pi 5,Lab,active
+   ```
+
+   Then add primary IPs, interfaces, and tags. Node Ops confirms each node as
+   it lands.
+4. **Let NetBox lead.** Once the inventory backend lands in Playbook, switch
+   Node Ops to read from NetBox, then rerun `bootstrap --write` so provisioning
+   results are written back. Until then, `--write` is not needed.
+
+Each step can be reversed: disabling the overlay returns Playbook to exactly
+how it runs today, and NetBox's data stays in its volumes.

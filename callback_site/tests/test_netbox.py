@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -75,6 +76,28 @@ class NetBoxTests(unittest.TestCase):
             self.assertEqual(response.status_code, 502)
             self.assertIn("NETBOX_PUBLIC_URL", response.json["error"])
             opener.assert_not_called()
+
+    def test_token_file_is_read_per_lookup_and_env_token_wins(self):
+        body = b'{"next":null,"results":[]}'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "api-token")
+            env = {**self.env, "NETBOX_API_TOKEN": "", "NETBOX_API_TOKEN_FILE": path}
+            with patch.dict(os.environ, env), patch("services.netbox.build_opener") as opener:
+                opener.return_value.open.side_effect = lambda *a, **k: io.BytesIO(body)
+                self.assertEqual(app.test_client().get(self.endpoint).status_code, 503)
+                with open(path, "w") as handle:
+                    handle.write("")
+                self.assertEqual(app.test_client().get(self.endpoint).status_code, 503)
+                for token in ("nbt_first.one", "nbt_rotated.two"):
+                    with open(path, "w") as handle:
+                        handle.write(token + "\n")
+                    self.assertEqual(app.test_client().get(self.endpoint).status_code, 200)
+                    request = opener.return_value.open.call_args.args[0]
+                    self.assertEqual(request.get_header("Authorization"), f"Bearer {token}")
+                with patch.dict(os.environ, {"NETBOX_API_TOKEN": "nbt_env.wins"}):
+                    app.test_client().get(self.endpoint)
+                request = opener.return_value.open.call_args.args[0]
+                self.assertEqual(request.get_header("Authorization"), "Bearer nbt_env.wins")
 
     def test_invalid_configuration_and_upstream_errors_are_explicit(self):
         with patch.dict(os.environ, {**self.env, "NETBOX_URL": "http://netbox.example"}), \

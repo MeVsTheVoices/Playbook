@@ -17,8 +17,21 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _token() -> str:
+    token = os.environ.get("NETBOX_API_TOKEN", "").strip()
+    path = os.environ.get("NETBOX_API_TOKEN_FILE", "").strip()
+    if token or not path:
+        return token
+    # Read on every call so a rotated token works without restarting the portal.
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return ""
+
+
 def configured() -> bool:
-    return all(os.environ.get(key, "").strip() for key in ("NETBOX_URL", "NETBOX_API_TOKEN"))
+    return bool(os.environ.get("NETBOX_URL", "").strip() and _token())
 
 
 def _read_page(base: str, path: str, token: str, name: str) -> dict:
@@ -77,7 +90,7 @@ def lookup(name: str) -> dict:
     base = _base_url("NETBOX_URL", schemes)
     # NETBOX_URL may be a Docker-internal name; links must open in the operator's browser.
     public = _base_url("NETBOX_PUBLIC_URL", schemes) if os.environ.get("NETBOX_PUBLIC_URL", "").strip() else base
-    token = os.environ.get("NETBOX_API_TOKEN", "").strip()
+    token = _token()
     if not re.fullmatch(r"[!-~]{1,512}", token):
         raise NetBoxError("NETBOX_API_TOKEN must contain only printable ASCII without spaces.")
 

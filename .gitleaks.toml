@@ -39,8 +39,3 @@ secretGroup = 1
 description = "Explicit historical redaction marker"
 regexTarget = "secret"
 regexes = ['''^REDACTED$''']
-
-[[rules.allowlists]]
-description = "Compose !reset tag removes an inherited value; it is not a credential"
-regexTarget = "secret"
-regexes = ['''^!reset$''']

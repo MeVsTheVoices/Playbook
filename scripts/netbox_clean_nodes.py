@@ -23,7 +23,6 @@ import subprocess
 import sys
 
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
-TAILNET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 
 def in_tailnet(address):
@@ -141,9 +140,8 @@ def main():
             peer = find_peer(peers, name)
             node["interfaces"] = [i for i in node["interfaces"] if not i["name"].startswith("tailscale")]
             if peer:
-                # Masks follow the tailnet's ranges, the networks these addresses belong to.
-                addresses = [f"{ip}/{TAILNET.prefixlen if ':' not in ip else TAILNET6.prefixlen}"
-                             for ip in peer.get("TailscaleIPs") or []]
+                # tailscale0 carries host addresses; the tailnet ranges become prefixes on import.
+                addresses = [f"{ip}/{32 if ':' not in ip else 128}" for ip in peer.get("TailscaleIPs") or []]
                 node["interfaces"].append({"name": "tailscale0", "up": bool(peer.get("Online")), "mac": "",
                                            "addresses": addresses})
                 if not peer.get("Online"):

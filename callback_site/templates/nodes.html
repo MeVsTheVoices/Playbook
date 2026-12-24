@@ -175,6 +175,17 @@
                 </table>
               </div>
             </div>
+            <details class="profile-specific" id="node-netbox">
+              <summary>NetBox inventory</summary>
+              <p class="module-hint">Look up devices and virtual machines matching the selected node's name. This does not change either inventory.</p>
+              {% if netbox_configured %}
+              <button id="node-netbox-read" type="button" class="secondary">Look up selected node</button>
+              <p id="node-netbox-status" class="module-hint" role="status">Select a node, then run a lookup.</p>
+              <ul id="node-netbox-matches"></ul>
+              {% else %}
+              <p class="module-hint">Not configured. Set NETBOX_URL and NETBOX_API_TOKEN in the portal's environment.</p>
+              {% endif %}
+            </details>
             <div id="node-network-slot" hidden>
               <details class="profile-specific" id="node-network">
                 <summary>🌐 Live network facts</summary>
@@ -360,6 +371,7 @@
     <script src="{{ url_for('static', filename='nodes/tailscale.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/state.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/network.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='nodes/netbox.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/longhorn_disks.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/module_config.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/module_presets.js') }}" defer></script>

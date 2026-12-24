@@ -5,6 +5,7 @@ toggleBtn.addEventListener("click", () => {
 
 provisionNode.addEventListener("change", () => {
   resetNodeNetwork();
+  resetNodeNetBox();
   renderModuleSection();
   renderOpenwrtHosts();
   loadLiveConfig();

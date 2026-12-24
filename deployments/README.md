@@ -14,6 +14,7 @@ security and deployment instructions:
 - [Ollama](ollama/README.md): a CPU-only local model server.
 - [Homarr](homarr/README.md): an optional dashboard with an explicit Servarr integration action.
 - [Secondary callback site](callback-site/README.md): a dedicated, tailnet-only node callback receiver.
+- [NetBox](../docs/netbox.md): optional Compose overlay; this directory holds its LDAP/SSO example.
 
 Rendered manifests, Helm chart caches and the Servarr local `.secrets/`
 directory are ignored. Never commit credentials; check ignore rules for any

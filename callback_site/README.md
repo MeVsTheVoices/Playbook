@@ -147,7 +147,10 @@ Select a node under **Module Configuration**, expand **NetBox inventory**,
 and choose **Look up selected node**. The portal looks for exact,
 case-insensitive name matches among NetBox devices and virtual machines and
 links each result with its status, site, and primary IP when available.
-This does not enroll nodes or write to NetBox.
+This does not enroll nodes or write to NetBox. To run NetBox next to the
+portal instead of pointing at an existing one, use the optional
+`compose.netbox.yaml` overlay described in the [NetBox guide](../docs/netbox.md);
+it configures the URL and token below for you.
 
 In the portal's local `.env` for Docker Compose (or the process environment
 for other runtimes), set `NETBOX_URL` to the canonical HTTPS base URL reachable

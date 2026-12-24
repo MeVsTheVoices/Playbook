@@ -53,20 +53,31 @@ def _text(record: dict, key: str, field: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def lookup(name: str) -> dict:
-    base = os.environ.get("NETBOX_URL", "").strip().rstrip("/")
-    token = os.environ.get("NETBOX_API_TOKEN", "").strip()
+def _base_url(key: str, schemes: tuple[str, ...]) -> str:
+    base = os.environ.get(key, "").strip().rstrip("/")
     try:
         url = urlsplit(base)
         valid_url = (
-            url.scheme == "https" and url.hostname and url.port != 0
+            url.scheme in schemes and url.hostname and url.port != 0
             and url.username is None and not url.query and not url.fragment
             and not re.search(r"[\s\\?#]", base)
         )
     except ValueError:
         valid_url = False
     if not valid_url:
-        raise NetBoxError("NETBOX_URL must be an HTTPS URL without credentials, a query, or a fragment.")
+        kind = "an HTTP(S)" if "http" in schemes else "an HTTPS"
+        raise NetBoxError(f"{key} must be {kind} URL without credentials, a query, or a fragment.")
+    return base
+
+
+def lookup(name: str) -> dict:
+    # Plain HTTP is only for the bundled NetBox on the private Compose network.
+    allow_http = os.environ.get("NETBOX_ALLOW_HTTP", "").strip().lower() in {"1", "true", "yes", "on"}
+    schemes = ("https", "http") if allow_http else ("https",)
+    base = _base_url("NETBOX_URL", schemes)
+    # NETBOX_URL may be a Docker-internal name; links must open in the operator's browser.
+    public = _base_url("NETBOX_PUBLIC_URL", schemes) if os.environ.get("NETBOX_PUBLIC_URL", "").strip() else base
+    token = os.environ.get("NETBOX_API_TOKEN", "").strip()
     if not re.fullmatch(r"[!-~]{1,512}", token):
         raise NetBoxError("NETBOX_API_TOKEN must contain only printable ASCII without spaces.")
 
@@ -87,7 +98,7 @@ def lookup(name: str) -> dict:
             matches.append({
                 "name": label,
                 "kind": kind,
-                "url": f"{base}/{path}/{pk}/",
+                "url": f"{public}/{path}/{pk}/",
                 "status": _text(record, "status", "label"),
                 "site": _text(record, "site", "name"),
                 "primary_ip": _text(record, "primary_ip", "address"),

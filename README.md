@@ -84,6 +84,7 @@ carry a cluster dashboard it will never use.
 | --- | --- | --- |
 | `kubernetes` | `compose.kubernetes.yaml` overlay, or `PLAYBOOK_MODULES=kubernetes` | `/kubernetes`: cluster status, node/pod cleanup, Helm configurations, Tailscale operator and RBAC. Needs a kubeconfig or in-cluster credentials. |
 | Flash helper | [charts/flash-helper](charts/flash-helper/) (`flashHelper.enabled` in the portal chart) | A cluster-run SD/USB writer on the machine with the reader. |
+| NetBox | `compose.netbox.yaml` overlay | A lean, self-hosted NetBox as inventory source of truth: Node Ops lookup, a scoped Playbook service account, change notifications, and LDAP/SSO sign-in. See the [NetBox guide](docs/netbox.md). |
 
 The portal itself runs from Docker Compose (below) or, once you have a cluster,
 from the [Playbook Helm chart](charts/playbook/).

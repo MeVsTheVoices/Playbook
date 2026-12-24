@@ -1,0 +1,115 @@
+# Optional NetBox inventory stack. Enable it by adding this file to COMPOSE_FILE;
+# scripts/netbox.sh init creates the local secret files first. See docs/netbox.md.
+x-netbox: &netbox
+  image: docker.io/netboxcommunity/netbox:${NETBOX_IMAGE_TAG:-v4.7-5.1.2}
+  user: "netbox:root"
+  depends_on:
+    netbox-postgres:
+      condition: service_healthy
+    netbox-valkey:
+      condition: service_healthy
+  env_file:
+    - path: .local/netbox/netbox.env
+    # Optional LDAP or SSO settings; see deployments/netbox/ldap.env.example.
+    - path: .local/netbox/auth.env
+      required: false
+  environment:
+    ALLOWED_HOSTS: ${NETBOX_ALLOWED_HOSTS:-netbox localhost 127.0.0.1}
+    DB_HOST: netbox-postgres
+    DB_NAME: netbox
+    DB_USER: netbox
+    REDIS_HOST: netbox-valkey
+    REDIS_DATABASE: "0"
+    REDIS_CACHE_DATABASE: "1"
+    SKIP_SUPERUSER: "true"
+    GRANIAN_WORKERS: ${NETBOX_WEB_WORKERS:-1}
+    GRANIAN_BLOCKING_THREADS: ${NETBOX_WEB_THREADS:-2}
+    MEDIA_ROOT: /opt/netbox/netbox/media
+    METRICS_ENABLED: "false"
+  volumes:
+    - netbox-media:/opt/netbox/netbox/media
+    - netbox-reports:/opt/netbox/netbox/reports
+    - netbox-scripts:/opt/netbox/netbox/scripts
+  restart: unless-stopped
+
+services:
+  callback-site:
+    environment:
+      NETBOX_URL: ${NETBOX_URL:-http://netbox:8080}
+      NETBOX_PUBLIC_URL: ${NETBOX_PUBLIC_URL:-http://127.0.0.1:${NETBOX_PORT:-8000}}
+      # The bundled NetBox is reached over the private Compose network.
+      NETBOX_ALLOW_HTTP: ${NETBOX_ALLOW_HTTP:-true}
+      # Drop the base file's empty value so the bootstrapped env_file below supplies the token.
+      NETBOX_API_TOKEN: !reset null
+    env_file:
+      # Written by scripts/netbox.sh bootstrap; holds NETBOX_API_TOKEN.
+      - path: .local/netbox/playbook.env
+        required: false
+
+  netbox:
+    <<: *netbox
+    ports:
+      - "${NETBOX_BIND:-127.0.0.1}:${NETBOX_PORT:-8000}:8080"
+    healthcheck:
+      test: /opt/netbox/health.sh
+      # The first start applies every migration and took ~17 minutes on a small host.
+      start_period: 1800s
+      start_interval: 10s
+      timeout: 3s
+      interval: 15s
+    mem_limit: ${NETBOX_WEB_MEMORY:-1280m}
+
+  netbox-worker:
+    <<: *netbox
+    depends_on:
+      netbox:
+        condition: service_healthy
+    command: ["/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py", "rqworker"]
+    healthcheck:
+      test: ps -aux | grep -v grep | grep -q rqworker || exit 1
+      start_period: 20s
+      timeout: 3s
+      interval: 15s
+    mem_limit: ${NETBOX_WORKER_MEMORY:-384m}
+
+  netbox-postgres:
+    image: docker.io/postgres:18-alpine
+    env_file:
+      - path: .local/netbox/postgres.env
+    environment:
+      POSTGRES_DB: netbox
+      POSTGRES_USER: netbox
+    healthcheck:
+      test: pg_isready -q -t 2 -d netbox -U netbox
+      start_period: 20s
+      timeout: 30s
+      interval: 10s
+      retries: 5
+    volumes:
+      - netbox-postgres:/var/lib/postgresql
+    restart: unless-stopped
+    mem_limit: ${NETBOX_POSTGRES_MEMORY:-256m}
+
+  # One Valkey serves NetBox's queue (database 0) and cache (database 1).
+  netbox-valkey:
+    image: docker.io/valkey/valkey:9.1-alpine
+    env_file:
+      - path: .local/netbox/valkey.env
+    command: ["sh", "-c", "exec valkey-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    healthcheck:
+      test: '[ "$$(valkey-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping)" = PONG ]'
+      start_period: 5s
+      timeout: 3s
+      interval: 5s
+      retries: 5
+    volumes:
+      - netbox-valkey:/data
+    restart: unless-stopped
+    mem_limit: ${NETBOX_VALKEY_MEMORY:-96m}
+
+volumes:
+  netbox-media:
+  netbox-reports:
+  netbox-scripts:
+  netbox-postgres:
+  netbox-valkey:

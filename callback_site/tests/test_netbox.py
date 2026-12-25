@@ -15,6 +15,29 @@ class NetBoxTests(unittest.TestCase):
     env = {"NETBOX_URL": "https://netbox.example/inventory/", "NETBOX_API_TOKEN": "nbt_test.example",
            "NETBOX_ALLOW_HTTP": "", "NETBOX_PUBLIC_URL": ""}
 
+    def test_dock_checks_inventory_with_one_read_and_surfaces_setup_errors(self):
+        endpoint = "/api/activity/integrations/netbox"
+        client = app.test_client()
+        with patch.dict(os.environ, self.env), patch("services.netbox.build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(b'{"results":[],"next":null}')
+            response = client.get(endpoint)
+            self.assertTrue(response.json["available"])
+            self.assertEqual(response.json["state"], "Connected")
+            opener.return_value.open.assert_called_once()
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, "https://netbox.example/inventory/api/dcim/devices/?limit=1")
+            self.assertEqual(request.get_method(), "GET")
+            self.assertEqual(request.get_header("Authorization"), "Bearer nbt_test.example")
+            self.assertNotIn(self.env["NETBOX_API_TOKEN"], response.get_data(as_text=True))
+            opener.return_value.open.reset_mock()
+            with patch.dict(os.environ, {"NETBOX_API_TOKEN": "", "NETBOX_API_TOKEN_FILE": ""}):
+                response = client.get(endpoint)
+                self.assertFalse(response.json["available"])
+                self.assertIn("NETBOX_API_TOKEN", response.json["detail"])
+                opener.return_value.open.assert_not_called()
+            with patch.dict(os.environ, {"NETBOX_URL": ""}):
+                self.assertEqual(client.get(endpoint).status_code, 404)
+
     def test_selected_node_matches_devices_and_vms_without_using_upstream_links(self):
         requests = []
 

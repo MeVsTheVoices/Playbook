@@ -155,6 +155,12 @@ dashboard on another host for an observed reboot.
 
 ### Node Ops: NetBox inventory
 
+The home page's **Operator Activity Dock** shows status cards for the configured
+SD flasher, UEFI flash helper, and NetBox integrations. It refreshes each
+status roughly every 30 seconds. The helper check does not wake an on-demand
+helper, and the NetBox card checks authenticated inventory access, not automatic
+sync progress.
+
 Select a node under **Module Configuration**, expand **NetBox inventory**,
 and choose **Look up selected node**. The portal looks for exact,
 case-insensitive name matches among NetBox devices and virtual machines and

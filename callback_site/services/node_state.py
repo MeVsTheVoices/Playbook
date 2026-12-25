@@ -434,6 +434,8 @@ def _redact_profile_inputs(profile_id: str, inputs: Dict[str, str]) -> Dict[str,
 
 
 def _effective_node_profiles(node: Dict[str, Any], state: Dict[str, Any]) -> List[str]:
+    if node.get("group") == "unraid":
+        return []
     node_configs = state.get("node_configs", {})
     selected = node_configs.get(node["name"])
     profile_ids = [str(v) for v in selected] if isinstance(selected, list) else _default_profiles_for_group(node.get("group", ""))
@@ -459,6 +461,8 @@ def _effective_node_profiles(node: Dict[str, Any], state: Dict[str, Any]) -> Lis
 
 def _profiles_to_run(node: Dict[str, Any], state: Dict[str, Any], profile_filter: List[str] | None) -> List[str]:
     """The node's selected modules, or the named ones when a filter is given."""
+    if node.get("group") == "unraid":
+        return []
     selected = _effective_node_profiles(node, state)
     if not profile_filter:
         return selected

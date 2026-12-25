@@ -27,8 +27,9 @@ def _node_group_options() -> List[Dict[str, str]]:
     boards = {board["group"]: board["label"] for board in BOARDS.values()}
     options = [{"name": group, "description": f"{boards.get(group, group)} nodes, modules available"} for group in K3S_NODE_GROUPS]
     options.append({"name": TOOLKIT_GROUP, "description": "Pi 3B+ Network Toolkit appliance, no Kubernetes"})
-    options.append({"name": SERVER_GROUP, "description": "Ubuntu server running this dashboard under Docker"})
+    options.append({"name": SERVER_GROUP, "description": "Ubuntu server running the Playbook portal under Docker"})
     options.append({"name": "linux_x64_active", "description": "Generic Debian/Ubuntu x86_64 host, modules available"})
+    options.append({"name": "unraid", "description": "Unraid server, tracked without Linux provisioning"})
     options.append({"name": "manual", "description": "generic Linux nodes, Package Manager available"})
     options.append({"name": "openwrt", "description": "routers, listed in the OpenWrt panel"})
 
@@ -378,6 +379,9 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
         entry = raw if isinstance(raw, dict) else {}
         if node_name in inventory_by_name:
             inventory_by_name[node_name]["manual_node"] = True
+            if entry.get("group") == "unraid":
+                inventory_by_name[node_name]["group"] = "unraid"
+                inventory_by_name[node_name]["address"] = str(entry.get("address", "")).strip()
             inventory_by_name[node_name]["node_username"] = str(entry.get("username", "")).strip()
             inventory_by_name[node_name]["default_shell"] = str(entry.get("default_shell", "")).strip()
             inventory_by_name[node_name]["certificate"] = str(entry.get("certificate", "")).strip()
@@ -402,7 +406,7 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
         node_name = str(discovered_name or "").strip()
         profile = str(details.get("profile", "")).strip().lower()
         is_rocky_uefi = profile == "uefi-x86_64" and details.get("installer_family") == "rocky"
-        if is_rocky_uefi and node_name in inventory_by_name:
+        if is_rocky_uefi and node_name in inventory_by_name and inventory_by_name[node_name].get("group") != "unraid":
             inventory_by_name[node_name]["group"] = "manual"
             continue
         if not node_name or node_name in inventory_by_name:
@@ -439,6 +443,8 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
             callback = callback_details.get(alias, {})
             if callback:
                 break
+        if node.get("group") == "unraid":
+            callback = {}
 
         has_provision_state = node_name in state_node_names
         has_callback_state = bool(callback)

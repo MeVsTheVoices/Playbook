@@ -104,7 +104,7 @@ async function selectBootLogHost() {
   bootLogRouteEl.replaceChildren(new Option("Select a node first...", ""));
   bootLogRouteEl.disabled = true;
   bootLogViewEl.textContent = "No boot log selected.";
-  bootLogRouteNoteEl.textContent = "Routes originate inside the dashboard container, not the remote node.";
+  bootLogRouteNoteEl.textContent = "Routes originate inside the Playbook container, not the remote node.";
   if (!host) {
     bootLogStatusEl.textContent = "Pick a node to see its stored boot logs.";
     return;

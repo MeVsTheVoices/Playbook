@@ -219,13 +219,7 @@ check(openPanels().length === 0 && optional.open, "active step can be closed wit
         page = self.client.get("/").get_data(as_text=True)
         constants = re.search(r"<script>\s*(const imageCatalog = .*?)\s*</script>", page, re.S)
         self.assertIsNotNone(constants)
-        scripts = [
-            f"home/{name}.js" for name in (
-                "state", "activity", "hostname", "job_log", "image_library", "events",
-                "catalog_filters", "k3s_roles", "catalog_pull", "ssh_keys", "devices",
-                "cloud_init_options", "wifi_networks", "sd_jobs", "init",
-            )
-        ]
+        scripts = re.findall(r'<script src="/static/(home/[^"]+|sd_job_phase\.js)" defer></script>', page)
         self.browser_probe("/", scripts, constants.group(1) + """
 window.onerror = (message) => {
   document.body.innerHTML = '<pre id="browser-result"></pre>';
@@ -956,13 +950,15 @@ check(options.toolkit_terminal_password_hash === "__CONFIGURED__" && !("toolkit_
         self.assertIn("Settings relevant to the selected profile and distribution", text)
         self.assertNotIn('<details class="fieldset" open id="cloud-init-optional-settings">', text)
 
-    def test_home_page_places_activity_dock_before_sd_form(self) -> None:
+    def test_imager_keeps_its_url_and_imaging_sections_without_the_activity_dock(self) -> None:
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         text = response.get_data(as_text=True)
-        dock_index = text.index("Operator Activity Dock 🐣✨")
-        form_index = text.index("SD Card Imager 🧰")
-        self.assertLess(dock_index, form_index)
+        self.assertIn("<title>Imager</title>", text)
+        self.assertIn('aria-current="page" href="/" aria-label="Imager"', text)
+        for target in ("sd-form", "job-log", "callback-dashboard"):
+            self.assertIn(f'id="{target}"', text)
+        self.assertNotIn('id="activity-dock"', text)
 
     def test_activity_dock_renders_only_enabled_integrations(self) -> None:
         settings = {"SD_FLASHER_URL": "", "CALLBACK_FLASH_HELPER_URL": "", "NETBOX_URL": ""}
@@ -975,7 +971,7 @@ check(options.toolkit_terminal_password_hash === "__CONFIGURED__" && !("toolkit_
             with self.subTest(enabled=enabled), patch.dict(
                 os.environ, {**settings, **({enabled: "https://service.example"} if enabled else {})}
             ):
-                page = self.client.get("/").get_data(as_text=True)
+                page = self.client.get("/settings").get_data(as_text=True)
                 for setting, slug in cards.items():
                     self.assertEqual(f'id="activity-{slug}-card"' in page, setting == enabled)
                     if setting == enabled:
@@ -1008,12 +1004,18 @@ check(options.toolkit_terminal_password_hash === "__CONFIGURED__" && !("toolkit_
     def test_activity_cards_update_independently_and_retry(self) -> None:
         with patch.dict(os.environ, {"SD_FLASHER_URL": "https://sd.example", "NETBOX_URL": "https://netbox.example",
                                      "CALLBACK_FLASH_HELPER_URL": ""}):
-            self.browser_probe("/", ["home/activity.js"], """
+            self.browser_probe("/settings", ["settings.js", "sd_job_phase.js", "settings_activity.js"], """
 const pending = [];
 const netboxReplies = [null, {available: false, state: "Unavailable", detail: "Check read permissions."},
                        {available: true, state: "Connected", detail: "Inventory API available."}];
-window.setTimeout = (callback, delay) => pending.push(callback);
+const realSetTimeout = window.setTimeout;
+window.setTimeout = (callback, delay) => delay === 30000 ? pending.push(callback) : realSetTimeout(callback, delay);
+window.setInterval = () => 0;
 window.fetch = async (url) => {
+  if (!url.startsWith("/api/activity/integrations/")) {
+    return {ok: true, json: async () => ({ok: true, jobs: [], events: [], devices: [], errors: [], settings: {},
+                                          nodes: [], entries: [], profiles: [], racks: []})};
+  }
   const data = url.endsWith("/netbox") ? netboxReplies.shift()
     : {available: true, state: "Ready", detail: "Readiness check passed."};
   return {ok: Boolean(data), json: async () => data};
@@ -1021,7 +1023,6 @@ window.fetch = async (url) => {
 """, """
 const flasher = document.querySelector("#activity-sd-flasher-card");
 const netbox = document.querySelector("#activity-netbox-card");
-startIntegrationActivity();
 await tick();
 check(flasher.classList.contains("ok") && flasher.querySelector(".v").textContent === "Ready", "flasher is ready");
 check(netbox.querySelector(".v").textContent === "Status unknown", "failed request shows unknown");

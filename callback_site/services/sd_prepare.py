@@ -101,7 +101,7 @@ def _ensure_prereqs() -> List[str]:
             errors.append(f"Missing script: {SCRIPT_PATH}")
         if sd_flasher_client.running_in_container():
             errors.append(
-                "This dashboard runs in a container and cannot see host SD/USB devices. "
+                "Imager runs in a container and cannot see host SD/USB devices. "
                 "Start the host flasher with scripts/run_sd_flasher.sh and set SD_FLASHER_URL."
             )
     if not INVENTORY_FILE.exists():

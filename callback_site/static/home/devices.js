@@ -63,7 +63,6 @@ async function pollDevicesSnapshot() {
       deviceWebhookStatusEl.textContent = `Flash-helper USB discovery: ${devices.length} removable device(s).`;
     }
     updateInstallerWorkflow();
-    updateDeviceActivity(devices.length, true);
     return true;
   } catch (err) {
     if (sequence !== deviceRefreshSequence) return false;
@@ -74,7 +73,6 @@ async function pollDevicesSnapshot() {
     form.confirm_overwrite.checked = false;
     updateInstallerWorkflow();
     deviceWebhookStatusEl.textContent = `Device refresh error: ${lastDeviceRefreshError}`;
-    updateDeviceActivity(0, false);
     return false;
   }
 }
@@ -104,7 +102,6 @@ function startDeviceWebhook() {
       deviceWebhookStatusEl.textContent = deviceProblem
         ? `SD/USB devices unavailable: ${deviceProblem}`
         : `Live device monitor: ${devices.length} device(s), updated ${updated}`;
-      updateDeviceActivity(devices.length, true, deviceProblem);
     } catch (err) {
       deviceDiscoveryReady = false;
       deviceProblem = String(err.message || err);
@@ -112,7 +109,6 @@ function startDeviceWebhook() {
       form.confirm_overwrite.checked = false;
       updateInstallerWorkflow();
       deviceWebhookStatusEl.textContent = `Device monitor error: ${deviceProblem}`;
-      updateDeviceActivity(0, false);
     }
   });
 
@@ -125,7 +121,6 @@ function startDeviceWebhook() {
   es.onerror = () => {
     es.close();
     deviceWebhookStatusEl.textContent = "Live device monitor disconnected. Retrying...";
-    updateDeviceActivity(0, false);
     if (deviceWebhookRetry) {
       clearTimeout(deviceWebhookRetry);
     }

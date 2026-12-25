@@ -1,4 +1,4 @@
-// Saved module configurations: remembered saves, named presets, and values drawn from Node Ops or the provisioning dashboard.
+// Saved module configurations: remembered saves, named presets, and values drawn from Node Ops or Imager.
 
 const modulePresetsEl = document.getElementById("module-presets");
 let modulePresetRenderToken = 0;
@@ -55,7 +55,7 @@ moduleNameForm.addEventListener("submit", async event => {
 
 const PRESET_ORIGIN_LABELS = {
   "node-ops": "Node Ops",
-  "provisioning-dashboard": "Provisioning dashboard",
+  "provisioning-dashboard": "Imager",
 };
 
 function presetWhen(iso) {
@@ -206,7 +206,7 @@ async function renderModulePresets() {
     modulePresetsEl.appendChild(presetTable(data.presets, { editable: true }));
   }
 
-  modulePresetsEl.appendChild(presetHeading("Draw from existing settings", "Values already enabled elsewhere: other nodes in Node Ops, and SD-card profiles from the provisioning dashboard. Only fields this module uses are listed; secrets are copied but never shown."));
+  modulePresetsEl.appendChild(presetHeading("Draw from existing settings", "Values already enabled elsewhere: other nodes in Node Ops, and SD-card profiles from Imager. Only fields this module uses are listed; secrets are copied but never shown."));
   if (data.sources.length) {
     modulePresetsEl.appendChild(presetTable(data.sources, { editable: false }));
   } else {

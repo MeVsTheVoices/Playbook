@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 CALLBACK_BASE = os.environ.get("CALLBACK_BASE", "http://127.0.0.1:8088")
-# Docker serves dashboard APIs on a separate local-only port (8089); the dev server uses one port.
+# Docker serves portal APIs on a separate local-only port (8089); the dev server uses one port.
 CALLBACK_ADMIN_BASE = os.environ.get("CALLBACK_ADMIN_BASE", CALLBACK_BASE)
 NODE_ONLY_MARKER = "only serves node callbacks"
 
@@ -45,12 +45,12 @@ def require_endpoint(path: str, base: str | None = None) -> bool:
         return True
 
     if code == 401:
-        print(f"OK {path} (reachable; dashboard sign-in required)")
+        print(f"OK {path} (reachable; Playbook sign-in required)")
         return True
 
     if code == 404 and NODE_ONLY_MARKER in body:
         print(f"ERROR {path} hit the node-only port {base}.")
-        print("Set CALLBACK_ADMIN_BASE=http://127.0.0.1:8089 for the Docker dashboard port.")
+        print("Set CALLBACK_ADMIN_BASE=http://127.0.0.1:8089 for the Docker Playbook portal port.")
         return False
 
     if code == 404 and path == "/api/test-terminal/checks":

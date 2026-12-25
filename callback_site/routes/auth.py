@@ -52,7 +52,7 @@ def register_auth_routes(app: Any) -> None:
                 "setup",
                 403,
                 blocked=True,
-                error="Run first-time setup from http://127.0.0.1 on the dashboard machine, "
+                error="Run first-time setup from http://127.0.0.1 on the Playbook host, "
                 "or list this hostname in CALLBACK_ADMIN_HOSTS.",
             )
         if request.method == "GET":
@@ -68,7 +68,7 @@ def register_auth_routes(app: Any) -> None:
         account = admin_auth.create_account(username, request.form["password"])
         if account is None:
             return redirect(url_for("auth_login"))
-        logger.info("Dashboard account %r created", username)
+        logger.info("Playbook account %r created", username)
         admin_auth.start_session(account)
         return redirect("/")
 
@@ -96,10 +96,10 @@ def register_auth_routes(app: Any) -> None:
             )
         signed_in = admin_auth.verify_login(username, request.form.get("password", ""))
         if signed_in is None:
-            logger.warning("Failed dashboard sign-in for %r", username[:64])
+            logger.warning("Failed Playbook sign-in for %r", username[:64])
             return _page("login", 401, error="Wrong username or password.", username=username, next_path=next_path)
         admin_auth.start_session(signed_in)
-        logger.info("Dashboard sign-in for %r", signed_in["username"])
+        logger.info("Playbook sign-in for %r", signed_in["username"])
         return redirect(next_path)
 
     @app.post("/logout")

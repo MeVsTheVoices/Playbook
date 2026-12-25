@@ -255,7 +255,7 @@ def gate_request() -> Optional[Response]:
         admin_port = os.getenv("CALLBACK_ADMIN_PORT", "8091")
         return _refuse(
             404,
-            f"This port only serves node callbacks. Open the dashboard on port {admin_port} "
+            f"This port only serves node callbacks. Open the Playbook portal on port {admin_port} "
             f"(http://127.0.0.1:{admin_port} on the Docker host by default).",
         )
     if is_node_path(path) or path.startswith("/static/"):
@@ -268,7 +268,7 @@ def gate_request() -> Optional[Response]:
         return None
     if account is None:
         if _wants_json():
-            return _refuse(401, "Create the dashboard account first.", setup_url=url_for("auth_setup"))
+            return _refuse(401, "Create the Playbook account first.", setup_url=url_for("auth_setup"))
         return redirect(url_for("auth_setup"))
     user = current_user(account)
     if user:
@@ -279,5 +279,5 @@ def gate_request() -> Optional[Response]:
             return _refuse(403, "The page expired. Reload it and try again.")
         return None
     if _wants_json():
-        return _refuse(401, "Sign in to use the dashboard.", login_url=url_for("auth_login"))
+        return _refuse(401, "Sign in to use the Playbook portal.", login_url=url_for("auth_login"))
     return redirect(url_for("auth_login", next=safe_next_path(request.full_path.rstrip("?"))))

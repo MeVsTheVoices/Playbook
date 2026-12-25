@@ -65,7 +65,7 @@ all assignments but keeps the rack list.
 
 ## API
 
-All endpoints are on the signed-in dashboard listener and need the session's
+All endpoints are on the signed-in portal listener and need the session's
 CSRF token for writes, like the rest of the portal.
 
 | Request | Body | Result |

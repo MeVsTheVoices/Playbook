@@ -452,7 +452,6 @@ async function loadEvents() {
       throw new Error(data.error || "Callback refresh failed.");
     }
     allEvents = Array.isArray(data.events) ? data.events : [];
-    updateCallbackActivity(allEvents);
     updateEventFilterOptions(allEvents);
     const visibleEvents = filterEvents(allEvents);
     updateEventStats(allEvents, visibleEvents);

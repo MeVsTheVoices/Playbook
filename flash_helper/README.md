@@ -57,7 +57,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     subgraph trusted["🔐 Trusted network - this feature adds no user login"]
-        browser["🌐 Browser<br/>dashboard"]
+        browser["🌐 Browser<br/>Imager"]
         subgraph unpriv["🙂 Unprivileged"]
             portal["🖥️ Portal<br/>non-root, no disks"]
         end
@@ -128,7 +128,7 @@ A UEFI request needs a configured Linux helper and all of:
 
 ```mermaid
 flowchart TD
-    subgraph create["🛠️ USB creation - dashboard + helper"]
+    subgraph create["🛠️ USB creation - Imager + helper"]
         c1["🧭 Pick uefi-x86_64 or uefi-arm64<br/>catalog ISO locked"]
         c2["✅ Confirm USB device<br/>+ separate install authorization"]
         c3["🔍 Verify pinned ISO checksum"]
@@ -197,7 +197,7 @@ The installed system joins on its **first boot**, before the ready callback,
 not inside the installer. DHCP, internet access and a callback URL reachable
 from the installed node are required. For off-subnet nodes, use the controller's
 tailnet callback address and permit the node to reach its callback port; the
-dashboard-only port is not a callback endpoint.
+portal-only port is not a callback endpoint.
 
 `rack-uefi-bootstrap.service` retries failed joins and callbacks every 30 seconds.
 It marks completion only after a successful callback, including the node's
@@ -299,7 +299,7 @@ sequenceDiagram
     participant P as 🖥️ Portal
     participant H as 💾 Helper - root
     participant D as 💽 Allowlisted disk
-    loop every 5 s, only while the dashboard is visible
+    loop every 5 s, only while the page is visible
         B->>P: GET /api/sd/devices
         P->>H: GET /devices + Bearer token
         alt wrong or missing token
@@ -396,7 +396,7 @@ The helper itself exposes **only** these endpoints. Use
 > [!WARNING]
 > Hotplug-capable container execution uses a **privileged pod** with the host's `/dev`
 > and a read-only host mount table — for this optional helper only, **never** the
-> dashboard.
+> portal.
 
 Use a dedicated Linux reader host, explicit by-id allowlists, and a namespace permitting
 privileged workloads.
@@ -643,7 +643,7 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant B as 🌐 Visible dashboard
+    participant B as 🌐 Visible Playbook page
     participant P as 🖥️ Portal
     participant K as ☸️ Kubernetes API
     participant J as 💾 Helper Job

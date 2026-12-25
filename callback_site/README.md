@@ -15,8 +15,8 @@ generated `static/*.css` files:
   shared node connection-route dialog.
 - `styles/shared/`: design tokens, shell/navigation, typography, controls,
   layouts, tables, logs, status, disclosures and responsive/accessibility rules.
-- `styles/pages/<feature>/`: feature-owned modules (for example, dashboard
-  options, SSH keys, flashing, callbacks and activity; Node Ops editor, live
+- `styles/pages/<feature>/`: feature-owned modules (for example, Imager
+  options, SSH keys, flashing and callbacks; Settings activity; Node Ops editor, live
   actions, access picker and operations).
 - `styles/abstracts/`: the design hierarchy. Nothing here emits CSS until it is
   used, and none of it changes selector specificity. Use `@use`, not legacy
@@ -73,7 +73,7 @@ owners/mixins; avoid page-specific copies of the shell or controls.
 
 ## At A Glance
 
-- Dashboard setup follows Target Settings, Image Source and Integrity, then SSH
+- Imager setup follows Target Settings, Image Source and Integrity, then SSH
   Access. Target Settings starts open; opening another step closes the previous
   one without clearing inputs. Cloud-Init Settings expands independently.
 
@@ -92,6 +92,9 @@ owners/mixins; avoid page-specific copies of the shell or controls.
   independently expandable controls. Under Node State & Maintenance, destructive
   maintenance can clear cached images or only partial downloads after confirmation.
   Active image jobs block cleanup; catalog definitions and image history remain.
+- **Settings > Operator Activity Dock** refreshes image job, callback, and
+  removable-device status every five seconds while Settings is visible. Its imaging cards
+  link back to the corresponding sections in Imager.
 
 - SD-card imaging for `pi5`, `pi4` and `pi3bplus` profiles.
 - Cloud-init authoring with reusable optional-setting templates and multiple automatic Wi-Fi networks.
@@ -100,13 +103,14 @@ owners/mixins; avoid page-specific copies of the shell or controls.
 - Callback, hardware-monitor, and Node Ops views backed by one shared source-of-truth payload.
 - Boot log exchange: nodes flashed from this site send their own boot logs (journal, cloud-init, dmesg) to `/api/cloud-init/boot-log` after the final callback and on every power restore, which works behind NAT. For other nodes the site pulls them over SSH shortly after a callback (skipped when a push just arrived; `CALLBACK_AUTO_BOOT_LOGS=0` turns the automatic pull off). The last 10 per node are kept.
 - Node Ops **Callback Sites** adds trusted secondary destinations without replacing the node's primary callback URL. Save one HTTPS or Tailscale destination per line, then apply the module to that node; the authenticated Node Ops API validates and persists the setting before Ansible installs it. Hardware-check and power-restore callback scripts must already be installed; boot-log fanout is enabled when the optional `rack-boot-log` script is present. Each node commits deliveries to a root-only SQLite outbox before sending, retries failures with backoff from a systemd timer, and includes a delivery ID so a receiver can deduplicate retries. Inspect retry errors on the node with `journalctl -u rack-callback-outbox.service`. The timer does not restart workloads or reboot the node. Choose secondary sites carefully: they receive the same callback reports and boot-log data as the primary site. The initial cloud-init bootstrap callback remains primary-only.
-- Retire a node with **Archive node** on its newest callback. This hides it from active callbacks, Hardware Monitor, Node Ops and Terminal targets without deleting history, configuration, inventory or Kubernetes resources. New callbacks do not restore it or schedule automatic checks/SSH log collection. Restore it under **Settings > Archived Nodes**. Boot logs live below provisioning output in **Node Ops**, including read-only logs for archived nodes. Selecting an active node collects fresh logs over its preferred connection route; choosing another route attempts that route with its SSH user, key and port. Selecting a stored log only displays history. Collection can take up to 90 seconds and reports failures without erasing stored logs. The payload inspector is collapsed at the bottom of the callback dashboard and opens when a callback is selected.
+- Retire a node with **Archive node** on its newest callback. This hides it from active callbacks, Hardware Monitor, Node Ops and Terminal targets without deleting history, configuration, inventory or Kubernetes resources. New callbacks do not restore it or schedule automatic checks/SSH log collection. Restore it under **Settings > Archived Nodes**. Boot logs live below provisioning output in **Node Ops**, including read-only logs for archived nodes. Selecting an active node collects fresh logs over its preferred connection route; choosing another route attempts that route with its SSH user, key and port. Selecting a stored log only displays history. Collection can take up to 90 seconds and reports failures without erasing stored logs. The payload inspector is collapsed at the bottom of the Imager callback feed and opens when a callback is selected.
 - Node Ops connects to a node at its tailnet address when `tailscale status` on the site host lists it online, ahead of the LAN/NAT address a callback reports; the monitor pings the same target. When no local Tailscale CLI lists peers (as in the container), the node's MagicDNS name `<node>.<tailnet>` from Settings is resolved instead, accepting only a Tailscale-range answer. With the Kubernetes module on, a Ready cluster node's InternalIP is also a candidate (`kubernetes` profile), matched with or without the K3s `--with-node-id` suffix, so a node whose callback address went stale stays reachable.
-- Node Ops **Tailscale** asks the selected active node for a fresh, read-only `tailscale status --json` over the existing SSH connection. The dialog shows its own identity, daemon state, health, visible peers, direct endpoints, relay regions and exit-node status; **Ask node again** refreshes it. Filtered JSON includes routes, traffic counters and handshake timestamps when reported, but excludes login URLs, user records and keys. No Tailscale API key is required. SSH access and the Tailscale CLI on the node are required; failures are shown explicitly. This is the node's network-map view, not the dashboard host's view, a historical callback, or an active reachability test.
+- Node Ops **Tailscale** asks the selected active node for a fresh, read-only `tailscale status --json` over the existing SSH connection. The dialog shows its own identity, daemon state, health, visible peers, direct endpoints, relay regions and exit-node status; **Ask node again** refreshes it. Filtered JSON includes routes, traffic counters and handshake timestamps when reported, but excludes login URLs, user records and keys. No Tailscale API key is required. SSH access and the Tailscale CLI on the node are required; failures are shown explicitly. This is the node's network-map view, not the portal host's view, a historical callback, or an active reachability test.
 - Applying the Tailscale module updates explicitly supplied hostname, SSH, exit-node and advertised-tag settings on connected nodes. New connections still require an auth key or configured OAuth; OAuth uses the supplied tailnet or its group default. A connected-node apply conservatively reports a change even if the requested settings already match.
+- Track an existing Unraid server in Node Ops by adding it manually with group `unraid`, its name and address. An SSH key is optional for this group. Linux provisioning modules are unavailable for Unraid; configure its disks and activate its license in Unraid itself. This does not yet prepare Unraid boot media or integrate the Unraid API. Use the [official Unraid USB Creator](https://docs.unraid.net/unraid-os/getting-started/set-up-unraid/create-your-bootable-media/) to prepare boot media.
 - Node Ops **Baseline** applies the supplied timezone, extra packages and systemd-timesyncd NTP servers on Pi nodes. Checked unattended-upgrades and fail2ban options install and enable them; unchecked options leave existing protections unchanged. Hardware detection runs the SD-provisioned `/usr/local/bin/rack-hardware-check` and fails if it is unavailable. NTP settings require systemd-timesyncd.
 - Node Ops **Pi cgroups** enables cpuset and memory boot flags on Pi groups, including the Network Toolkit; reboot manually after applying. **Systemd Service** sets one existing service's runtime and boot-enabled state on supported Linux groups.
-- Connection profiles (in active development): each node keeps several ways to reach it (callback, inventory, Kubernetes InternalIP, tailnet IP, tailnet FQDN, DNS, hostname) in `data/connection_profiles.json`, and a replaceable strategy picks one (`prefer_tailnet` default, `prefer_fqdn`, `lan_first`; set `CALLBACK_CONNECTION_STRATEGY` or `register_strategy`). The FQDN profile is only chosen when this host can resolve the MagicDNS name, and every tailnet profile carries the node's `fqdn` for later HTTPS with Tailscale certificates. MagicDNS names come from local Tailscale peer status, an explicit `.ts.net` node/inventory name, or a cached, two-second-bounded reverse-DNS lookup of a known Tailscale IP. This fallback works without a local Tailscale daemon when the dashboard's DNS supports tailnet reverse lookups; names are not guessed. `GET /api/nodes/<node>/connection-profiles` merges duplicate destinations with the same SSH port/user/key into one candidate with a `sources` list, retaining the selected profile ID. Internal selection and stored source history are unchanged. The IP and FQDN remain distinct destinations, even when they resolve to the same IP. The Routes dialog labels the FQDN and certificate hostname, including unresolved candidates, and explains when discovery is unavailable. It does not issue or install certificates. Pinned profiles, per-profile user/key/port, failover and HTTPS via `tailscale cert` are planned next.
+- Connection profiles (in active development): each node keeps several ways to reach it (callback, inventory, Kubernetes InternalIP, tailnet IP, tailnet FQDN, DNS, hostname) in `data/connection_profiles.json`, and a replaceable strategy picks one (`prefer_tailnet` default, `prefer_fqdn`, `lan_first`; set `CALLBACK_CONNECTION_STRATEGY` or `register_strategy`). The FQDN profile is only chosen when this host can resolve the MagicDNS name, and every tailnet profile carries the node's `fqdn` for later HTTPS with Tailscale certificates. MagicDNS names come from local Tailscale peer status, an explicit `.ts.net` node/inventory name, or a cached, two-second-bounded reverse-DNS lookup of a known Tailscale IP. This fallback works without a local Tailscale daemon when the portal's DNS supports tailnet reverse lookups; names are not guessed. `GET /api/nodes/<node>/connection-profiles` merges duplicate destinations with the same SSH port/user/key into one candidate with a `sources` list, retaining the selected profile ID. Internal selection and stored source history are unchanged. The IP and FQDN remain distinct destinations, even when they resolve to the same IP. The Routes dialog labels the FQDN and certificate hostname, including unresolved candidates, and explains when discovery is unavailable. It does not issue or install certificates. Pinned profiles, per-profile user/key/port, failover and HTTPS via `tailscale cert` are planned next.
 - Terminal: browse predefined SSH diagnostics under System, Boot & logs, and Inventory, filter by search, and preview the exact command before running. The host field is the task target; editing it overrides the discovered-host selection. The route preview uses the same hostname resolution as the task runner. Node Ops **Routes** and Terminal **All node routes** open a compact connection-path modal showing type, preferred strategy, and local interface/gateway when known. These are known candidates, not proof of live SSH reachability. Route lookups use Linux `iproute2` (included in Docker); in Docker the interface belongs to the container, not the Windows host or remote node. Hostname-only routes are resolved by SSH at connection time. Add `?routes=1` to the connection-profile API for these optional route details; `/api/test-terminal/route?host=<host>` previews the terminal target without connecting.
 - Initial callbacks are saved before their automatic closer check is queued in the existing Node Ops job runner. The callback response includes `closer_job_id` when a job is started; inspect it through `/api/nodes/provision/jobs/<id>`. Checks no longer block callback delivery, and repeated callbacks do not start another initial check. Jobs are process-local and do not resume after a restart.
 - Terminal tasks retain the last 20,000 characters of output and stop the local SSH process after 120 seconds, recording a failed job with an explicit timeout. Disconnecting SSH is not a guarantee that every remote child process has stopped.
@@ -121,8 +125,8 @@ owners/mixins; avoid page-specific copies of the shell or controls.
 
 ### Node Ops: Linux Package Manager
 
-**Package Manager (Linux)** is available for every Node Ops group, including
-manually added nodes. Ansible checks that the target really is Linux before
+**Package Manager (Linux)** is available for Linux Node Ops groups, including
+manually added nodes; it is not available for Unraid. Ansible checks that the target really is Linux before
 changing packages. It uses the node's native package manager over the existing
 SSH connection, with sudo privileges.
 The target needs Python and a package backend supported by Ansible.
@@ -135,6 +139,9 @@ The target needs Python and a package backend supported by Ansible.
 - Edit package names, **Save Module Inputs**, then **Check Module** for a dry run
   or **Install packages** to ensure those packages are present. Removing a name
   does not uninstall software. These actions never reboot the node.
+- On distributions that provide them under these names, add `lvm2` and `mdadm`
+  to install the LVM and software RAID tools. This does not create, inspect, or
+  manage storage volumes or arrays in Node Ops.
 - **Update all + reboot** is a separate confirmation for the selected node.
   It updates **all system packages**, then always reboots after success, even
   when no updates were available, and waits up to 10 minutes for SSH to return.
@@ -150,12 +157,12 @@ updates fail explicitly if unsupported. Package jobs have an 80-minute limit.
 On Arch, installing named packages uses the existing package index to avoid a
 partial system upgrade; use **Update all + reboot** to refresh and upgrade it.
 Drain Kubernetes workloads before rebooting a cluster node. Updating/rebooting
-the machine hosting this dashboard can interrupt its job tracking; use a
-dashboard on another host for an observed reboot.
+the machine hosting the portal can interrupt its job tracking; use a portal
+on another host for an observed reboot.
 
 ### Node Ops: NetBox inventory
 
-The home page's **Operator Activity Dock** shows status cards for the configured
+**Settings > Operator Activity Dock** shows status cards for the configured
 SD flasher, UEFI flash helper, and NetBox integrations. It refreshes each
 status roughly every 30 seconds. The helper check does not wake an on-demand
 helper, and the NetBox card checks authenticated inventory access, not automatic
@@ -232,7 +239,7 @@ per-image locks, so concurrent requests for the same URL download only once.
 Complete downloads are published atomically after any supplied/discovered SHA256
 check; failed downloads are not reusable. Without a publisher checksum, a saved
 digest checks local integrity on reuse, not publisher authenticity. Explicit local
-image files still work, and existing catalog caches remain usable. The dashboard
+image files still work, and existing catalog caches remain usable. Imager
 shows when the latest available image was cached, formatted in the browser's local
 date/time. CLI imaging uses the same cache by default; `IMAGE_CACHE_DIR` overrides
 its location. These changes do not require interrupting an already-running flash.
@@ -270,7 +277,7 @@ device configuration. General Pi and Playbook Server profiles retain DHCP on
 Ethernet. Enter the two-letter uppercase Wi-Fi country and, for general images,
 the target's actual interface name (`wlan0` by default; PCs often use `wlp...`).
 
-The dashboard supports Wi-Fi configuration for the Ubuntu 22.04/24.04 Pi,
+Imager supports Wi-Fi configuration for the Ubuntu 22.04/24.04 Pi,
 Raspberry Pi OS Trixie, and Playbook Server catalog images. It rejects custom
 or other images when Wi-Fi is requested rather than guessing their renderer.
 The stock Playbook Server cloud image lacks `wpasupplicant`: connect it to
@@ -329,9 +336,8 @@ Open:
 ## Pages
 
 - `/` — SD image prep, SSH keys, optional cloud-init settings, and saved templates.
-- Activity Dock status cards link directly to their relevant dashboard sections; the banner follows the current attention state.
 - Image Library's download-catalog preview shows at most five named missing presets, with the full catalog and pull controls in the Image Source Panel. Select presets in the missing and downloaded groups to pull one group or both; the skip-cached setting applies to all pulls. Group expansion and selections survive availability refreshes. Settings combines catalog health and its source details into one panel.
-  On mobile, SSH key controls stack and callback tables scroll within their panel so the dashboard stays within the viewport.
+  On mobile, SSH key controls stack and callback tables scroll within their panel so Imager stays within the viewport.
   The newest callback per host stays visible; expand its history and a callback
   type to reveal compact older rows, or use Expand history to open everything.
   Select a callback for its payload, or expand its row for full table details.
@@ -352,7 +358,7 @@ Open:
   is enabled; see [Optional modules](#optional-modules).
 - `/settings` — restore archived nodes without deleting callbacks, saved inputs,
   or historical boot logs. Age-based pruning is retired; archive active nodes
-  explicitly from the callback dashboard.
+  explicitly from the Imager callback feed.
   **Node State & Maintenance** groups archive/restore controls with a collapsed
   **Destructive maintenance** section. Node Ops reset and callback-backlog
   clearing keep separate confirmations and status messages; clearing callbacks
@@ -375,10 +381,10 @@ This is a separate, opt-in StorageClass; it does not change Longhorn or migrate 
 - The disk module refuses to mount over a nonempty directory. Foxtrot already had Longhorn engine files on its SD-backed default path when provisioned, so its NVMe is mounted separately at `/var/lib/longhorn/nvme` and registered as an explicit Longhorn disk; do not add the default-disk label or mount over the active directory. This exceptional registration is not automated by the standard profile. Check the NVMe mount and Longhorn disk status after reboot.
 - Longhorn must run with `defaultSettings.createDefaultDiskLabeledNodes: true`, so only nodes labelled `node.longhorn.io/create-default-disk=true` get a disk. The profile adds that label from the node itself, through its kubelet credentials, only after the NVMe is mounted. Never label a node by hand before its NVMe is mounted, or Longhorn creates the disk on the SD card. Nodes without NVMe (for example an x86 control-plane node) still run Longhorn components but store no replicas.
 - The chart is written only on a K3s server node, so on a worker the module prepares the node (iSCSI, storage path) and skips the chart.
-- The Longhorn profile installs `open-iscsi`, `nfs-common`, `cryptsetup`, and `dmsetup`, and loads `dm_crypt` now and at boot. To prepare prerequisites without touching disks or deploying the chart, run the `longhorn-prerequisites` Ansible tag with `provision_profile=longhorn`; it also supports Debian/Ubuntu x86 nodes. The dashboard's full Longhorn profile remains Pi 5 only.
-- If the K3s server is not a Pi 5, install Longhorn separately through a saved Helm configuration on the Kubernetes dashboard; applying the Pi worker profile alone does not install it. Set `defaultSettings.createDefaultDiskLabeledNodes: true` in its values. Verify the [Longhorn node prerequisites](https://longhorn.io/docs/latest/deploy/install/) on every node running Longhorn workloads, including the control plane.
+- The Longhorn profile installs `open-iscsi`, `nfs-common`, `cryptsetup`, and `dmsetup`, and loads `dm_crypt` now and at boot. To prepare prerequisites without touching disks or deploying the chart, run the `longhorn-prerequisites` Ansible tag with `provision_profile=longhorn`; it also supports Debian/Ubuntu x86 nodes. The full Longhorn profile remains Pi 5 only.
+- If the K3s server is not a Pi 5, install Longhorn separately through a saved Helm configuration on the Kubernetes page; applying the Pi worker profile alone does not install it. Set `defaultSettings.createDefaultDiskLabeledNodes: true` in its values. Verify the [Longhorn node prerequisites](https://longhorn.io/docs/latest/deploy/install/) on every node running Longhorn workloads, including the control plane.
 - Before applying the Longhorn profile, confirm the K3s API server and every kubelet are on compatible versions; a kubelet must not be newer than the API server. Then select the Longhorn profile for the Pi 5 nodes in Node Ops and apply it. Longhorn is not installed by `site.yml` unless the profile is explicitly selected.
-- The Kubernetes dashboard reports Longhorn pod readiness, excluding successfully completed pods. This is not a check of Longhorn node, disk, or volume health.
+- The Kubernetes page reports Longhorn pod readiness, excluding successfully completed pods. This is not a check of Longhorn node, disk, or volume health.
 
 ### Longhorn backups to an NFS NAS
 
@@ -436,7 +442,7 @@ flowchart LR
 ```
 
 - **Split listeners.** The node port (`8088`) serves only the callback and
-  cloud-init paths and returns 404 for everything else. The dashboard, its APIs
+  cloud-init paths and returns 404 for everything else. The portal, its APIs
   and `/static` are served on the admin port, which Compose binds to loopback.
 - **One admin account.** Created on first run with a hashed password. After five
   failed sign-ins, further attempts wait an increasing delay (up to five
@@ -454,7 +460,7 @@ flowchart LR
 - **Untrusted callback input is bounded.** Node request bodies are capped at
   8 MiB (413 above that). Hostnames and instance IDs that don't look like names
   are dropped at intake. The callback history keeps the newest 5,000 events.
-- **Escaping in the browser.** Dashboard scripts escape every server value
+- **Escaping in the browser.** Portal scripts escape every server value
   before building HTML, including attributes; prefer `textContent` or the
   page's `escapeHtml` helper in new code.
 - **No third-party scripts.** htmx 1.9.12 is vendored at `static/htmx.min.js`
@@ -478,9 +484,9 @@ flowchart LR
 
 For Docker, set `CALLBACK_PUBLIC_URL` in the Compose `.env` to
 `http://<server-LAN-or-Tailscale-IP>:<published-callback-port>/api/cloud-init/callback`
-before starting the dashboard. Compose also accepts `CALLBACK_PUBLIC_HOST` and
+before starting the portal. Compose also accepts `CALLBACK_PUBLIC_HOST` and
 `CALLBACK_PUBLIC_PORT`. Do not use a container bridge address, localhost, or a
-dashboard-only port. A Tailscale endpoint requires a valid first-boot Tailscale
+portal-only port. A Tailscale endpoint requires a valid first-boot Tailscale
 join configuration on the Pi; a LAN endpoint must be routable from its boot
 network. Without an explicit public host, a container leaves the required
 callback URL field empty rather than advertising its private Docker address.
@@ -500,7 +506,7 @@ still report the subsequent bootstrap state.
 1. On the portal host, set `CALLBACK_PUBLIC_URL` in the ignored `.env` to a
    host address reachable from the Pi's first-boot network and the published
    callback port. Restart or recreate the Compose service after changing it.
-   The callback port defaults to `8088`; the localhost dashboard at `8091` and
+   The callback port defaults to `8088`; the localhost portal at `8091` and
    the container's Docker bridge address are not callback destinations.
 2. Verify the portal and listener from the host, then test reachability from the
    Pi's network (including firewall and router rules):
@@ -514,8 +520,8 @@ still report the subsequent bootstrap state.
 
    A healthy listener confirms network access, not successful delivery of a
    node callback. Do not send a fabricated callback to test a live inventory.
-3. Check `scripts/run_sd_flasher.sh status` if using the host flasher. In the
-   dashboard, confirm the callback URL and select the intended device, SSH key,
+3. Check `scripts/run_sd_flasher.sh status` if using the host flasher. In
+   Imager, confirm the callback URL and select the intended device, SSH key,
    network, and K3s role before writing the card. A Pi 5 defaults to a K3s
    worker; choose control-plane explicitly only when that is intended.
 4. After boot, check the callback feed and the node's boot logs. If a callback
@@ -605,7 +611,7 @@ The installed machine joins on its first boot **after removing the USB**, then
 sends the ready callback with its tailnet IPv4. A failed join or callback retries
 without marking the node ready. Internet access is required; for off-subnet
 provisioning, supply a callback URL reachable over the tailnet and a grant for
-that node to reach the callback listener, not the dashboard-only port.
+that node to reach the callback listener, not the portal-only port.
 No local controller address or tailnet grant is embedded in repository defaults.
 
 The auth key is carried on the USB and copied to a private installed-system file,
@@ -735,7 +741,7 @@ The profile-specific form requires:
 - A long, unique, randomly generated password for the `operator` browser login.
   The SD form hashes it with SHA-512 crypt before saving or preparing media;
   only the hash is retained in the browser session's private server-side storage.
-  Use the dashboard over HTTPS or a trusted local connection when entering credentials.
+  Use the portal over HTTPS or a trusted local connection when entering credentials.
   For CLI imaging or Node Ops, still supply a hash from `openssl passwd -6 -stdin`.
 - A preauthorized Tailscale auth key in the Tailscale section, authorized for
   **`tag:network-toolkit`**. This class uses only that tag, not the rack tags.
@@ -946,11 +952,11 @@ docker compose ps
 
 The container uses Gunicorn with one worker because background job status is
 process-local; threads handle concurrent requests within that worker.
-Open http://127.0.0.1:8091/ for first-time account setup and the dashboard.
-The host binds this dashboard port to localhost by default; set
+Open http://127.0.0.1:8091/ for first-time account setup and Imager.
+The host binds this portal port to localhost by default; set
 `CALLBACK_ADMIN_BIND=0.0.0.0` in `.env` to expose it to a trusted LAN.
 Port `8088` remains available to nodes for callbacks and other node-only
-endpoints. Container port `8089` is published as the dashboard's host port
+endpoints. Container port `8089` is published as the portal's host port
 `8091`; it is separate from the host flasher's own port `8089`. View the app log with
 `docker compose logs -f callback-site`; stop it with `docker compose down`.
 To use a different host port, set `CALLBACK_PORT` before starting Compose
@@ -1023,7 +1029,7 @@ an SD card.
 
 ### SD/USB flashing from Docker (host flasher)
 
-Select the intended removable device and confirm the overwrite. The dashboard
+Select the intended removable device and confirm the overwrite. Imager
 checks its identity again before submission; the flasher rechecks it immediately
 before writing, using Linux's disk sequence to detect replugging. System and
 swap disks are excluded. If discovery fails or the device changes, select and
@@ -1033,7 +1039,7 @@ host-flasher installations must be restarted after updating.
 The container cannot see host SD cards or USB drives; under Docker Desktop it
 runs inside a VM. SD preparation is therefore delegated to a small host agent,
 `callback_site/sd_flasher.py`. It is standard library only, runs as root, and
-serves a token-authenticated JSON API on `127.0.0.1:8089`. The dashboard keeps
+serves a token-authenticated JSON API on `127.0.0.1:8089`. Imager keeps
 all validation, templates and secrets. The agent lists only removable disks
 and only runs `scripts/prepare_sd_cloud_init.sh` against a disk it currently
 lists, with `CLOUD_INIT_*` options only. It never accepts commands, arbitrary
@@ -1047,9 +1053,9 @@ docker compose up -d --force-recreate callback-site   # first time only, loads t
 `scripts/run_sd_flasher.sh` (no argument) runs the agent in the foreground
 instead; `status` and `uninstall` manage the service. The first run creates
 `.local/sd-flasher.env` (mode 0600, gitignored). Compose loads it into the
-dashboard and points `SD_FLASHER_URL` at `http://host.docker.internal:8089`;
+portal and points `SD_FLASHER_URL` at `http://host.docker.internal:8089`;
 set `SD_FLASHER_URL=` to disable delegation. When the agent is unreachable, the
-home page shows the reason next to the device picker instead of an empty list.
+Imager shows the reason next to the device picker instead of an empty list.
 
 The agent uses its own image cache, `callback_site/data/image_cache` (the
 native deployment's cache; override with `SD_FLASHER_IMAGE_CACHE_DIR`). Catalog
@@ -1098,7 +1104,7 @@ Docker Desktop has its own Linux environment: follow Docker's
 [USB/IP instructions](https://docs.docker.com/desktop/features/usbip/) and verify
 the device there before adding a container device mapping. That procedure uses
 a separate privileged attachment helper which must stay running; do not give
-the dashboard those privileges. Docker does not guarantee support for every
+the portal those privileges. Docker does not guarantee support for every
 USB device. No physical Windows USB/card-reader setup has been validated here.
 
 **Native Linux Docker:** once the intended device exists on the daemon host,
@@ -1164,7 +1170,7 @@ kubectl -n playbook port-forward svc/playbook-admin 8091:8089
 ```
 
 The chart runs one replica (state lives on one ReadWriteOnce volume, kept on
-uninstall), exposes node callbacks through a NodePort and keeps the dashboard
+uninstall), exposes node callbacks through a NodePort and keeps the portal
 on ClusterIP. With the kubernetes module it binds the portal's ServiceAccount to
 `cluster-admin` (it deletes nodes and installs charts); set
 `rbac.clusterAdmin=false` to bind your own role. Without the module, no token
@@ -1175,7 +1181,8 @@ for a smaller core-only image without kubectl and Helm.
 The chart does not copy existing Compose data; move `/data` from the
 `playbook_callback-site-data` volume yourself, as for a host migration.
 
-### Linux K3s and the Kubernetes dashboard
+<a id="linux-k3s-and-the-kubernetes-dashboard"></a>
+### Linux K3s and the Kubernetes page
 
 The sidebar's **Kubernetes** page uses the kubeconfig mounted into the portal;
 it does not automatically connect to the host's K3s or make physical Pis part
@@ -1229,7 +1236,7 @@ DNS and backups, preserve the encryption configuration securely with restore
 material, and restart servers one at a time as directed by K3s. Verify matching
 encryption hashes and completion of reencryption. Encryption does not protect
 Secrets from authorized API clients or replace RBAC and backups. Do not enable
-the dashboard's first-boot security baseline on a single server in an
+Imager's first-boot security baseline on a single server in an
 unencrypted cluster.
 
 <a id="backup-target"></a>
@@ -1259,7 +1266,7 @@ HTTP; WireGuard encrypts the traffic.
 
 Nodes join through `K3S_API_ENDPOINT` and the portal talks to the server in its
 kubeconfig. With several servers, either one is a single point of failure for
-new joins and for the dashboard, even though the cluster keeps running (agents
+new joins and for the portal, even though the cluster keeps running (agents
 balance across every server once joined). `compose.k3s-api.yaml` adds a
 `k3s-api` HAProxy TCP load balancer in front of every server:
 
@@ -1268,7 +1275,7 @@ K3S_API_SERVERS=auto scripts/connect_k3s_kubeconfig.sh
 ```
 
 `auto` lists the control-plane nodes' addresses (or give
-`host:port,host:port,...`). The helper points the dashboard's kubeconfig at
+`host:port,host:port,...`). The helper points the portal's kubeconfig at
 `https://k3s-api:6443` with `tls-server-name: kubernetes.default`, a name every
 K3s serving certificate already carries, and records `K3S_API_SERVERS` and the
 overlay in `.env`. The balancer is published on `127.0.0.1:7443`
@@ -1278,7 +1285,7 @@ To join new nodes through it too, publish it on this host's Tailscale IP
 (`K3S_API_BIND=100.x.y.z`), add that address to every server's **Extra API
 addresses (tls-san)** in the Kubernetes module (each server restarts K3s), then
 set `K3S_API_ENDPOINT=https://100.x.y.z:7443`. The balancer lives with the
-dashboard, so it removes the dependency on any one K3s server, not on this host.
+portal, so it removes the dependency on any one K3s server, not on this host.
 Running the portal in the cluster ([chart](#helm-chart)) avoids the kubeconfig
 entirely: it uses the in-cluster `kubernetes` Service.
 
@@ -1336,7 +1343,7 @@ can be selected. ProxyGroup tags and ProxyClass belong on the group itself;
 ensure it has the required Tailscale permissions and auto-approval. ProxyGroup
 service exposure changes the Service to a Tailscale LoadBalancer, which may
 require recreating an existing Service. The operator tag must own custom tags.
-The dashboard does not create ProxyClasses or ProxyGroups. Tailnet policy must
+The portal does not create ProxyClasses or ProxyGroups. Tailnet policy must
 grant the intended users access to the application proxy.
 
 ### Kubernetes API over Tailscale
@@ -1375,7 +1382,7 @@ existing policy, not over it; custom proxy tags and other ports need separate
 grants. Application authentication remains necessary.
 
 > 🔐 **The secret never sticks around.** It goes into a 0600 values file for
-> that one Helm run and is never saved by the dashboard. The chart keeps its
+> that one Helm run and is never saved by the portal. The chart keeps its
 > own copy in a Kubernetes Secret.
 
 #### 📊 Is it working?
@@ -1399,7 +1406,7 @@ Live checks lead with a one-line verdict, then:
 | **Operator logs** | startup complete, proxy listening on :443, recent errors, DNS timeouts |
 | **Pod network** | whether flannel uses a Tailscale (100.x) address on every node |
 
-The dashboard host can't resolve MagicDNS names, so the final proof is always
+The portal host can't resolve MagicDNS names, so the final proof is always
 kubectl from one of your own devices.
 
 #### 🪪 Tailnet RBAC bindings
@@ -1465,7 +1472,7 @@ The script exports only the `docker-desktop` context to `.local/kubeconfig`
 (git-ignored and excluded from the image), preserves its certificate validation,
 and mounts it read-only into the callback container. These credentials have
 administrative access to your local test cluster; protect the file and keep the
-dashboard on a trusted network. No anonymous access or TLS bypass is used.
+portal on a trusted network. No anonymous access or TLS bypass is used.
 Docker Desktop may change the API port when recreating its cluster; rerun the
 script to refresh the connection.
 

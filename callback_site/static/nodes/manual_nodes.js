@@ -189,7 +189,7 @@ async function addManualNode() {
     manualNodeNameEl.focus();
     return;
   }
-  if (!selectedCertificate) {
+  if (!selectedCertificate && payload.group !== "unraid") {
     manualNodeStatus.textContent = "Select a certificate / SSH key before saving the manual node.";
     manualNodeCertificateEl.focus();
     return;

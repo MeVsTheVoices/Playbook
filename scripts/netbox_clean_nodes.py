@@ -65,6 +65,9 @@ def find_peer(peers, name):
 def clean_model(model, name):
     model = re.sub(r"\s+Rev\s+[\w.]+$", "", model.replace("_", " "))
     model = re.sub(r"\s*\([^)]*\)", "", model).strip()
+    match = re.fullmatch(r"GL\.?iNet\s+(GL-\w+)", model, re.I)
+    if match:
+        return match.group(1).upper(), "GL.iNet"
     if not model:
         match = re.search(r"\bGL-([A-Z0-9]+)\b", name, re.I)
         if match:

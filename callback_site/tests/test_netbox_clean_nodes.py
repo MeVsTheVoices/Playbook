@@ -39,6 +39,7 @@ class NetBoxCleanNodesTests(unittest.TestCase):
         self.assertEqual(clean.clean_model("NucBox_G3 Pro (G3 Pro-001)", "x"), ("NucBox G3 Pro", ""))
         self.assertEqual(clean.clean_model("Raspberry Pi 5 Model B Rev 1.1", "x")[0], "Raspberry Pi 5 Model B")
         self.assertEqual(clean.clean_model("", "lab-rack-GL-A1300-A60"), ("GL-A1300", "GL.iNet"))
+        self.assertEqual(clean.clean_model("GL.iNet GL-A1300", "x"), ("GL-A1300", "GL.iNet"))
         self.assertEqual(clean.clean_os("Ubuntu 24.04.5 LTS", "rpi5_active"), "Ubuntu 24.04 LTS")
 
     def test_renamed_hardware_collapses_to_newest_report_using_eui64_macs(self):

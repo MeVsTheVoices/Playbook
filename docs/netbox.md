@@ -357,7 +357,9 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
     network seen on another node.
 
   The result is kept in `.local/netbox/nodes.json`, which is gitignored.
-- **Fill-only.** Existing objects are matched by name. Only missing objects
+- **Fill-only.** Existing objects are matched by name, including
+  manufacturers, device types, roles and platforms you created by hand under
+  a different slug. Only missing objects
   are created and only empty fields are filled, so edits made in NetBox win,
   and rerunning reports `0 created, 0 filled in`. An IP address that already
   exists elsewhere is left alone and reported.
@@ -400,7 +402,8 @@ but they are not exported. The hostname is only used to choose the node.
   it on an interface (so a tailnet IP works once Remote inventory has run).
   A host that matches no node, or more than one, stores nothing.
 - **What is skipped.** Loopback, Kubernetes, CNI, Docker and veth interfaces,
-  link-local addresses, iSCSI volumes, and placeholder serials such as
+  link-local and temporary (privacy) IPv6 addresses, which rotate daily,
+  iSCSI volumes, and placeholder serials such as
   `Default string` are skipped. The K3s join token is redacted before the
   output reaches the browser and is never stored.
 - **Where to see them.** Node Ops > NetBox inventory > **Collected for

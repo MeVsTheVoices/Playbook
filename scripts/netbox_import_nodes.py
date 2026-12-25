@@ -66,6 +66,14 @@ def upsert(cls, lookup, **values):
     return save(obj, False)
 
 
+def named(cls, name, scope=None, field="name", **values):
+    """upsert for objects whose name is unique: reuse one named by hand under any slug."""
+    scope = scope or {}
+    obj = cls.objects.filter(**scope, **{f"{field}__iexact": name}).first()
+    lookup = {"pk": obj.pk} if obj else {**scope, "slug": slugify(name)}
+    return upsert(cls, lookup, **{field: name}, **values)
+
+
 def role_for(group):
     for prefix, role in ROLES.items():
         if group.startswith(prefix):
@@ -77,11 +85,11 @@ def import_node(node, site, tag):
     name = node["name"]
     vendor = node.get("vendor") or "Unknown"
     model = node.get("model") or "Unknown"
-    manufacturer = upsert(Manufacturer, {"slug": slugify(vendor)}, name=vendor)
-    device_type = upsert(DeviceType, {"manufacturer": manufacturer, "slug": slugify(model)}, model=model)
+    manufacturer = named(Manufacturer, vendor)
+    device_type = named(DeviceType, model, {"manufacturer": manufacturer}, field="model")
     role_name, color = role_for(node.get("group") or "")
-    role = upsert(DeviceRole, {"slug": slugify(role_name)}, name=role_name, color=color)
-    platform = upsert(Platform, {"slug": slugify(node["os"])}, name=node["os"]) if node.get("os") else None
+    role = named(DeviceRole, role_name, color=color)
+    platform = named(Platform, node["os"]) if node.get("os") else None
     rack = None
     if node.get("rack"):
         rack = upsert(Rack, {"site": site, "name": node["rack"]},

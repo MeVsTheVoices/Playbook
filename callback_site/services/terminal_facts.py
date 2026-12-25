@@ -163,7 +163,11 @@ def extract(check_id: str, output: str) -> Dict[str, Any]:
         network = sections[""]
     else:
         network = []
+    # Privacy addresses rotate daily; recording them would add new IPs to NetBox on every run.
+    temporary = {a for iface in _interfaces(sections.get("temporary-ipv6", [])) for a in iface["addresses"]}
     interfaces = _interfaces(network)
+    for iface in interfaces:
+        iface["addresses"] = [a for a in iface["addresses"] if a not in temporary]
     if interfaces:
         facts["interfaces"] = interfaces
     disks = _disks(sections.get("disks", []))

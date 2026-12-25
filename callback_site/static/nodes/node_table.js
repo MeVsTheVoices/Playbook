@@ -5,7 +5,7 @@ function statusBadge(node) {
 }
 
 function nodeDetailSummary(node) {
-  const callbackIp = String(node.callback_source_ip || node.address || "").trim();
+  const callbackIp = String(node.callback_source_ip || "").trim();
   const callbackStage = String(node.callback_stage || "").trim();
   const hardware = node.hardware || {};
   const cert = node.cert || {};
@@ -58,7 +58,7 @@ function callbackLabel(raw) {
 
 function renderMonitorStats() {
   const total = nodes.length;
-  const callbackAddr = nodes.filter((node) => String(node.address_source || "") === "callback").length;
+  const callbackAddr = nodes.filter((node) => String(node.callback_source_ip || "").trim()).length;
   const recentCallbacks = nodes.filter((node) => String(node.last_callback || "").trim()).length;
   const reachable = Object.values(statusByNode).filter((status) => status && status.reachable === true).length;
 

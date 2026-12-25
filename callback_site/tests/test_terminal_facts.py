@@ -121,9 +121,9 @@ class TerminalFactsTests(BaseCallbackSiteTest):
                  'NAME="nvme0n1" TYPE="disk" SIZE="1T" MODEL="X" SERIAL="Y" TRAN="nvme"\n'}
         self.assertEqual(terminal_facts.record({**disks, "requested_host": "198.51.100.9"}, NODES), "")
         twins = NODES + [{"name": "node-c", "address": "192.0.2.21"}]
-        self.assertEqual(terminal_facts.record({**disks, "requested_host": "192.0.2.21"}, twins), "")
-        self.assertEqual(terminal_facts.record({**disks, "requested_host": "192.0.2.21"}, NODES), "node-b")
-        self.assertEqual(sorted(terminal_facts.load()), ["node-b"])
+        self.assertEqual(terminal_facts.record({**disks, "requested_host": "192.0.2.21"}, twins), "node-c")
+        self.assertEqual(terminal_facts.record({**disks, "requested_host": "192.0.2.21"}, NODES), "")
+        self.assertEqual(sorted(terminal_facts.load()), ["node-c"])
 
     def test_addresses_seen_on_a_node_identify_it_later(self) -> None:
         terminal_facts.record({"check_id": "remote_inventory", "stdout": REMOTE_INVENTORY}, NODES)

@@ -25,6 +25,10 @@ def _ansible_run_recording_inventory(seen: dict):
     def fake_run(cmd, **_kwargs):
         seen["path"] = Path(cmd[cmd.index("-i") + 1])
         seen["text"] = seen["path"].read_text(encoding="utf-8")
+        vars_arg = cmd[cmd.index("--extra-vars") + 1]
+        seen["vars_path"] = Path(vars_arg[1:])
+        seen["vars_text"] = seen["vars_path"].read_text(encoding="utf-8")
+        seen["vars_mode"] = seen["vars_path"].stat().st_mode & 0o777
         return SimpleNamespace(returncode=0, stdout="ok\n", stderr="")
     return fake_run
 
@@ -763,7 +767,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
                 {"id": "docker", "tags": ["docker"]},
                 mode="apply",
                 run_ansible=True,
-                profile_inputs={},
+                profile_inputs={"password": "provisioning-secret-proof"},
                 node_group="rpi5_active",
                 node_address="192.0.2.10",
             )
@@ -776,6 +780,11 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertNotEqual(inventory_path, str(services.storage.INVENTORY_FILE))
         self.assertEqual(seen["path"], Path(inventory_path))
         self.assertFalse(Path(inventory_path).exists(), "temporary inventory is removed after the run")
+        self.assertFalse(seen["vars_path"].exists(), "temporary secret vars file is removed after the run")
+        self.assertEqual(seen["vars_mode"], 0o600)
+        self.assertEqual(json.loads(seen["vars_text"])["provision_inputs"]["password"], "provisioning-secret-proof")
+        self.assertNotIn("provisioning-secret-proof", " ".join(cmd))
+        self.assertNotIn("provisioning-secret-proof", " ".join(result["command"]))
         inventory_text = seen["text"]
         self.assertIn("192.0.2.10", inventory_text)
         self.assertIn("he-test-node-1-aug-7", inventory_text)
@@ -891,12 +900,30 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
                 mode="apply",
                 run_ansible=True,
                 profile_inputs={},
+                node_address="192.0.2.10",
             )
 
         self.assertEqual(result["status"], "ok")
         self.assertEqual(run_mock.call_args.kwargs["stdin"], subprocess.DEVNULL)
         self.assertTrue(any("Starting provisioning" in str(call.args[0]) for call in log_info.call_args_list))
         self.assertTrue(any("Completed provisioning" in str(call.args[0]) for call in log_info.call_args_list))
+
+    def test_run_node_profile_refuses_unverified_default_inventory_target(self) -> None:
+        with patch.object(shutil, "which", return_value="/tmp/fake-ansible"), patch.object(
+            subprocess,
+            "run",
+        ) as run_mock:
+            result = services.node_runs._run_node_profile(
+                "callback-only-node",
+                {"id": "docker", "tags": ["docker"]},
+                mode="apply",
+                run_ansible=True,
+                profile_inputs={},
+            )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("No verified node address", result["output"])
+        run_mock.assert_not_called()
 
     def test_node_inputs_ignore_unselected_profiles(self) -> None:
         summary = self.client.get("/api/nodes/summary")
@@ -1164,6 +1191,7 @@ check(document.getElementById("provision-status").textContent.includes("finished
                 }
             ],
         ), patch_in("_ssh_private_key_preflight", return_value=""), patch_in("_seed_known_host",
+        ), patch_in("_preferred_node_connect_target", ["services.node_runs"], return_value=("10.255.45.243", "inventory"),
         ), patch.object(
             subprocess,
             "run",
@@ -1175,7 +1203,8 @@ check(document.getElementById("provision-status").textContent.includes("finished
         text = str(result.get("output", ""))
         self.assertIn("SSH authentication failed", text)
         self.assertIn("post-quantum warning is informational", text)
-        self.assertIn("Connect target source: callback", text)
+        self.assertIn("Connect target source: inventory", text)
+        self.assertNotIn("Connect target source: callback", text)
 
     def test_nodes_telegraf_test_uses_current_profile_inputs(self) -> None:
         summary = self.client.get("/api/nodes/summary")

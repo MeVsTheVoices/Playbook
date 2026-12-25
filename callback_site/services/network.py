@@ -361,7 +361,8 @@ def _preferred_node_connect_target(node_name: str, inventory_address: str, callb
     # The strategy (services/connection_profiles.py) sits above this module, so import it late.
     from services.connection_profiles import select_connection_target
 
-    return select_connection_target(node_name, inventory_address, callback_source_ip)
+    # Callback source addresses are unauthenticated telemetry, not trusted targets.
+    return select_connection_target(node_name, inventory_address)
 
 
 def _resolve_lan_ip_from_names(*names: str) -> tuple[str, str]:

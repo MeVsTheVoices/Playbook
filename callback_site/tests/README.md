@@ -36,14 +36,13 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    base["🧰 BaseCallbackSiteTest"] -->|"mocks automatic<br/>callback provisioning"| fix["📡 Ordinary callback fixtures<br/>never launch Ansible"]
+    base["🧰 BaseCallbackSiteTest"] -->|"callback routes do not<br/>launch SSH or Ansible"| fix["📡 Ordinary callback fixtures"]
     sched["🗓️ Scheduling tests"] -->|"explicitly patch"| start["_start_node_provision_job"]
     life["🔁 Worker lifecycle tests"] -->|"call the worker with"| mock["🗂️ Mocked inventory<br/>+ mocked execution"]
 ```
 
-- `BaseCallbackSiteTest` mocks automatic callback provisioning so ordinary callback
-  fixtures never launch Ansible.
-- Tests of scheduling should explicitly patch `_start_node_provision_job`.
+- Callback receipt never starts SSH or Ansible; tests assert this boundary.
+- Tests of operator-started provisioning should explicitly patch `_start_node_provision_job`.
 - Worker lifecycle tests call the worker with mocked inventory and execution.
 
 > [!WARNING]

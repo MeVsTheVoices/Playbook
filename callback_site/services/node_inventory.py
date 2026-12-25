@@ -16,7 +16,7 @@ from playbook_server import GROUP as SERVER_GROUP, PROFILE as SERVER_PROFILE
 
 from services.events import _parse_event_time, _read_events
 from services.node_archive import active_nodes
-from services.network import _is_usable_callback_ip, _preferred_connect_ip_from_history
+from services.network import _preferred_connect_ip_from_history
 from services.node_state import _load_node_provisioning, _node_aliases
 from services.racks import with_racks
 from services.storage import BASE_DIR, DATA_FILE, INVENTORY_FILE
@@ -72,6 +72,8 @@ def _inventory_nodes() -> List[Dict[str, Any]]:
             address = str(hv.get("ansible_host", "")).strip()
             if _is_placeholder_inventory_address(address):
                 address = ""
+            if not address:
+                address = str(host)
             nodes.append(
                 {
                     "name": host,
@@ -141,7 +143,7 @@ def _inventory_nodes_from_yaml_fallback() -> List[Dict[str, Any]]:
             current_host = {
                 "name": key,
                 "group": current_group,
-                "address": "",
+                "address": key,
             }
             host_indent = indent
             nodes.append(current_host)
@@ -149,7 +151,7 @@ def _inventory_nodes_from_yaml_fallback() -> List[Dict[str, Any]]:
 
         if current_host and indent > host_indent and key == "ansible_host":
             address = value.strip('\"\'')
-            current_host["address"] = "" if _is_placeholder_inventory_address(address) else address
+            current_host["address"] = str(current_host["name"]) if _is_placeholder_inventory_address(address) else address
 
     return nodes
 
@@ -420,8 +422,8 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
         inventory_by_name[node_name] = {
             "name": node_name,
             "group": group,
-            "address": str(details.get("source_ip", "")).strip(),
-            "address_source": "callback",
+            "address": "",
+            "address_source": "unverified callback",
         }
 
     # Provisioning state can reference nodes not yet present in inventory groups.
@@ -456,18 +458,11 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
         callback_ip_history = callback_source_ips if isinstance(callback_source_ips, list) else []
         callback_connect_ip = _preferred_connect_ip_from_history(callback_ip, callback_ip_history)
         inventory_addr = str(node.get("address", "")).strip()
-        callback_target = callback_connect_ip or callback_ip
-        callback_target_usable = bool(callback_target and _is_usable_callback_ip(callback_target))
-
-        if str(node.get("address_source", "")).strip() == "callback":
-            item["address"] = callback_target or inventory_addr or callback_ip
-            item["address_source"] = "callback"
-        elif callback_target_usable and callback_ip:
-            item["address"] = callback_target
-            item["address_source"] = "callback"
-        else:
-            item["address"] = inventory_addr or callback_target or callback_ip
-            item["address_source"] = "inventory" if inventory_addr else ("callback" if callback_ip else "")
+        item["address"] = inventory_addr
+        item["address_source"] = (
+            "inventory" if inventory_addr
+            else ("unverified callback" if str(node.get("address_source", "")).strip() == "unverified callback" else "")
+        )
 
         item["last_callback"] = str(callback.get("last_callback", "")).strip()
         item["callback_profile"] = str(callback.get("profile", "")).strip()

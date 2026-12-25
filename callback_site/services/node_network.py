@@ -75,8 +75,7 @@ def run_ansible_module(
     Returns (result, response): result carries ok/node/target/read_at/error, response is the module's JSON or None.
     """
     node = next((item for item in _node_ops_inventory_view() if item.get("name") == node_name), {})
-    callback_ip = str(node.get("callback_connect_ip") or node.get("callback_source_ip") or "").strip()
-    host, source = _preferred_node_connect_target(node_name, str(node.get("address") or "").strip(), callback_ip)
+    host, source = _preferred_node_connect_target(node_name, str(node.get("address") or "").strip())
     user = str(node.get("node_username") or _load_node_config().get("username") or "jdizzle").strip()
     cert = str(node.get("certificate") or "").strip()
     key_path = str(KEYS_DIR / (cert if cert and _is_safe_key_name(cert) else "rack-bootstrap-ed25519"))

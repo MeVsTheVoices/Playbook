@@ -23,22 +23,32 @@ class ConnectionProfileTests(BaseCallbackSiteTest):
         services.storage.CONNECTION_PROFILES_FILE.unlink(missing_ok=True)
         self.addCleanup(services.storage.CONNECTION_PROFILES_FILE.unlink, missing_ok=True)
 
+    def test_unconfigured_node_name_does_not_discover_connection_targets(self) -> None:
+        with patch_in("_kubernetes_node_ip", ["services.connection_profiles"], return_value="100.64.0.15") as kubernetes_ip, \
+             patch_in("_tailscale_peer_ip", ["services.connection_profiles"], return_value="100.64.0.16") as tailscale_ip:
+            profiles = cp.gather_profiles("callback-only", callback_source_ip="192.0.2.99")
+
+        self.assertEqual([(profile.kind, profile.usable) for profile in profiles], [("hostname", False)])
+        self.assertIsNone(cp.select_profile(profiles))
+        kubernetes_ip.assert_not_called()
+        tailscale_ip.assert_not_called()
+
     def test_nat_node_gets_one_profile_per_way_to_reach_it(self) -> None:
         with patch_in("_tailscale_peer_ip", ["services.connection_profiles"], return_value="100.100.2.3"):
             profiles = cp.gather_profiles("rack-beta", "192.168.174.222", "192.168.174.222", user="ops", key="rack-bootstrap-ed25519")
-        self.assertEqual([p.id for p in profiles], ["callback", "inventory", "tailnet", "hostname"])
+        self.assertEqual([p.id for p in profiles], ["inventory", "tailnet", "hostname"])
         self.assertTrue(all(p.user == "ops" and p.key == "rack-bootstrap-ed25519" for p in profiles))
         self.assertEqual(cp.select_profile(profiles).id, "tailnet")
 
     def test_default_strategy_keeps_the_established_precedence(self) -> None:
         cases = [
             (("n", "100.70.1.5", "192.168.174.88"), ("100.70.1.5", "inventory")),
-            (("n", "192.168.2.99", "100.70.1.6"), ("100.70.1.6", "callback")),
-            (("n", "192.168.2.99", "192.168.2.20"), ("192.168.2.20", "callback")),
+            (("n", "192.168.2.99", "100.70.1.6"), ("192.168.2.99", "inventory")),
+            (("n", "192.168.2.99", "192.168.2.20"), ("192.168.2.99", "inventory")),
             (("n", "192.168.2.99", "10.255.45.243"), ("192.168.2.99", "inventory")),
-            (("n", "10.255.45.5", "10.255.45.243"), ("10.255.45.243", "callback_recent")),
-            (("n", "10.255.45.5", ""), ("10.255.45.5", "inventory_transit")),
-            (("n", "", ""), ("n", "hostname")),
+            (("n", "10.255.45.5", "10.255.45.243"), ("", "none")),
+            (("n", "10.255.45.5", ""), ("", "none")),
+            (("n", "", ""), ("", "none")),
         ]
         with patch_in("_resolve_lan_ip_from_names", ["services.connection_profiles"], return_value=("", "")):
             for args, expected in cases:
@@ -47,13 +57,13 @@ class ConnectionProfileTests(BaseCallbackSiteTest):
 
     def test_strategy_can_be_switched_and_replaced(self) -> None:
         profiles = [
-            cp.ConnectionProfile("callback", "callback", "192.168.2.20", "callback", False, True),
+            cp.ConnectionProfile("inventory", "inventory", "192.168.2.20", "inventory", False, True),
             cp.ConnectionProfile("tailnet", "tailnet", "100.100.2.3", "tailscale", True, True),
         ]
         self.assertEqual(cp.select_profile(profiles).id, "tailnet")
-        self.assertEqual(cp.select_profile(profiles, "lan_first").id, "callback")
+        self.assertEqual(cp.select_profile(profiles, "lan_first").id, "inventory")
         with patch.dict("os.environ", {"CALLBACK_CONNECTION_STRATEGY": "lan_first"}):
-            self.assertEqual(cp.select_profile(profiles).id, "callback")
+            self.assertEqual(cp.select_profile(profiles).id, "inventory")
 
         cp.register_strategy("test_last", lambda items: items[-1])
         self.addCleanup(cp._STRATEGIES.pop, "test_last", None)
@@ -155,7 +165,7 @@ class ConnectionProfileTests(BaseCallbackSiteTest):
             profiles = cp.gather_profiles("rack-beta", "100.100.2.3", "100.100.2.3")
         fqdn.assert_called_once_with("rack-beta", "100.100.2.3")
         self.assertTrue(all(p.fqdn == "rack-beta.tail.ts.net" for p in profiles if p.tailnet))
-        self.assertEqual(cp.select_profile(profiles).id, "callback")
+        self.assertEqual(cp.select_profile(profiles).id, "inventory")
         self.assertFalse(next(p for p in profiles if p.kind == "tailnet_fqdn").usable)
 
     def test_ready_cluster_node_address_beats_a_stale_callback_ip(self) -> None:
@@ -201,7 +211,6 @@ class ConnectionProfileTests(BaseCallbackSiteTest):
 
     def test_route_candidates_merge_sources_and_keep_selected_profile(self) -> None:
         candidates = [
-            cp.ConnectionProfile("callback", "callback", "100.100.2.3", "callback", True),
             cp.ConnectionProfile("inventory", "inventory", "100.100.2.3", "inventory", True),
             cp.ConnectionProfile("tailnet", "tailnet", "100.100.2.3", "tailscale", True),
             cp.ConnectionProfile("tailnet_fqdn", "tailnet_fqdn", "rack-beta.tail.ts.net", "tailscale_fqdn", True, fqdn="rack-beta.tail.ts.net"),
@@ -212,12 +221,12 @@ class ConnectionProfileTests(BaseCallbackSiteTest):
             with patch("routes.connection_profiles.select_profile", return_value=candidates[1]):
                 inventory_selected = self.client.get("/api/nodes/route-node/connection-profiles").json
         self.assertEqual(len(payload["candidates"]), 2)
-        self.assertEqual(payload["selected"], "callback")
-        self.assertEqual(payload["candidates"][0]["id"], "callback")
-        self.assertEqual(payload["candidates"][0]["sources"], ["callback", "inventory", "tailscale"])
+        self.assertEqual(payload["selected"], "inventory")
+        self.assertEqual(payload["candidates"][0]["id"], "inventory")
+        self.assertEqual(payload["candidates"][0]["sources"], ["inventory", "tailscale"])
         self.assertEqual(payload["candidates"][1]["fqdn"], "rack-beta.tail.ts.net")
         self.assertEqual(inventory_selected["candidates"][0]["id"], inventory_selected["selected"])
-        self.assertEqual(inventory_selected["candidates"][0]["sources"], ["callback", "inventory", "tailscale"])
+        self.assertEqual(inventory_selected["candidates"][0]["sources"], ["inventory", "tailscale"])
 
     def test_route_candidates_keep_distinct_ports_and_credentials(self) -> None:
         candidates = [
@@ -247,8 +256,8 @@ class ConnectionProfileTests(BaseCallbackSiteTest):
             "/nodes", ["connection_routes.js"],
             """
 window.fetch = async () => ({ok: true, json: async () => ({
-  ok: true, strategy: "prefer_tailnet", selected: "callback", candidates: [
-    {id: "callback", kind: "callback", source: "callback", sources: ["callback", "inventory"],
+  ok: true, strategy: "prefer_tailnet", selected: "inventory", candidates: [
+    {id: "inventory", kind: "inventory", source: "inventory", sources: ["inventory", "tailscale"],
      address: "100.100.2.3", tailnet: true, port: 22, usable: true, route: {interface: "eth0"}},
     {id: "tailnet_fqdn", kind: "tailnet_fqdn", source: "tailscale_fqdn",
      address: "rack-beta.tail.ts.net", fqdn: "rack-beta.tail.ts.net", tailnet: true,
@@ -260,7 +269,7 @@ window.fetch = async () => ({ok: true, json: async () => ({
 await NodeRoutes.open("rack-beta");
 const cards = document.querySelectorAll(".route-path");
 check(cards.length === 2, "one card per destination");
-check(cards[0].textContent.includes("callback, inventory"), "merged provenance shown");
+check(cards[0].textContent.includes("inventory, tailscale"), "verified route provenance shown");
 check(cards[0].textContent.includes("Preferred by Node Ops"), "preferred target retained");
 check(cards[1].textContent.includes("Tailnet FQDN (MagicDNS)"), "FQDN identified");
 check(cards[1].textContent.includes("Certificate hostname: rack-beta.tail.ts.net"), "certificate hostname shown");
@@ -275,23 +284,23 @@ check(cards[1].textContent.includes("unverified / transit"), "unresolved FQDN re
         with patch.dict("os.environ", {"CALLBACK_CONNECTION_STRATEGY": "lan_first"}), patch_in(
             "_tailscale_peer_ip", ["services.connection_profiles"], return_value="100.100.2.3"
         ):
-            self.assertEqual(services.network._preferred_node_connect_target("n", "192.168.2.99", "192.168.2.20"), ("192.168.2.20", "callback"))
+            self.assertEqual(services.network._preferred_node_connect_target("n", "192.168.2.99", "192.168.2.20"), ("192.168.2.99", "inventory"))
 
     def test_profiles_are_remembered_and_only_rewritten_on_change(self) -> None:
-        profiles = [cp.ConnectionProfile("callback", "callback", "192.168.2.20", "callback", False, True)]
-        cp.remember_profiles("node-a", profiles, "callback", reachable=True)
+        profiles = [cp.ConnectionProfile("inventory", "inventory", "192.168.2.20", "inventory", False, True)]
+        cp.remember_profiles("node-a", profiles, "inventory", reachable=True)
         stored = json.loads(services.storage.CONNECTION_PROFILES_FILE.read_text(encoding="utf-8"))["nodes"]["node-a"]
-        self.assertEqual(stored["selected"], "callback")
-        record = stored["profiles"]["callback"]
+        self.assertEqual(stored["selected"], "inventory")
+        record = stored["profiles"]["inventory"]
         self.assertEqual((record["address"], record["reachable"]), ("192.168.2.20", True))
         self.assertIn("last_ok_at", record)
 
         before = services.storage.CONNECTION_PROFILES_FILE.read_text(encoding="utf-8")
-        cp.remember_profiles("node-a", profiles, "callback", reachable=True)
+        cp.remember_profiles("node-a", profiles, "inventory", reachable=True)
         self.assertEqual(services.storage.CONNECTION_PROFILES_FILE.read_text(encoding="utf-8"), before)
 
-        cp.remember_profiles("node-a", [cp.ConnectionProfile("callback", "callback", "192.168.2.21", "callback", False, True)], "callback", reachable=False)
-        record = cp._read_node_profiles("node-a")["profiles"]["callback"]
+        cp.remember_profiles("node-a", [cp.ConnectionProfile("inventory", "inventory", "192.168.2.21", "inventory", False, True)], "inventory", reachable=False)
+        record = cp._read_node_profiles("node-a")["profiles"]["inventory"]
         self.assertEqual((record["address"], record["reachable"]), ("192.168.2.21", False))
         self.assertIn("last_failed_at", record)
         self.assertIn("first_seen", record)
@@ -301,8 +310,8 @@ check(cards[1].textContent.includes("unverified / transit"), "unresolved FQDN re
         with patch_in("_ping_status", return_value={"reachable": False, "latency_ms": None, "error": "stub"}):
             self.assertEqual(self.client.post("/api/nodes/monitor", json={}).status_code, 200)
         stored = cp._read_node_profiles("rack-gamma")
-        self.assertTrue(stored["selected"])
-        self.assertIn(stored["selected"], stored["profiles"])
+        self.assertEqual(stored["selected"], "")
+        self.assertNotIn("callback", stored["profiles"])
 
     def test_node_ops_reset_clears_connection_history_and_boot_logs(self) -> None:
         cp.remember_profiles("node-r", [cp.ConnectionProfile("callback", "callback", "192.168.2.20", "callback")], "callback")
@@ -320,7 +329,7 @@ check(cards[1].textContent.includes("unverified / transit"), "unresolved FQDN re
         payload = self.client.get("/api/nodes/rack-delta/connection-profiles").get_json()
         self.assertTrue(payload["ok"])
         self.assertIn("prefer_tailnet", payload["strategies"])
-        self.assertTrue(any(c["address"] == "192.168.174.78" for c in payload["candidates"]))
+        self.assertFalse(any(c["address"] == "192.168.174.78" for c in payload["candidates"]))
         self.assertEqual(self.client.get("/api/nodes/missing-node/connection-profiles").status_code, 404)
         self.assertEqual(self.client.get("/api/nodes/.bad/connection-profiles").status_code, 400)
 
@@ -347,7 +356,6 @@ check(cards[1].textContent.includes("unverified / transit"), "unresolved FQDN re
 
     def test_route_enrichment_is_opt_in_and_reuses_duplicate_address_lookup(self) -> None:
         candidates = [
-            cp.ConnectionProfile("callback", "callback", "192.168.1.20", "callback"),
             cp.ConnectionProfile("inventory", "inventory", "192.168.1.20", "inventory"),
         ]
         route = {"interface": "eth0", "gateway": "", "source_ip": "", "family": "IPv4", "error": ""}

@@ -188,6 +188,7 @@ check(sshKeySelectEl.value === "fresh-name", "cancel does not change current key
 
     def test_ssh_destination_refuses_values_ssh_would_parse_as_options(self) -> None:
         from services.ssh_keys import _seed_known_host, _ssh_destination
+        from services.storage import KNOWN_HOSTS_FILE
 
         for user, host in (("jdizzle", "10.0.0.10"), ("ops", "pi-rack-1.tail1234.ts.net"), ("root", "fe80::1%eth0"), ("_svc", "[::1]")):
             with self.subTest(user=user, host=host):
@@ -207,4 +208,7 @@ check(sshKeySelectEl.value === "fresh-name", "cancel does not change current key
 
         with patch("subprocess.run") as run_mock:
             _seed_known_host("-f/etc/hosts")
+            _seed_known_host("192.0.2.10", 2222)
         run_mock.assert_not_called()
+        self.assertTrue(KNOWN_HOSTS_FILE.exists())
+        self.assertEqual(KNOWN_HOSTS_FILE.stat().st_mode & 0o777, 0o600)

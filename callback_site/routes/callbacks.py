@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
 from datetime import datetime, timezone
 from typing import Any
 
 from flask import jsonify, render_template, request
 
-from services.boot_logs import _schedule_boot_log_fetch
 from services.callback_payload import (
     _extract_payload_profile,
     _normalize_hostname,
@@ -28,12 +26,10 @@ from services.events import (
 )
 from services.node_archive import active_nodes
 from services.network import _header_or_payload, _resolve_source_ip
-from services.node_views import _trigger_initial_callback_closer
 from services.reports import _decode_node_report_payload, _read_node_report, _store_node_report
 from services.sd_prepare import _strip_dataset_fields
 
 logger = logging.getLogger(__name__)
-INITIAL_CALLBACK_LOCK = threading.Lock()
 
 
 def register_callback_routes(app: Any) -> None:
@@ -152,8 +148,7 @@ def register_callback_routes(app: Any) -> None:
             hardware_data = payload.get("hardware")
             logger.info(f"Hardware check reported: hostname={event.get('hostname')}, hardware={hardware_data}")
     
-        # Publish the callback address before a worker reads inventory; serialize first-callback scheduling.
-        with INITIAL_CALLBACK_LOCK, _callback_event_write_lock():
+        with _callback_event_write_lock():
             prior_delivery_event = _find_callback_event_by_delivery_id(delivery_id)
             if prior_delivery_event:
                 node_report_id = str(prior_delivery_event.get("node_report_id", ""))
@@ -167,10 +162,7 @@ def register_callback_routes(app: Any) -> None:
             event["node_report_id"] = node_report_id
             event["node_report_present"] = bool(node_report_id)
             deduped = _store_callback_event(event)
-            job_id = _trigger_initial_callback_closer(event) if not deduped else ""
-        if not deduped:
-            _schedule_boot_log_fetch(event)
-        return jsonify({"ok": True, "deduped": deduped, "closer_job_id": job_id})
+        return jsonify({"ok": True, "deduped": deduped, "closer_job_id": ""})
 
     @app.get("/api/cloud-init/reports/<report_id>")
     def cloud_init_report_get(report_id: str) -> Any:

@@ -17,6 +17,7 @@ from services.storage import (
     KEY_ARCHIVE_DIR,
     KEY_ARCHIVE_INDEX_FILE,
     KNOWN_HOSTS_FILE,
+    _secure_appdata,
 )
 
 
@@ -94,14 +95,11 @@ def _normalize_ssh_key_artifacts() -> None:
 
 
 def _ensure_known_hosts_file() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _secure_appdata()
     if not KNOWN_HOSTS_FILE.exists():
         KNOWN_HOSTS_FILE.touch()
     _chown_to_data_owner(KNOWN_HOSTS_FILE)
-    try:
-        os.chmod(KNOWN_HOSTS_FILE, 0o600)
-    except PermissionError:
-        pass
+    os.chmod(KNOWN_HOSTS_FILE, 0o600)
 
 
 def _seed_known_host(host: str, port: int = 22) -> None:
@@ -109,37 +107,9 @@ def _seed_known_host(host: str, port: int = 22) -> None:
     if not host_text or not _is_safe_ssh_host(host_text):
         return
 
+    # StrictHostKeyChecking accepts only keys pinned through a trusted channel.
+    # Never turn a network scan into a trust decision.
     _ensure_known_hosts_file()
-    known_hosts_path = str(KNOWN_HOSTS_FILE)
-    match_tokens = [host_text]
-    if int(port or 22) != 22:
-        match_tokens.insert(0, f"[{host_text}]:{int(port)}")
-
-    try:
-        for token in match_tokens:
-            match_proc = subprocess.run(
-                ["ssh-keygen", "-F", token, "-f", known_hosts_path],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
-            if match_proc.returncode == 0:
-                return
-
-        scan_cmd = ["ssh-keyscan", "-T", "5"]
-        if int(port or 22) != 22:
-            scan_cmd.extend(["-p", str(int(port))])
-        scan_cmd.extend(["--", host_text])
-        scan_proc = subprocess.run(scan_cmd, check=False, capture_output=True, text=True)
-        scanned = str(scan_proc.stdout or "").strip()
-        if scan_proc.returncode != 0 or not scanned:
-            return
-
-        with KNOWN_HOSTS_FILE.open("a", encoding="utf-8") as kh:
-            kh.write(scanned + "\n")
-        _ensure_known_hosts_file()
-    except (FileNotFoundError, OSError, ValueError):
-        return
 
 
 def _ansible_known_hosts_args() -> str:
@@ -215,7 +185,7 @@ def _is_safe_key_name(name: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9._-]+", name))
 
 
-# The first character can never be "-", so ssh and ssh-keyscan cannot read the value as an option.
+# The first character can never be "-", so ssh cannot read the value as an option.
 _SSH_USER_PATTERN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,31}")
 _SSH_HOST_PATTERN = re.compile(r"[A-Za-z0-9_:\[][A-Za-z0-9._:%\[\]-]{0,253}")
 

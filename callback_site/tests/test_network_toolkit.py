@@ -422,7 +422,7 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
         with patch("services.node_runs.subprocess.run") as run:
             result = _run_node_profile("toolkit", _profile_map()[toolkit.PROFILE], "apply", True, {
                 "toolkit_terminal_password_hash": "not-a-hash",
-            }, node_group=toolkit.GROUP)
+            }, node_group=toolkit.GROUP, node_address="192.0.2.10")
         self.assertEqual(result["status"], "failed")
         self.assertNotIn("not-a-hash", result["output"])
         run.assert_not_called()
@@ -452,7 +452,7 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
         with patch("services.node_runs._ssh_private_key_preflight", return_value="test preflight reached") as preflight:
             result = _run_node_profile(
                 "toolkit", _profile_map()["tailscale"], "apply", True,
-                {"advertise_tags": "tag:shared"}, node_group=toolkit.GROUP,
+                {"advertise_tags": "tag:shared"}, node_group=toolkit.GROUP, node_address="192.0.2.10",
             )
         preflight.assert_called_once()
         self.assertEqual(result["output"], "test preflight reached")
@@ -462,7 +462,10 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
 
         for inputs in ({"advertise_tags": "tag:homelab"}, {"advertise_exit_node": "true"}):
             with self.subTest(inputs=inputs), patch("services.node_runs.subprocess.run") as run:
-                result = _run_node_profile("toolkit", _profile_map()["tailscale"], "apply", True, inputs, node_group=toolkit.GROUP)
+                result = _run_node_profile(
+                    "toolkit", _profile_map()["tailscale"], "apply", True, inputs,
+                    node_group=toolkit.GROUP, node_address="192.0.2.10",
+                )
             self.assertEqual(result["status"], "failed")
             run.assert_not_called()
 

@@ -15,8 +15,7 @@ from services.events import (
 from services.image_catalog import _image_state_summary
 from services.images import _read_image_history
 from services.node_inventory import _last_callback_by_host, _latest_hardware_by_host, _node_ops_inventory_view
-from services.provision_jobs import _start_node_provision_job
-from services.node_archive import active_nodes, active_node_mapping, archived_nodes, node_key
+from services.node_archive import active_nodes, active_node_mapping
 from services.racks import with_racks
 from services.node_state import (
     _effective_node_profiles,
@@ -321,43 +320,3 @@ def _single_source_of_truth_summary() -> Dict[str, Any]:
             "inventory": str(INVENTORY_FILE),
         },
     }
-
-
-def _trigger_initial_callback_closer(event: Dict[str, Any]) -> str:
-    hostname = str(event.get("hostname", "") or "").strip()
-    if not hostname:
-        return ""
-    if node_key(hostname) in {node_key(item["name"]) for item in archived_nodes()}:
-        return ""
-
-    prior_events = _read_events(limit=2000)
-    has_prior_event = any(
-        prior.get("received_at") != event.get("received_at")
-        and (
-            str(prior.get("hostname", "") or "").strip() == hostname
-            or str(prior.get("fqdn", "") or "").strip() == hostname
-        )
-        for prior in prior_events
-    )
-    if has_prior_event:
-        return ""
-
-    profile = str(event.get("profile", "") or "").strip().lower()
-    profile_group = _k3s_group_for_profile(profile)
-
-    if not profile_group:
-        return ""
-
-    provision_state = _load_node_provisioning()
-    node = {"name": hostname, "group": profile_group}
-    profile_ids = _effective_node_profiles(node, provision_state)
-    if not profile_ids:
-        return ""
-
-    logger.info(
-        "Auto-triggering initial closer check for hostname=%s profiles=%s stage=%s",
-        hostname,
-        profile_ids,
-        str(event.get("stage", "") or "").strip().lower() or "unknown",
-    )
-    return _start_node_provision_job([hostname], "check", True, profile_ids)

@@ -19,7 +19,7 @@ from flask.testing import FlaskClient
 
 TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="callback-site-tests-"))
 os.environ["CALLBACK_APPDATA_DIR"] = str(TEST_DATA_DIR)
-# Tests post callbacks constantly; a background SSH pull per node would only add noise.
+# Tests post callbacks constantly and verify callbacks never initiate SSH.
 os.environ["CALLBACK_AUTO_BOOT_LOGS"] = "0"
 # The shared app carries every optional module; test_modules covers the default (none).
 os.environ["PLAYBOOK_MODULES"] = "kubernetes"
@@ -163,10 +163,6 @@ function finish(result) {
 
     def setUp(self) -> None:
         self.client = app.test_client()
-        # Callback tests must not launch Ansible against inventory or example IPs.
-        automatic_jobs = patch_in("_start_node_provision_job", ["services.node_views"], return_value="test-auto-job")
-        automatic_jobs.start()
-        self.addCleanup(automatic_jobs.stop)
         # The Node Ops hardware check POSTs here; port 9 is closed, so tests can never reach the live site.
         guard = patch_in(
             "_default_callback_url",

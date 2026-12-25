@@ -94,21 +94,6 @@ class BootLogTests(BaseCallbackSiteTest):
         self.assertEqual(self.client.get("/api/nodes/rpi5-01/boot-logs/.x").status_code, 400)
         self.assertEqual(services.boot_logs._safe_name(".."), "")
 
-    def test_callback_schedules_one_fetch_per_node_and_skips_hardware_check(self) -> None:
-        services.boot_logs._last_auto_fetch.clear()
-        self.addCleanup(services.boot_logs._last_auto_fetch.clear)
-        event = {"hostname": "rpi5-09", "stage": "runcmd", "source_ip": "10.0.0.9"}
-
-        with patch.dict("os.environ", {"CALLBACK_AUTO_BOOT_LOGS": "1"}), patch("services.boot_logs.threading.Thread") as thread:
-            self.assertTrue(services.boot_logs._schedule_boot_log_fetch(event))
-            self.assertFalse(services.boot_logs._schedule_boot_log_fetch(event))
-            self.assertFalse(services.boot_logs._schedule_boot_log_fetch({**event, "hostname": "rpi5-10", "stage": "hardware-check"}))
-            self.assertEqual(thread.call_count, 1)
-
-        with patch("services.boot_logs.threading.Thread") as thread:
-            self.assertFalse(services.boot_logs._schedule_boot_log_fetch({**event, "hostname": "rpi5-11"}))
-            thread.assert_not_called()
-
     def test_node_can_push_its_own_boot_log_and_it_suppresses_the_ssh_pull(self) -> None:
         response = self.client.post(
             "/api/cloud-init/boot-log",
@@ -120,10 +105,6 @@ class BootLogTests(BaseCallbackSiteTest):
         text = self.client.get(f"/api/nodes/natted-pi/boot-logs/{listed[0]['id']}").get_json()["text"]
         self.assertIn("natted-pi", text)
 
-        self.assertTrue(services.boot_logs._pushed_recently("natted-pi"))
-        with patch("services.boot_logs.time.sleep"), patch("services.boot_logs._fetch_boot_logs") as fetch:
-            services.boot_logs._boot_log_auto_worker("natted-pi", "")
-        fetch.assert_not_called()
 
     def test_delivery_id_makes_pushed_boot_log_retries_idempotent(self) -> None:
         delivery_id = "b" * 32

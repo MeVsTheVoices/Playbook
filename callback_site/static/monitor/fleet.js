@@ -146,7 +146,7 @@ function renderLatestChecks() {
       ? "<span class='text-muted'>No step details available</span>"
       : `<details class='check-output'>
           <summary class='mono' title='Expand full check output'>${escapeHtml(compactOutput)}</summary>
-          <pre class='check-output-full mono'>${escapeHtml(fullOutput)}</pre>
+          <pre class='check-output-full mono' data-format='terminal'>${escapeHtml(fullOutput)}</pre>
         </details>`;
     const tr = document.createElement("tr");
     tr.innerHTML = `

@@ -7,8 +7,15 @@ try:
 except ImportError:
     from test_support import BaseCallbackSiteTest
 
+import services.racks
+
 
 class SettingsTests(BaseCallbackSiteTest):
+    def setUp(self) -> None:
+        super().setUp()
+        services.racks.RACKS_FILE.unlink(missing_ok=True)
+        self.addCleanup(lambda: services.racks.RACKS_FILE.unlink(missing_ok=True))
+
     def test_activity_dock_tracks_live_state_and_links_back_to_imager(self) -> None:
         self.browser_probe("/settings", ["settings.js", "sd_job_phase.js", "settings_activity.js"], """
 let poll, activeJobs = [{id: "write-1", status: "running",
@@ -133,31 +140,36 @@ check(!requests.some(r => r.method === "DELETE"), "no permanent node deletion in
         self.assertNotIn("<h2>Catalog Source Of Truth</h2>", text)
 
     def test_utilities_share_one_panel_and_expand_independently(self) -> None:
-        self.browser_probe("/settings", ["settings.js"], """
+        self.browser_probe("/settings", ["settings.js", "settings_racks.js"], """
 window.fetch = async () => ({ok: true, json: async () => ({
   ok: true, settings: {rack_name: "test-rack"}, nodes: [], events: [],
-  entries: [], profiles: [], state: {}, summary: {}
+  entries: [], profiles: [], state: {}, summary: {},
+  racks: [{name: "Rack A", hostname_prefix: "rack-a-"}], default: "Rack A"
 })});
 """, """
 await tick();
 const panel = document.querySelector("#settings-utilities");
 const sections = Array.from(panel.querySelectorAll(":scope > details"));
-check(sections.length === 3 && sections.every(section => !section.open),
-  "three utilities collapsed inside one panel");
-check(panel.getBoundingClientRect().height < 260, "collapsed utility panel stays below 260px");
-for (const id of ["rack-name", "save-rack-name", "rack-status", "check-catalog-health",
+check(sections.length === 4 && sections.every(section => !section.open),
+  "four utilities collapsed inside one panel");
+check(panel.getBoundingClientRect().height < 340, "collapsed utility panel stays below 340px");
+for (const id of ["rack-rows", "add-rack", "save-racks", "racks-status", "rack-name", "save-rack-name",
+  "rack-status", "check-catalog-health",
   "catalog-health-status", "enable-verbose-logging", "disable-verbose-logging",
   "view-recent-logs", "logging-status", "logging-output"]) {
   check(panel.contains(document.getElementById(id)), `existing control retained: ${id}`);
   check(document.querySelectorAll(`#${id}`).length === 1, `unique control: ${id}`);
 }
 sections[0].querySelector("summary").click();
-check(sections[0].open && !sections[1].open && !sections[2].open, "rack expands independently");
-sections[1].querySelector("summary").click();
-check(sections[0].open && sections[1].open, "opening catalog preserves rack form");
-check(sections[1].querySelector(":scope > details > summary").textContent.includes("Catalog Source Of Truth"),
+check(sections[0].open && !sections[1].open && !sections[2].open, "racks expand independently");
+const row = document.querySelector("#rack-rows tr");
+check(row && row.querySelector(".rack-name").value === "Rack A" && row.querySelector(".rack-default").checked,
+  "racks populate with the default marked");
+sections[2].querySelector("summary").click();
+check(sections[0].open && sections[2].open, "opening catalog preserves rack form");
+check(sections[2].querySelector(":scope > details > summary").textContent.includes("Catalog Source Of Truth"),
   "catalog source remains a nested disclosure");
-check(document.querySelector("#rack-name").value === "test-rack", "rack settings still populate");
+check(document.querySelector("#rack-name").value === "test-rack", "lab name still populates");
 """)
 
     def test_image_cache_actions_require_confirmation_and_report_errors(self) -> None:
@@ -220,6 +232,32 @@ check(imageCacheClearStatus.textContent.includes("Image preparation is active")
         self.assertIn('id="data-pipelines-grid"', text)
         self.assertIn('/api/state/source-of-truth', text)
         self.assertIn('/api/sd/images', text)
+
+    def test_rack_registry_seeds_from_the_lab_name_and_renames_keep_assignments(self) -> None:
+        self.client.post("/api/settings", json={"rack_name": "lab-one"})
+        services.racks.RACKS_FILE.unlink(missing_ok=True)
+        seeded = self.client.get("/api/racks").get_json()
+        self.assertEqual(seeded["racks"], [{"name": "lab-one", "hostname_prefix": "lab-one-"}])
+        self.assertEqual(seeded["default"], "lab-one")
+
+        saved = self.client.put("/api/racks", json={"default": "lab-one", "racks": [
+            {"name": "lab-one", "hostname_prefix": "lab-one-"}, {"name": "Desk", "hostname_prefix": ""}]})
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(self.client.put("/api/nodes/lab-one-a/rack", json={"rack": "Desk"}).get_json()["rack"], "Desk")
+        self.assertEqual(self.client.put("/api/nodes/lab-one-b/rack", json={"rack": "lab-one"}).get_json()["rack_source"], "assigned")
+
+        renamed = self.client.put("/api/racks", json={"default": "lab-one", "racks": [
+            {"name": "Shelf", "hostname_prefix": "lab-one-", "previous_name": "lab-one"}]}).get_json()
+        self.assertEqual(renamed["default"], "Shelf")
+        self.assertEqual(services.racks.node_rack("lab-one-b"), ("Shelf", "assigned"))
+        # Desk was removed, so its node falls back to prefix matching.
+        self.assertEqual(services.racks.node_rack("LAB-ONE-A.example.ts.net"), ("Shelf", "hostname"))
+        self.assertEqual(services.racks.node_rack("elsewhere"), ("", ""))
+
+        for bad in ({"racks": [{"name": "A"}, {"name": "a"}]}, {"racks": [{"name": "A"}], "default": "B"},
+                    {"racks": [{"name": "../etc"}]}, {"racks": "A"}):
+            self.assertEqual(self.client.put("/api/racks", json=bad).status_code, 400, bad)
+        self.assertEqual(self.client.put("/api/nodes/x/rack", json={"rack": "Nowhere"}).status_code, 400)
 
     def test_settings_rack_name_roundtrip(self) -> None:
         current = self.client.get("/api/settings")

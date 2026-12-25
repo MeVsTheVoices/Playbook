@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List
 
-from flask import Blueprint, redirect, render_template
+from flask import Blueprint, current_app, jsonify, redirect, render_template
 
 from k3s_lightweight import INGRESS_CHOICES as K3S_INGRESS_CHOICES
 from k3s_lightweight import INGRESS_DEFAULT as K3S_INGRESS_DEFAULT
@@ -10,6 +10,7 @@ from k3s_lightweight import LIGHTWEIGHT_OPTIONS as K3S_LIGHTWEIGHT_OPTIONS
 from k3s_lightweight import ROLE_PROFILES as K3S_ROLE_PROFILES
 from k3s_lightweight import ROLE_TAINTS as K3S_ROLE_TAINTS
 from k3s_lightweight import ui_defaults as k3s_role_ui_defaults
+from services import flash_helper, netbox, sd_flasher_client
 from services.events import _read_events
 from services.node_archive import active_nodes
 from services.image_catalog import _image_state_summary
@@ -18,9 +19,20 @@ from services.k3s_config import _default_k3s_config, _local_k3s_version
 from services.network import _default_callback_url
 from services.sd_profiles import _load_sd_option_profiles
 from services.sd_prepare import _redact_sd_secret_options
-from services.settings import _load_app_settings, _tailscale_policy_defaults
+from services.racks import rack_registry
+from services.settings import _tailscale_policy_defaults
 from network_toolkit import BOOT_INPUT_SPECS as TOOLKIT_SPECS
 from playbook_server import BOOT_INPUT_SPECS as SERVER_SPECS
+
+
+def _activity_integrations() -> dict[str, str]:
+    return {
+        key: label for key, label, enabled in (
+            ("sd-flasher", "SD Flasher", sd_flasher_client.enabled()),
+            ("flash-helper", "UEFI Flash Helper", flash_helper.enabled()),
+            ("netbox", "NetBox", netbox.enabled()),
+        ) if enabled
+    }
 
 
 def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[Dict[str, Any]]]) -> None:
@@ -29,7 +41,12 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
     @pages.get("/")
     def index() -> str:
         events = active_nodes(_read_events(limit=200))
-        rack_name = _load_app_settings().get("rack_name", "homelab")
+        try:
+            racks = rack_registry()
+        except RuntimeError as exc:
+            current_app.logger.error("Rack registry unreadable: %s", exc)
+            racks = {"racks": [], "default": ""}
+        default_rack = next((rack for rack in racks["racks"] if rack["name"] == racks["default"]), None)
         option_profiles = _load_sd_option_profiles()
         option_profiles = {name: {**profile, "options": _redact_sd_secret_options(profile.get("options"))} for name, profile in option_profiles.items()}
         image_catalog = catalog_entries_for_ui()
@@ -38,7 +55,9 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
             events=events,
             image_history=_read_image_history(limit=150),
             image_summary=_image_state_summary(),
-            hostname_prefix=f"{rack_name}-",
+            hostname_prefix=default_rack["hostname_prefix"] if default_rack else "",
+            racks=racks["racks"],
+            default_rack=racks["default"],
             sd_option_profiles=option_profiles,
             devices=[],
             callback_url_default=_default_callback_url(),
@@ -54,6 +73,41 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
             toolkit_specs=TOOLKIT_SPECS,
             server_specs=SERVER_SPECS,
         )
+
+    @pages.get("/api/activity/integrations/<integration>")
+    def activity_integration(integration: str) -> Any:
+        if integration not in _activity_integrations():
+            return jsonify(ok=False, error="Integration is not enabled."), 404
+
+        if integration == "sd-flasher":
+            available = not sd_flasher_client.prereq_errors()
+            detail = ("The host SD flasher passed its readiness check." if available
+                      else "Check the host SD flasher and its configuration.")
+            state = "Ready"
+        elif integration == "flash-helper":
+            state = "Reachable"
+            try:
+                flash_helper.call("/health", timeout=3)
+            except flash_helper.HelperError:
+                available = False
+                detail = "Check the helper configuration. An on-demand helper can be stopped while idle."
+            else:
+                available = True
+                detail = "The UEFI flash helper is responding."
+        else:
+            state = "Connected"
+            try:
+                netbox.check_inventory()
+            except netbox.NetBoxError as exc:
+                available = False
+                detail = str(exc)
+            else:
+                available = True
+                detail = "The NetBox inventory API accepted an authenticated read."
+
+        response = jsonify(available=available, state=state if available else "Unavailable", detail=detail)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @pages.get("/tailscale-acl")
     def tailscale_acl() -> str:
@@ -81,7 +135,7 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
 
     @pages.get("/nodes")
     def nodes_page() -> str:
-        return render_template("nodes.html")
+        return render_template("nodes.html", netbox_configured=netbox.configured())
 
     @pages.get("/monitor")
     def monitor_page() -> str:
@@ -99,7 +153,7 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
 
     @pages.get("/settings")
     def settings_page() -> str:
-        return render_template("settings.html")
+        return render_template("settings.html", activity_integrations=_activity_integrations())
 
     @pages.get("/fragments/cloud-init/event-rows")
     def cloud_init_event_rows() -> str:

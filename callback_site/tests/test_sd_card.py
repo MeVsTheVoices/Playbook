@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import io
+import os
 import re
+from urllib.error import URLError
 from unittest.mock import patch
 
 try:
-    from .test_support import BaseCallbackSiteTest, patch_in
+    from .test_support import BaseCallbackSiteTest, app, patch_in
 except ImportError:
-    from test_support import BaseCallbackSiteTest, patch_in
+    from test_support import BaseCallbackSiteTest, app, patch_in
 
 import domain_defaults
 import services.image_catalog
@@ -956,3 +959,77 @@ check(options.toolkit_terminal_password_hash === "__CONFIGURED__" && !("toolkit_
         for target in ("sd-form", "job-log", "callback-dashboard"):
             self.assertIn(f'id="{target}"', text)
         self.assertNotIn('id="activity-dock"', text)
+
+    def test_activity_dock_renders_only_enabled_integrations(self) -> None:
+        settings = {"SD_FLASHER_URL": "", "CALLBACK_FLASH_HELPER_URL": "", "NETBOX_URL": ""}
+        cards = {
+            "SD_FLASHER_URL": "sd-flasher",
+            "CALLBACK_FLASH_HELPER_URL": "flash-helper",
+            "NETBOX_URL": "netbox",
+        }
+        for enabled in (None, *cards):
+            with self.subTest(enabled=enabled), patch.dict(
+                os.environ, {**settings, **({enabled: "https://service.example"} if enabled else {})}
+            ):
+                page = self.client.get("/settings").get_data(as_text=True)
+                for setting, slug in cards.items():
+                    self.assertEqual(f'id="activity-{slug}-card"' in page, setting == enabled)
+                    if setting == enabled:
+                        self.assertIn(f'data-activity-status-url="/api/activity/integrations/{slug}"', page)
+
+    def test_activity_status_reports_readiness_and_does_not_wake_helper(self) -> None:
+        root = "/api/activity/integrations/"
+        env = {"SD_FLASHER_URL": "https://sd.example", "CALLBACK_FLASH_HELPER_URL": "https://helper.example",
+               "CALLBACK_FLASH_HELPER_TOKEN_FILE": "/test/token"}
+        with patch.dict(os.environ, env), \
+                patch("services.sd_flasher_client._request", side_effect=[{"ok": True, "errors": []}, {"ok": False}]), \
+                patch("services.flash_helper.build_opener") as opener, \
+                patch("services.flash_helper.Path") as token_path, patch("services.flash_helper.wake") as wake:
+            token_path.return_value.read_text.return_value = "x" * 32
+            opener.return_value.open.side_effect = [io.BytesIO(b'{"ok":true}'), URLError("offline")]
+            self.assertEqual(app.test_client(authenticated=False).get(root + "sd-flasher").status_code, 401)
+            for slug, healthy in (("sd-flasher", "Ready"), ("flash-helper", "Reachable")):
+                response = self.client.get(root + slug)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertTrue(response.json["available"])
+                self.assertEqual(response.json["state"], healthy)
+                response = self.client.get(root + slug)
+                self.assertFalse(response.json["available"])
+                self.assertEqual(response.json["state"], "Unavailable")
+                self.assertTrue(response.json["detail"])
+            wake.assert_not_called()
+            request = opener.return_value.open.call_args.args[0]
+            self.assertEqual((request.full_url, request.get_method()), ("https://helper.example/health", "GET"))
+
+    def test_activity_cards_update_independently_and_retry(self) -> None:
+        with patch.dict(os.environ, {"SD_FLASHER_URL": "https://sd.example", "NETBOX_URL": "https://netbox.example",
+                                     "CALLBACK_FLASH_HELPER_URL": ""}):
+            self.browser_probe("/settings", ["settings.js", "sd_job_phase.js", "settings_activity.js"], """
+const pending = [];
+const netboxReplies = [null, {available: false, state: "Unavailable", detail: "Check read permissions."},
+                       {available: true, state: "Connected", detail: "Inventory API available."}];
+const realSetTimeout = window.setTimeout;
+window.setTimeout = (callback, delay) => delay === 30000 ? pending.push(callback) : realSetTimeout(callback, delay);
+window.setInterval = () => 0;
+window.fetch = async (url) => {
+  if (!url.startsWith("/api/activity/integrations/")) {
+    return {ok: true, json: async () => ({ok: true, jobs: [], events: [], devices: [], errors: [], settings: {},
+                                          nodes: [], entries: [], profiles: [], racks: []})};
+  }
+  const data = url.endsWith("/netbox") ? netboxReplies.shift()
+    : {available: true, state: "Ready", detail: "Readiness check passed."};
+  return {ok: Boolean(data), json: async () => data};
+};
+""", """
+const flasher = document.querySelector("#activity-sd-flasher-card");
+const netbox = document.querySelector("#activity-netbox-card");
+await tick();
+check(flasher.classList.contains("ok") && flasher.querySelector(".v").textContent === "Ready", "flasher is ready");
+check(netbox.querySelector(".v").textContent === "Status unknown", "failed request shows unknown");
+pending.splice(0).forEach(poll => poll());
+await tick();
+check(netbox.classList.contains("warn") && netbox.querySelector(".d").textContent === "Check read permissions.", "NetBox outage is visible");
+pending.splice(0).forEach(poll => poll());
+await tick();
+check(netbox.classList.contains("ok") && netbox.querySelector(".v").textContent === "Connected", "NetBox recovers on retry");
+""")

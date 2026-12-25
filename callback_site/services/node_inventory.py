@@ -18,6 +18,7 @@ from services.events import _parse_event_time, _read_events
 from services.node_archive import active_nodes
 from services.network import _is_usable_callback_ip, _preferred_connect_ip_from_history
 from services.node_state import _load_node_provisioning, _node_aliases
+from services.racks import with_racks
 from services.storage import BASE_DIR, DATA_FILE, INVENTORY_FILE
 
 
@@ -338,6 +339,15 @@ def _latest_callback_details_by_host(limit: int = 2000) -> Dict[str, Dict[str, A
     return seen
 
 
+def group_for_profile(profile: str) -> str:
+    """The Node Ops group for a node that announced (or was flashed with) this profile."""
+    return {
+        TOOLKIT_PROFILE: TOOLKIT_GROUP,
+        SERVER_PROFILE: SERVER_GROUP,
+        "uefi-x86_64": "linux_x64_active",
+    }.get(profile) or _k3s_group_for_profile(profile, "callback")
+
+
 def _node_ops_inventory_view() -> List[Dict[str, Any]]:
     nodes = _inventory_nodes()
     callback_details = _latest_callback_details_by_host()
@@ -404,11 +414,7 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
         if "." in node_name and node_name.split(".", 1)[0] in callback_details:
             # Avoid duplicate rows when both fqdn and short hostname aliases exist.
             continue
-        group = {
-            TOOLKIT_PROFILE: TOOLKIT_GROUP,
-            SERVER_PROFILE: SERVER_GROUP,
-            "uefi-x86_64": "linux_x64_active",
-        }.get(profile) or _k3s_group_for_profile(profile, "callback")
+        group = group_for_profile(profile)
         if is_rocky_uefi:
             group = "manual"
         inventory_by_name[node_name] = {
@@ -483,4 +489,4 @@ def _node_ops_inventory_view() -> List[Dict[str, Any]]:
         item["callback_node_report_present"] = bool(callback.get("node_report_present", False))
         item["manual_node"] = bool(item.get("manual_node", False))
         enriched.append(item)
-    return active_nodes(enriched)
+    return with_racks(active_nodes(enriched))

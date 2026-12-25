@@ -134,6 +134,36 @@ async function refreshActivityDock() {
   }
 }
 
+async function refreshIntegrationActivity(card) {
+  const stateEl = card.querySelector(".v");
+  const detailEl = card.querySelector(".d");
+  const show = (tone, state, detail) => {
+    card.classList.remove("waiting", "ok", "warn", "bad");
+    card.classList.add(tone);
+    if (stateEl.textContent !== state) stateEl.textContent = state;
+    if (detailEl.textContent !== detail) detailEl.textContent = detail;
+  };
+  try {
+    const response = await fetch(card.dataset.activityStatusUrl, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`Status check returned HTTP ${response.status}`);
+    const { available, state, detail } = await response.json();
+    if (typeof available !== "boolean" || typeof state !== "string" || typeof detail !== "string") {
+      throw new Error("Unexpected integration status");
+    }
+    show(available ? "ok" : "warn", state, detail);
+  } catch {
+    show("warn", "Status unknown", "Could not check the integration. Retrying shortly.");
+  }
+}
+
+for (const card of document.querySelectorAll("[data-activity-status-url]")) {
+  const poll = async () => {
+    await refreshIntegrationActivity(card);
+    setTimeout(poll, 30000);
+  };
+  poll();
+}
+
 refreshActivityDock();
 setInterval(refreshActivityDock, 5000);
 document.addEventListener("visibilitychange", refreshActivityDock);

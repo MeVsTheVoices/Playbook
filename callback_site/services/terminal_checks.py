@@ -14,6 +14,7 @@ from typing import Any, Dict
 from services.events import _read_events
 from services.network import _is_usable_callback_ip, _normalize_ip
 from services.connection_profiles import gather_profiles
+from services import netbox_sync, terminal_facts
 from services.node_inventory import _node_ops_inventory_view
 from services.node_state import _node_aliases
 from services.node_archive import active_nodes
@@ -45,7 +46,10 @@ TERMINAL_CHECKS: Dict[str, Dict[str, Any]] = {
         "label": "Service Baseline",
         "category": "System",
         "description": "Quick system health and networking status",
-        "command": "systemctl is-system-running || true; systemctl --failed --no-legend || true; ip -brief address",
+        "command": (
+            "systemctl is-system-running || true; systemctl --failed --no-legend || true; ip -brief address; "
+            'printf "\\n=== temporary-ipv6 ===\\n"; ip -6 -brief address show temporary 2>/dev/null || true'
+        ),
     },
     "boot_log": {
         "label": "Boot Log",
@@ -63,6 +67,7 @@ TERMINAL_CHECKS: Dict[str, Dict[str, Any]] = {
         "description": "Detail all block devices, partitions, filesystems, and mounts",
         "command": (
             'printf "=== lsblk ===\\n"; lsblk -o NAME,KNAME,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINT,MODEL,SERIAL,TRAN,ROTA,RM || lsblk || true; '
+            'printf "\\n=== disks ===\\n"; lsblk -d -n -P -o NAME,TYPE,SIZE,MODEL,SERIAL,TRAN || true; '
             'printf "\\n=== blkid ===\\n"; sudo -n blkid || blkid || true; '
             'printf "\\n=== partitions ===\\n"; cat /proc/partitions || true; '
             'printf "\\n=== disk usage ===\\n"; df -h -x tmpfs -x devtmpfs || df -h || true'
@@ -71,16 +76,25 @@ TERMINAL_CHECKS: Dict[str, Dict[str, Any]] = {
     "remote_inventory": {
         "label": "Remote Inventory",
         "category": "Inventory",
-        "description": "Collect hostname, OS, cloud-init, services, network, and storage state",
+        "description": "Collect hostname, hardware, OS, memory, cloud-init, services, network, and storage state",
         "command": (
             'printf "=== identity ===\\n"; '
             'hostname; whoami; id; uname -a; hostnamectl || true; '
+            'if [ -r /proc/device-tree/model ]; then printf "Device model: %s\\n" "$(tr -d "\\000" </proc/device-tree/model)"; fi; '
+            'for f in /proc/device-tree/serial-number /sys/class/dmi/id/product_serial; do '
+            's="$( (cat "$f" || sudo -n cat "$f") 2>/dev/null | tr -d "\\000")"; '
+            'if [ -n "$s" ]; then printf "Device serial: %s\\n" "$s"; break; fi; done; '
             'printf "\\n=== os-release ===\\n"; cat /etc/os-release || true; '
+            'printf "\\n=== memory ===\\n"; grep "^MemTotal" /proc/meminfo || true; '
             'printf "\\n=== cloud-init ===\\n"; cloud-init status --long || cloud-init status || true; '
-            'printf "\\n=== network ===\\n"; ip -brief address || true; ip route || true; '
+            'printf "\\n=== network ===\\n"; ip -brief address || true; ip -brief link || true; ip route || true; '
+            'printf "\\n=== temporary-ipv6 ===\\n"; ip -6 -brief address show temporary 2>/dev/null || true; '
             'printf "\\n=== storage ===\\n"; lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,MODEL || true; df -h || true; '
+            'printf "\\n=== disks ===\\n"; lsblk -d -n -P -o NAME,TYPE,SIZE,MODEL,SERIAL,TRAN || true; '
             'printf "\\n=== services ===\\n"; systemctl is-active ssh || true; systemctl is-active cloud-init-local cloud-init cloud-config cloud-final k3s || true; '
-            'printf "\\n=== k3s-config ===\\n"; sudo -n cat /etc/rancher/k3s/config.yaml || true'
+            # The K3s config holds the cluster join token; show everything else.
+            'printf "\\n=== k3s-config ===\\n"; { sudo -n cat /etc/rancher/k3s/config.yaml || true; } '
+            '| sed -E "s/^([[:space:]]*(agent-)?token:).*/\\1 <redacted>/"'
         ),
     },
 }
@@ -238,9 +252,22 @@ def _run_test_terminal_job(job_id: str, cmd: list[str]) -> None:
         timer.join()
         if proc.stdout is not None:
             proc.stdout.close()
+    completed = proc.returncode == 0 and not timed_out.is_set() and not stream_error
+    facts_node = ""
+    if completed:
+        # Before the status flips, so the page's final poll can report where the facts went.
+        with TEST_TERMINAL_LOCK:
+            finished = dict(TEST_TERMINAL_JOBS[job_id])
+        try:
+            facts_node = terminal_facts.record(finished)
+        except Exception:
+            logger.exception("Could not record inventory facts from terminal job %s", job_id)
+    netbox_queued = bool(facts_node) and netbox_sync.request()
     with TEST_TERMINAL_LOCK:
         TEST_TERMINAL_JOBS[job_id]["exit_code"] = proc.returncode
-        TEST_TERMINAL_JOBS[job_id]["status"] = "completed" if proc.returncode == 0 and not timed_out.is_set() and not stream_error else "failed"
+        TEST_TERMINAL_JOBS[job_id]["facts_node"] = facts_node
+        TEST_TERMINAL_JOBS[job_id]["netbox_sync_queued"] = netbox_queued
+        TEST_TERMINAL_JOBS[job_id]["status"] = "completed" if completed else "failed"
         if stream_error:
             TEST_TERMINAL_JOBS[job_id]["stderr"] = stream_error
         if timed_out.is_set():

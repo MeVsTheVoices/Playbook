@@ -19,6 +19,15 @@ import services.node_state
 import services.storage
 
 
+
+def _ansible_run_recording_inventory(seen: dict):
+    """A subprocess.run stand-in that keeps the temporary inventory, which is deleted once the run returns."""
+    def fake_run(cmd, **_kwargs):
+        seen["path"] = Path(cmd[cmd.index("-i") + 1])
+        seen["text"] = seen["path"].read_text(encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="ok\n", stderr="")
+    return fake_run
+
 class NodeProvisioningTests(BaseCallbackSiteTest):
     def test_tailscale_settings_can_run_without_saved_auth_credentials(self) -> None:
         state = {"node_inputs": {"node": {"tailscale": {"hostname": "rack-node"}}}}
@@ -743,10 +752,9 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertIn("profile_ids must be an array", response.get_json().get("error", ""))
 
     def test_run_node_profile_uses_address_based_temp_inventory(self) -> None:
+        seen: dict = {}
         with patch.object(services.node_runs.logger, "info"), patch.object(shutil, "which", return_value="/tmp/fake-ansible"), patch.object(
-            subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=0, stdout="ok\n", stderr=""),
+            subprocess, "run", side_effect=_ansible_run_recording_inventory(seen),
         ) as run_mock, patch_in("_ssh_private_key_preflight",
             return_value="",
         ):
@@ -766,8 +774,9 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         inventory_index = cmd.index("-i") + 1
         inventory_path = cmd[inventory_index]
         self.assertNotEqual(inventory_path, str(services.storage.INVENTORY_FILE))
-        self.assertTrue(Path(inventory_path).exists())
-        inventory_text = Path(inventory_path).read_text(encoding="utf-8")
+        self.assertEqual(seen["path"], Path(inventory_path))
+        self.assertFalse(Path(inventory_path).exists(), "temporary inventory is removed after the run")
+        inventory_text = seen["text"]
         self.assertIn("192.0.2.10", inventory_text)
         self.assertIn("he-test-node-1-aug-7", inventory_text)
         self.assertIn("ansible_user: jdizzle", inventory_text)
@@ -824,11 +833,10 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertIn("connection closed", result["output"])
 
     def test_run_node_profile_nests_active_group_under_family_group(self) -> None:
+        seen: dict = {}
         with patch.object(services.node_runs.logger, "info"), patch.object(shutil, "which", return_value="/tmp/fake-ansible"), patch.object(
-            subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=0, stdout="ok\n", stderr=""),
-        ) as run_mock, patch_in("_ssh_private_key_preflight",
+            subprocess, "run", side_effect=_ansible_run_recording_inventory(seen),
+        ), patch_in("_ssh_private_key_preflight",
             return_value="",
         ):
             services.node_runs._run_node_profile(
@@ -841,19 +849,17 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
                 node_address="192.0.2.20",
             )
 
-        cmd = run_mock.call_args.args[0]
-        inventory_index = cmd.index("-i") + 1
-        inventory_text = Path(cmd[inventory_index]).read_text(encoding="utf-8")
+        inventory_text = seen["text"]
+        self.assertFalse(seen["path"].exists(), "temporary inventory is removed after the run")
         self.assertIn("rpi_3bplus:", inventory_text)
         self.assertIn("rpi_3bplus_active:", inventory_text)
         self.assertIn("node-3b-01", inventory_text)
 
     def test_run_node_profile_uses_appdata_backed_ssh_key_path(self) -> None:
+        seen: dict = {}
         with patch.object(services.node_runs.logger, "info"), patch.object(shutil, "which", return_value="/tmp/fake-ansible"), patch.object(
-            subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=0, stdout="ok\n", stderr=""),
-        ) as run_mock, patch_in("_ssh_private_key_preflight",
+            subprocess, "run", side_effect=_ansible_run_recording_inventory(seen),
+        ), patch_in("_ssh_private_key_preflight",
             return_value="",
         ):
             services.node_runs._run_node_profile(
@@ -866,10 +872,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
                 node_address="192.0.2.10",
             )
 
-        cmd = run_mock.call_args.args[0]
-        inventory_index = cmd.index("-i") + 1
-        inventory_path = Path(cmd[inventory_index])
-        inventory_text = inventory_path.read_text(encoding="utf-8")
+        inventory_text = seen["text"]
         expected_key_path = str(services.storage.KEYS_DIR / "rack-bootstrap-ed25519")
         self.assertIn(expected_key_path, inventory_text)
         self.assertNotIn("/home/jdizzle/Playbook/callback_site/data/ssh_keys/rack-bootstrap-ed25519", inventory_text)

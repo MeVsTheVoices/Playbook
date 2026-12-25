@@ -19,4 +19,11 @@ pre.structured-output {
   .hljs-variable, .hljs-template-variable { color: #f9a8d4; }
   .hljs-built_in, .hljs-title { color: #67e8f9; }
   .hljs-punctuation { color: #d6deeb; }
+  // Terminal output (frontend/terminal_language.js); matches the SD job log colors.
+  .hljs-section { color: #7dd3fc; font-weight: 700; }
+  .hljs-addition { color: palette.$green-300; }
+  .hljs-deletion { color: palette.$red-300; font-weight: 700; }
+  .hljs-warning { color: palette.$amber-400; }
+  .hljs-symbol { color: #f9a8d4; }
+  .hljs-link { color: palette.$blue-200; }
 }

@@ -112,6 +112,7 @@ async function submitSdForm() {
     profile: form.profile.value,
     distribution: form.distribution.value,
     hostname: form.hostname.value,
+    rack: form.rack ? form.rack.value : null,
     device: form.device.value,
     callback_url: form.callback_url.value,
     image_url: form.image_url.value,

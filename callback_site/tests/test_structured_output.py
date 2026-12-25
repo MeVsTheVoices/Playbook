@@ -10,7 +10,7 @@ except ImportError:
 
 class StructuredOutputTests(BaseCallbackSiteTest):
     def test_structured_output_pages_load_the_local_bundle(self) -> None:
-        for path in ("/", "/monitor", "/images", "/kubernetes", "/tailscale-acl", "/test-terminal"):
+        for path in ("/", "/monitor", "/images", "/kubernetes", "/tailscale-acl", "/test-terminal", "/nodes"):
             with self.subTest(path=path):
                 text = self.client.get(path).get_data(as_text=True)
                 self.assertEqual(text.count("/static/structured_output.js"), 1)
@@ -49,6 +49,8 @@ const rawLog = block(null, "2026-11-08 INFO  100 bytes copied\\n");
 const numericText = '{"id":9007199254740993,"precise":0.1234567890123456789,"negative":-0}';
 const numeric = block("json", numericText);
 const invalid = block("json", '{"broken": }');
+const terminalText = "=== network ===\\neth0  UP  192.0.2.10/24 fe80::1/64\\nwlan0 DOWN 02:00:00:00:00:01\\nssh.service failed\\nstatus: done\\ntoken: <redacted>\\n";
+const terminalOutput = block("terminal", terminalText);
 const largeText = JSON.stringify({value: "x".repeat(200001)});
 const large = block("json", largeText);
 """, """
@@ -61,6 +63,10 @@ check(policy.textContent === policyText, "ACL layout and copy text preserved");
 check(manifest.textContent === yamlText && manifest.querySelector(".hljs-attr"), "YAML indentation preserved and highlighted");
 check(command.textContent === commandText && command.querySelector("span"), "shell preview preserved and highlighted");
 check(rawLog.textContent === "2026-11-08 INFO  100 bytes copied\\n" && !rawLog.children.length, "live logs left alone");
+check(terminalOutput.textContent === terminalText, "terminal output text preserved");
+const terminalClasses = ["section", "addition", "deletion", "warning", "number", "symbol", "built_in", "attr"];
+check(terminalClasses.every(name => terminalOutput.querySelector(`.hljs-${name}`)), "terminal output colors sections, states and addresses");
+check(getComputedStyle(terminalOutput.querySelector(".hljs-deletion")).color !== getComputedStyle(terminalOutput.querySelector(".hljs-addition")).color, "failures and healthy states differ");
 check(numeric.textContent === numericText, "precise numbers preserved verbatim");
 check(invalid.dataset.formatStatus === "invalid" && invalid.textContent === '{"broken": }', "invalid JSON stays visible with explanation");
 check(large.dataset.formatStatus === "large" && large.textContent === largeText && !large.children.length, "large outputs stay responsive");
@@ -76,4 +82,4 @@ const unchanged = inserted.innerHTML;
 await tick();
 check(inserted.innerHTML === unchanged, "observer does not reprocess its own highlighting");
 """)
-        self.assertEqual(len(checks), 16)
+        self.assertEqual(len(checks), 19)

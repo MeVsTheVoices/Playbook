@@ -10,6 +10,7 @@ except ImportError:
 import routes.sd
 import services.k3s_config
 import services.network
+import services.racks
 import services.sd_prepare
 import threading
 try:
@@ -52,6 +53,29 @@ class SdPrepareK3sTests(BaseCallbackSiteTest):
             services.sd_prepare.JOBS.pop(job_id, None)
         self.assertEqual(request_payload.get("profile"), "pi3bplus")
         thread_cls.assert_called_once()
+
+    def test_sd_prepare_records_the_chosen_rack_and_rejects_unknown_racks(self) -> None:
+        services.racks.RACKS_FILE.unlink(missing_ok=True)
+        self.addCleanup(lambda: services.racks.RACKS_FILE.unlink(missing_ok=True))
+        self.client.put("/api/racks", json={"default": "", "racks": [{"name": "Desk", "hostname_prefix": ""}]})
+        payload = {
+            "profile": "pi5", "hostname": "bench-node-01", "device": "/dev/sdb",
+            "confirm_device": "/dev/sdb", "device_identity": "a" * 64, "ssh_public_key": "ssh-ed25519 AAAA",
+            "callback_url": "http://192.0.2.10:8088/api/cloud-init/callback", "cloud_init_options": {},
+        }
+        with patch_in("_ensure_prereqs", return_value=[]), patch("routes.sd._list_sd_devices", return_value=[{"path": "/dev/sdb", "identity": "a" * 64}]), patch.object(
+            threading, "Thread"
+        ) as thread_cls:
+            rejected = self.client.post("/api/sd/prepare", json={**payload, "rack": "Nowhere"})
+            accepted = self.client.post("/api/sd/prepare", json={**payload, "rack": "Desk"})
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("Unknown rack", rejected.get_json()["errors"][0])
+        self.assertEqual(accepted.status_code, 200, accepted.get_json())
+        thread_cls.assert_called_once()
+        with services.sd_prepare.JOBS_LOCK:
+            job = services.sd_prepare.JOBS.pop(accepted.get_json()["job_id"])
+        self.assertEqual(job["request"]["rack"], "Desk")
+        self.assertEqual(services.racks.node_rack("bench-node-01"), ("Desk", "assigned"))
 
     def test_sanitize_sd_prepare_payload_supports_k3s_distribution(self) -> None:
         cleaned = services.sd_prepare._sanitize_sd_prepare_payload(

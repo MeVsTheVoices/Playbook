@@ -11,6 +11,7 @@ from flask import jsonify, request
 from domain_defaults import NODE_PROVISION_PROFILES
 from package_options import package_names
 
+from services import netbox, netbox_sync, terminal_facts
 from services.k3s_config import LONGFORM_CHECKS, _check_longform, _longform_input_errors
 from services.module_presets import _record_save
 from services.network import _normalize_callback_sites
@@ -20,6 +21,7 @@ from services.node_storage import read_longhorn_disks
 from services.node_tailscale import read_node_tailscale
 from services.node_network import read_node_network
 from services.node_inventory import _node_group_options, _node_ops_inventory_view, _ping_status
+from services.racks import assign_node_rack, clear_node_racks, forget_node_rack, validate_rack_choice
 from services.node_runs import _apply_node_provisioning, _send_webhook, _telegraf_influx_dummy_check
 from services.node_state import (
     _effective_node_profiles,
@@ -73,6 +75,25 @@ def _merged_telegraf_inputs(state: Dict[str, Any], node_name: str, raw_inputs: A
 
 
 def register_node_routes(app: Any) -> None:
+    @app.get("/api/nodes/netbox")
+    def nodes_netbox() -> Any:
+        name = request.args.get("node", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,253}", name):
+            return jsonify(ok=False, error="A valid node name is required."), 400
+        if not netbox.configured():
+            return jsonify(ok=False, error="NetBox requires NETBOX_URL and NETBOX_API_TOKEN (or NETBOX_API_TOKEN_FILE)."), 503
+        try:
+            return jsonify(ok=True, **netbox.lookup(name))
+        except netbox.NetBoxError as exc:
+            return jsonify(ok=False, error=str(exc)), 502
+
+    @app.get("/api/nodes/facts")
+    def nodes_facts() -> Any:
+        name = request.args.get("node", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,253}", name):
+            return jsonify(ok=False, error="A valid node name is required."), 400
+        return jsonify(ok=True, node=name, collected=terminal_facts.for_node(name), netbox_sync=netbox_sync.status())
+
     @app.get("/api/nodes/profile-segments")
     def nodes_profile_segments() -> Any:
         return jsonify({"ok": True, "segments": _load_profile_segments()})
@@ -204,6 +225,10 @@ def register_node_routes(app: Any) -> None:
         certificate = str(payload.get("certificate", "")).strip()
         if not certificate and group != "unraid":
             return jsonify({"ok": False, "error": "certificate is required"}), 400
+        try:
+            rack = validate_rack_choice(payload.get("rack"))
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
 
         state = _load_node_provisioning()
         manual_nodes = state.setdefault("manual_nodes", {})
@@ -218,6 +243,8 @@ def register_node_routes(app: Any) -> None:
         }
         manual_nodes[node_name]["certificate"] = certificate
         _save_node_provisioning(state)
+        if "rack" in payload:
+            assign_node_rack(node_name, rack)
 
         redacted = dict(manual_nodes[node_name])
         redacted["password_set"] = bool(redacted.get("password"))
@@ -245,6 +272,7 @@ def register_node_routes(app: Any) -> None:
         node_inputs.pop(name, None)
         node_results.pop(name, None)
         _save_node_provisioning(state)
+        forget_node_rack(name)
         return jsonify({"ok": True, "node": name})
 
     @app.post("/api/nodes/node-configs")
@@ -506,4 +534,5 @@ def register_node_routes(app: Any) -> None:
             return jsonify({"ok": False, "error": "scope must be node_ops"}), 400
 
         reset_result = _reset_node_ops_settings()
+        reset_result["rack_assignments_cleared"] = clear_node_racks()
         return jsonify({"ok": True, "scope": scope, "reset": reset_result})

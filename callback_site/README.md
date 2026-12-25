@@ -77,12 +77,23 @@ owners/mixins; avoid page-specific copies of the shell or controls.
   Access. Target Settings starts open; opening another step closes the previous
   one without clearing inputs. Cloud-Init Settings expands independently.
 
-- Settings groups Rack Identity, Image Catalog Health and Logging into compact,
+- **Racks.** Nodes are no longer assumed to share one rack. Define racks under
+  **Settings > Racks**: each has a name and an optional hostname prefix, and one
+  can be the default. Creating a node (the SD/USB form, or **Add / Edit Node
+  Manually** in Node Ops) asks which rack it goes in, preselecting the default,
+  and choosing a rack swaps in its hostname prefix. Node Ops shows each node's
+  rack under its name. A node without an assigned rack is placed in the rack
+  whose prefix its name starts with. `PUT /api/nodes/<name>/rack` with
+  `{"rack": "<name>"}`, `""` (not racked) or `null` (match by prefix) changes
+  one later. Assignments live in `racks.json` in the data directory; the first
+  rack is seeded from the old single rack name. See [Racks](../docs/racks.md).
+
+- Settings groups Racks, Lab Identity, Image Catalog Health and Logging into compact,
   independently expandable controls. Under Node State & Maintenance, destructive
   maintenance can clear cached images or only partial downloads after confirmation.
   Active image jobs block cleanup; catalog definitions and image history remain.
 - **Settings > Operator Activity Dock** refreshes image job, callback, and
-  removable-device status every five seconds while Settings is visible. Its cards
+  removable-device status every five seconds while Settings is visible. Its imaging cards
   link back to the corresponding sections in Imager.
 
 - SD-card imaging for `pi5`, `pi4` and `pi3bplus` profiles.
@@ -103,6 +114,7 @@ owners/mixins; avoid page-specific copies of the shell or controls.
 - Terminal: browse predefined SSH diagnostics under System, Boot & logs, and Inventory, filter by search, and preview the exact command before running. The host field is the task target; editing it overrides the discovered-host selection. The route preview uses the same hostname resolution as the task runner. Node Ops **Routes** and Terminal **All node routes** open a compact connection-path modal showing type, preferred strategy, and local interface/gateway when known. These are known candidates, not proof of live SSH reachability. Route lookups use Linux `iproute2` (included in Docker); in Docker the interface belongs to the container, not the Windows host or remote node. Hostname-only routes are resolved by SSH at connection time. Add `?routes=1` to the connection-profile API for these optional route details; `/api/test-terminal/route?host=<host>` previews the terminal target without connecting.
 - Initial callbacks are saved before their automatic closer check is queued in the existing Node Ops job runner. The callback response includes `closer_job_id` when a job is started; inspect it through `/api/nodes/provision/jobs/<id>`. Checks no longer block callback delivery, and repeated callbacks do not start another initial check. Jobs are process-local and do not resume after a restart.
 - Terminal tasks retain the last 20,000 characters of output and stop the local SSH process after 120 seconds, recording a failed job with an explicit timeout. Disconnecting SSH is not a guarantee that every remote child process has stopped.
+- Terminal output is colorized locally by the structured-output bundle: plain command output uses the `terminal` grammar (sections, failures in red, healthy states in green, transient states in amber, addresses, units and paths), shell previews use `bash`, and kubectl `-o json`/`-o yaml` output uses JSON/YAML. The same coloring is applied to Node Ops provisioning and boot logs, Hardware Monitor check output, Tailscale status and the payload inspector. Copying keeps the original text. Remote inventory redacts the K3s join token before the output leaves the node. When Identity, Service baseline, Block devices or Remote inventory completes, the facts it found (model, serial, OS, memory, interfaces, MACs, disks) are saved for that node and shown in Node Ops > NetBox inventory > **Collected for NetBox**. `GET /api/nodes/facts?node=<name>` returns them. The NetBox export uses them to fill gaps; see [docs/netbox.md](../docs/netbox.md#facts-collected-from-terminal). With the NetBox overlay and `NETBOX_SYNC_OWNER` set, a completed task also queues an automatic, fill-only import ([Automatic sync](../docs/netbox.md#automatic-sync)).
 - Terminal also has read-only Kubernetes tasks for cluster readiness and versions, nodes, workloads, events, logs, rollout status/history, networking, storage, configuration and metrics. Each task offers only its supported parameters: namespace (or all namespaces), context, label selector, output format, resource/pod and container names, log line count and previous-container logs. The command preview and execution use the same server-side validated builder. Choose `kubectl`, `sudo -n kubectl`, or `sudo -n k3s kubectl` on the selected SSH host; its kubeconfig determines the cluster and permissions. A worker does not automatically have a server's admin kubeconfig. Metrics tasks require metrics-server, logs are bounded rather than streamed, and these presets never change cluster resources.
 - Module Configuration in `/nodes` splits modules: the top table lists modules shared across profiles (groups), and a persistent **Profile-specific** block below it lists modules that target only the selected node's group, plus profile tools.
 - OpenWrt routers as Node Ops hosts (group `openwrt`). Selecting a router shows router tools in the Profile-specific block: SSH probe, key push, and a read-only UCI summary organized into System, LAN, WAN, DHCP (with the computed address pool), and one card per Wi-Fi radio with its SSIDs. The summary uses the saved key, a fixed script, and an allowlist; wireless keys and passwords are never returned.
@@ -147,6 +159,39 @@ partial system upgrade; use **Update all + reboot** to refresh and upgrade it.
 Drain Kubernetes workloads before rebooting a cluster node. Updating/rebooting
 the machine hosting the portal can interrupt its job tracking; use a portal
 on another host for an observed reboot.
+
+### Node Ops: NetBox inventory
+
+**Settings > Operator Activity Dock** shows status cards for the configured
+SD flasher, UEFI flash helper, and NetBox integrations. It refreshes each
+status roughly every 30 seconds. The helper check does not wake an on-demand
+helper, and the NetBox card checks authenticated inventory access, not automatic
+sync progress.
+
+Select a node under **Module Configuration**, expand **NetBox inventory**,
+and choose **Look up selected node**. The portal looks for exact,
+case-insensitive name matches among NetBox devices and virtual machines and
+links each result with its status, site, and primary IP when available.
+A racked device also shows its rack, units and face (for example
+`Lab rack U7 front`), or `no position set`, plus the rack's reservations
+(`U9-10 Switch`). Reservations are read-only here; create them in NetBox
+under the rack. Installs bootstrapped before rack reservations were added
+to the service account's permission show *not readable* until
+`scripts/netbox.sh bootstrap` is rerun. Flashed nodes appear in NetBox as
+[planned devices](../docs/netbox.md#planned-devices) before they first report.
+The lookup itself never writes to NetBox; the bundled stack's opt-in
+[automatic sync](../docs/netbox.md#automatic-sync) imports nodes as you. To run NetBox next to the
+portal instead of pointing at an existing one, use the optional
+`compose.netbox.yaml` overlay described in the [NetBox guide](../docs/netbox.md);
+it configures the URL and token below for you.
+
+In the portal's local `.env` for Docker Compose (or the process environment
+for other runtimes), set `NETBOX_URL` to the canonical HTTPS base URL reachable
+from the portal, without `/api`, and `NETBOX_API_TOKEN` to a read-only token
+with permission to view devices and virtual machines. Both NetBox v2 and legacy
+v1 tokens are accepted. Use a certificate trusted by the portal; redirects
+are not followed. Recreate the portal container after changing `.env`.
+The token stays server-side; do not commit it.
 
 ### Node Ops: TCP congestion control
 
@@ -369,7 +414,7 @@ created automatically. See [Longhorn backup targets](https://longhorn.io/docs/1.
   - `events`, `images`, `image_catalog`, `reports`, `boot_logs`: callback events, the image library, catalog pulls and node boot logs.
   - `node_state`, `node_inventory`, `node_runs`, `node_views`: Node Ops state, inventory, Ansible runs and read models.
   - `live_config`: read-only SSH reads of a module's current settings from a node (same layer as `node_runs`).
-  - `sd_prepare`, `k3s_config`, `sd_devices`, `kubernetes`, `terminal_checks`, `provision_jobs`: SD preparation, config checks, devices, cluster summary and background jobs.
+  - `sd_prepare`, `k3s_config`, `sd_devices`, `kubernetes`, `terminal_checks`, `terminal_facts`, `provision_jobs`: SD preparation, config checks, devices, cluster summary, background jobs and the inventory facts Terminal tasks collect.
 - `callback_site/k3s_lightweight.py` (board and role registry) and `callback_site/tailscale_policy.py` (policy builder) are shared by the services, routes and templates.
 - `callback_site/network_toolkit.py` defines the Pi 3B+ appliance class; it renders the same runtime assets that `roles/network_toolkit` installs with Ansible.
 - Page CSS and JavaScript live in `callback_site/static/` (`home/`, `nodes/` and `monitor/` split the large scripts by area; templates only carry markup and a small data bootstrap).
@@ -379,6 +424,20 @@ created automatically. See [Longhorn backup targets](https://longhorn.io/docs/1.
 
 The portal has two listeners. Node callbacks must work without credentials,
 while everything else sits behind the admin sign-in.
+
+```mermaid
+flowchart LR
+    Nodes["Nodes<br/>no credentials"] -->|"callback and<br/>cloud-init paths"| Node["Node port 8088"]
+    Node -.->|"anything else: 404"| Nodes
+    Admin["You"] -->|"sign-in + CSRF token"| Dash["Admin port<br/>loopback by default"]
+    subgraph portal["Portal container"]
+        Node
+        Dash
+        Data[("App data")]
+    end
+    Node --> Data
+    Dash --> Data
+```
 
 - **Split listeners.** The node port (`8088`) serves only the callback and
   cloud-init paths and returns 404 for everything else. The portal, its APIs
@@ -411,6 +470,15 @@ For hardening the cluster around the portal, see the
 ## SD and Cloud-Init Flow
 
 ### Callback addressing and delivery
+
+```mermaid
+flowchart LR
+    Portal["Portal"] -->|"flash image +<br/>cloud-init seed"| Media["SD / USB / NVMe"]
+    Media --> Pi["Node first boot"]
+    Pi -->|"callback service<br/>retries every 30 s"| URL["CALLBACK_PUBLIC_URL<br/>LAN or Tailscale IP, port 8088"]
+    URL --> Portal
+    Pi -->|"hardware and<br/>final callbacks"| URL
+```
 
 For Docker, set `CALLBACK_PUBLIC_URL` in the Compose `.env` to
 `http://<server-LAN-or-Tailscale-IP>:<published-callback-port>/api/cloud-init/callback`
@@ -1239,10 +1307,9 @@ the current Helm status rather than relying on the last submission record.
 Image tags may still be mutable, and refreshed chart versions can change
 resources or storage; back up data and review carefully.
 
-The bundled Dockerbot chart is distributed with Playbook and imported as a
-content-verified snapshot, so saved configurations remain reproducible across
-Playbook upgrades. Its short setup guide covers Discord application, token,
-intent and invite setup. Imported charts show `PLAYBOOK_GUIDE.md` or, if absent,
+Bundled charts are distributed with Playbook and imported as
+content-verified snapshots, so saved configurations remain reproducible across
+Playbook upgrades. Imported charts show `PLAYBOOK_GUIDE.md` or, if absent,
 their `README.md` as untrusted plain text; charts without either show a notice.
 Reimport an older configuration to pick up a guide.
 
@@ -1256,24 +1323,9 @@ access. Headlamp settings are nested under `headlamp:` in the values editor.
 Login tokens must not be stored in Helm values. This is separate from Playbook's
 Kubernetes page and replaces the archived upstream Kubernetes Dashboard.
 
-Servarr is no longer managed here. Existing saved Servarr configurations remain
-visible but cannot be edited or deployed; removing this integration does not
-change cluster resources or data. The Servarr workloads and volumes have since
-been removed; the namespace and separately managed credentials were retained.
-The private deployment repository now owns workload Actions, with preview by
-default and explicit removal confirmation. See the
-[workload operations guide](../docs/workload-operations.md) for what remains
-running and which Actions are authorized.
-
-For Dockerbot, save the target namespace and values, create that namespace,
-then use **Create / update Secret** to submit the token directly to the cluster.
-The portal does not store it in its configuration or Helm values; Kubernetes
-Secret access and encryption are governed by the cluster. Use HTTPS on a
-trusted connection, and restart an existing bot pod after rotation. Kubernetes
-server-side apply may reject the update if another field manager owns the token
-key; resolve ownership deliberately rather than forcing it.
-Leave **Tailscale workload exposure** set to **Off**: Dockerbot connects
-outbound to Discord and its chart does not render a Service.
+Servarr and Dockerbot are no longer managed here. Existing saved Servarr or
+Dockerbot configurations remain visible but cannot be edited or deployed;
+removing these integrations does not change cluster resources or data.
 
 An optional **Tailscale workload exposure** section uses an installed, ready
 operator. Save and preview with exposure Off to find a rendered Service name,
@@ -1295,6 +1347,16 @@ grant the intended users access to the application proxy.
 ### Kubernetes API over Tailscale
 
 > **kubectl from your laptop, anywhere, with no port 6443 open to the world.**
+
+```mermaid
+flowchart LR
+    Laptop["kubectl on your laptop"] -->|"https://hostname.tailnet"| Tailnet["Tailnet"]
+    Tailnet --> Proxy["Tailscale operator<br/>API server proxy"]
+    subgraph cluster["Cluster, namespace tailscale"]
+        Proxy --> API["Kubernetes API"]
+    end
+    Portal["Portal /kubernetes card"] -.->|"installs the operator<br/>with Helm"| Proxy
+```
 
 The **Kubernetes API over Tailscale** card on `/kubernetes` installs the
 [Tailscale Kubernetes operator](https://tailscale.com/docs/kubernetes-operator/api-server-access)

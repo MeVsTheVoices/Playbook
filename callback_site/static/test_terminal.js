@@ -132,6 +132,7 @@ function renderJob(job) {
     `Started: ${escapeHtml(started)}`,
     `Finished: ${escapeHtml(finished)}`,
     `Exit code: ${codeText}`,
+    ...(job?.facts_node ? [`Inventory facts saved for ${escapeHtml(job.facts_node)} (Node Ops > NetBox inventory)${job.netbox_sync_queued ? "; queued for NetBox" : ""}`] : []),
   ].join("\n");
   const out = `${job?.stdout || ""}${job?.stderr ? "\n[stderr]\n" + job.stderr : ""}`.trim();
   jobOutputEl.textContent = out || "No output yet.";
@@ -238,6 +239,9 @@ async function startCheck() {
   updateRunButton();
   activeJobId = null;
   jobStatusEl.textContent = "Starting check...";
+  const parameters = readTaskParameters();
+  // kubectl -o json/yaml output gets its own highlighter; everything else is terminal text.
+  jobOutputEl.dataset.format = ["json", "yaml"].includes(parameters.output) ? parameters.output : "terminal";
   jobOutputEl.textContent = "Launching remote command...";
 
   try {
@@ -250,7 +254,7 @@ async function startCheck() {
         key_name: keyNameEl.value,
         check_id: checkIdEl.value,
         port: Number(portEl.value || "22"),
-        parameters: readTaskParameters(),
+        parameters,
       }),
     });
     const payload = await res.json();

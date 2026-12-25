@@ -78,7 +78,9 @@ def wake() -> None:
             raise HelperError("Invalid flash-helper Job-template ConfigMap.") from exc
 
 
-def call(path: str, payload: dict[str, Any] | None = None, *, allow_wake: bool = False) -> dict[str, Any]:
+def call(
+    path: str, payload: dict[str, Any] | None = None, *, allow_wake: bool = False, timeout: float = 15
+) -> dict[str, Any]:
     url = os.environ.get("CALLBACK_FLASH_HELPER_URL", "").strip().rstrip("/")
     try:
         parsed = urlsplit(url)
@@ -97,7 +99,7 @@ def call(path: str, payload: dict[str, Any] | None = None, *, allow_wake: bool =
         "Authorization": f"Bearer {token}", "Content-Type": "application/json",
     })
     try:
-        with build_opener(_NoRedirect).open(request, timeout=15) as response:
+        with build_opener(_NoRedirect).open(request, timeout=timeout) as response:
             result = json.load(response)
     except HTTPError as exc:
         logger.error("Flash helper rejected %s: HTTP %s", path, exc.code)

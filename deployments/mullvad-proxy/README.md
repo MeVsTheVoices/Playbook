@@ -28,18 +28,24 @@ is retained across sidecar restarts within the same pod, but not pod replacement
 Replacement pods register new ephemeral devices and may take time to receive
 Mullvad exit nodes or may be blocked by the subscription's device limit.
 
+```mermaid
+flowchart LR
+    Client["Cluster client<br/>with credentials"] -->|"HTTP 3128<br/>SOCKS 1080"| Svc["Service mullvad-proxy"]
+    subgraph pool["Namespace mullvad-proxy"]
+        Svc -->|"one backend per<br/>TCP connection"| P1["Pod: 3proxy +<br/>Tailscale sidecar"]
+        Svc --> P2["Pod: 3proxy +<br/>Tailscale sidecar"]
+    end
+    P1 -->|"tailscale0 only"| Exit1["Mullvad exit node"]
+    P2 -->|"tailscale0 only"| Exit2["Mullvad exit node"]
+    Exit1 --> Internet["Internet"]
+    Exit2 --> Internet
+    P1 -.-x Private["Private, loopback and<br/>Tailscale addresses"]
+```
+
 ## Deployment and credentials
 
-The running proxy workloads are managed by deploy/remove Actions in the
-private deployment repository, using rendered Kubernetes manifests. Those
-Actions are not yet authorized to run: administrator review and application
-of their role are pending, and GitHub previews were blocked until then. The
-existing proxies remain running; do not apply or remove them with ad-hoc
-`kubectl` commands. See the [workload operations guide](../../docs/workload-operations.md)
-for the current status and deployment controls.
-
-The namespace-local Secrets are managed separately from the workload Actions.
-Do not delete or recreate them during workload removal. Initial credential
+The namespace-local Secrets are managed separately from the workload.
+Do not delete or recreate them when removing the proxies. Initial credential
 provisioning or rotation remains an administrator operation:
 
 Proxy credentials must be nonempty and contain only letters, digits, dot,

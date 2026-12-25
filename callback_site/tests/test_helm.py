@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import base64
 import html
 import re
 import shutil
@@ -70,7 +69,7 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
         self.assertEqual(response.status_code, 200, response.json)
         return response.json["configuration"]
 
-    def bundled(self, name="dockerbot"):
+    def bundled(self, name="headlamp"):
         def commands(args, **kwargs):
             if args[:3] == ["helm", "show", "chart"]:
                 return (helm.BUNDLED_CHARTS[name] / "Chart.yaml").read_text()
@@ -104,11 +103,17 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
         self.assertFalse(any(args[:3] == ["helm", "dependency", "build"] for args in self.commands))
         self.assertFalse(any("upgrade" in args for args in self.commands))
 
-    def test_retired_servarr_configuration_cannot_change_or_deploy(self):
+    def test_retired_configurations_cannot_change_or_deploy(self):
+        for name, method in (("servarr", "kubectl"), ("dockerbot", "helm")):
+            with self.subTest(name):
+                self.assert_retired(name, method)
+
+    def assert_retired(self, name, method):
         record = self.bundled()
-        record.update(bundled="servarr", deploy_method="kubectl")
+        record.update(bundled=name, deploy_method=method)
         helm._write([record])
-        self.assertNotIn("servarr", [item["id"] for item in self.client.get("/api/helm/configurations").json["bundled"]])
+        self.commands.clear()
+        self.assertNotIn(name, [item["id"] for item in self.client.get("/api/helm/configurations").json["bundled"]])
         payload = {"name": record["name"], "release": record["release"], "namespace": record["namespace"],
                    "values": record["values"], "revision": 1}
         responses = [
@@ -119,15 +124,15 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
         ]
         for response in responses:
             self.assertEqual(response.status_code, 400, response.json)
-            self.assertIn("retired", response.json["error"])
+            self.assertEqual(response.json["error"], helm.RETIRED[name])
         self.assertEqual(helm.configurations(), [record])
         self.assertFalse(any(args[:3] == ["helm", "upgrade", "--install"] for args in self.commands))
 
     def test_bundled_chart_snapshots_guide_and_detects_changes(self):
         record = self.bundled()
-        self.assertEqual(record["bundled"], "dockerbot")
-        self.assertIn("Reset Token", record["guide"])
-        self.assertIn("dockerbot", [item["id"] for item in self.client.get("/api/helm/configurations").json["bundled"]])
+        self.assertEqual(record["bundled"], "headlamp")
+        self.assertIn("port-forward", record["guide"])
+        self.assertIn("headlamp", [item["id"] for item in self.client.get("/api/helm/configurations").json["bundled"]])
         snapshot = helm._snapshot_path(record["id"])
         self.assertEqual(helm._chart_digest(snapshot), record["commit"])
         with patch.object(helm, "_checkout", side_effect=AssertionError("bundled chart must not fetch Git")):
@@ -151,46 +156,6 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
             record = self.imported()
         self.assertEqual(record["guide"], "<script>not executable</script>")
 
-    def test_dockerbot_token_uses_stdin_and_is_not_persisted(self):
-        record = self.bundled()
-        token = "test-token-value"
-        path = f"/api/helm/configurations/{record['id']}/dockerbot-token"
-        response = self.client.post(path, json={"revision": 1, "token": token})
-        self.assertEqual(response.status_code, 400)
-        with patch.object(helm, "_helm_connection", return_value=[]), \
-             patch.object(helm.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "secret/dockerbot-token", "")) as run:
-            response = self.client.post(path, json={"revision": 1, "token": token, "confirm": True})
-        self.assertEqual(response.status_code, 200, response.json)
-        self.assertNotIn(token, response.get_data(as_text=True))
-        self.assertNotIn(token, helm.CONFIG_FILE.read_text())
-        args, kwargs = run.call_args
-        self.assertNotIn(token, str(args))
-        manifest = json.loads(kwargs["input"])
-        self.assertEqual(manifest["metadata"], {"name": "dockerbot-token", "namespace": "playbook-helm"})
-        self.assertEqual(base64.b64decode(manifest["data"]["token"]).decode(), token)
-        self.assertIn("--server-side", args[0])
-
-    def test_token_rejects_stale_untrusted_and_hides_subprocess_errors(self):
-        record = self.bundled()
-        path = f"/api/helm/configurations/{record['id']}/dockerbot-token"
-        for payload in (
-            {"revision": 0, "token": "token", "confirm": True},
-            {"revision": 1, "token": "bad token", "confirm": True},
-        ):
-            self.assertEqual(self.client.post(path, json=payload).status_code, 400)
-        with patch.object(helm, "_helm_connection", return_value=[]), \
-             patch.object(helm.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "sensitive-token")):
-            response = self.client.post(path, json={"revision": 1, "token": "sensitive-token", "confirm": True})
-        self.assertEqual(response.status_code, 502)
-        self.assertNotIn("sensitive-token", response.get_data(as_text=True))
-        other = self.imported()
-        response = self.client.post(f"/api/helm/configurations/{other['id']}/dockerbot-token",
-                                    json={"revision": 1, "token": "token", "confirm": True})
-        self.assertEqual(response.status_code, 400)
-        anonymous = self.client.application.test_client(authenticated=False)
-        response = anonymous.post(path, json={"revision": 1, "token": "token", "confirm": True})
-        self.assertEqual(response.status_code, 401)
-
     def test_import_defaults_pins_source_and_does_not_deploy(self):
         record = self.imported()
         self.assertEqual(record["values"], "replicaCount: 1\n")
@@ -203,18 +168,18 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
         self.assertEqual(saved["examples"], helm.EXAMPLES)
 
     def test_refresh_source_keeps_values_target_and_previous_snapshot(self):
-        record = self.bundled("dockerbot")
+        record = self.bundled()
         edited = self.client.put(f"/api/helm/configurations/{record['id']}", json={
-            "name": "My bot", "release": "my-bot", "namespace": "bots",
-            "values": "bot:\n  prefix: '!'\n", "revision": 1,
+            "name": "My UI", "release": "my-ui", "namespace": "tools",
+            "values": "headlamp:\n  replicaCount: 2\n", "revision": 1,
         }).json["configuration"]
         path = f"/api/helm/configurations/{record['id']}/refresh-source"
         self.assertEqual(self.client.post(path, json={"revision": 2}).status_code, 400)
         with tempfile.TemporaryDirectory() as directory:
-            chart = Path(directory) / "dockerbot"
-            shutil.copytree(helm.BUNDLED_CHARTS["dockerbot"], chart)
+            chart = Path(directory) / "headlamp"
+            shutil.copytree(helm.BUNDLED_CHARTS["headlamp"], chart)
             (chart / "PLAYBOOK_GUIDE.md").write_text("updated guide")
-            with patch.dict(helm.BUNDLED_CHARTS, {"dockerbot": chart}):
+            with patch.dict(helm.BUNDLED_CHARTS, {"headlamp": chart}):
                 response = self.client.post(path, json={"revision": 2, "confirm": True})
         self.assertEqual(response.status_code, 200, response.json)
         refreshed = response.json["configuration"]
@@ -261,7 +226,7 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
         self.assertFalse((snapshot / ".git").exists())
 
     def test_release_status_reports_live_status_without_changing_configuration(self):
-        record = self.bundled("dockerbot")
+        record = self.bundled()
         def command(args, **kwargs):
             if args[:2] == ["helm", "status"]:
                 return json.dumps({"info": {"status": "failed", "description": "timeout"}, "version": 2})
@@ -371,7 +336,7 @@ class HelmConfigurationTests(BaseCallbackSiteTest):
 
     def test_dashboard_has_configuration_controls(self):
         html = self.client.get("/kubernetes").get_data(as_text=True)
-        for control in ("helm-selection", "helm-panel", "helm-values", "helm-save", "helm-preview", "helm-deploy", "helm-submission", "helm-ts-mode", "helm-guide", "helm-dockerbot-token"):
+        for control in ("helm-selection", "helm-panel", "helm-values", "helm-save", "helm-preview", "helm-deploy", "helm-submission", "helm-ts-mode", "helm-guide"):
             self.assertIn(control, html)
         self.assertIn('<details id="helm-panel" class="tailnet-api-panel">', html)
         self.assertLess(html.index('id="helm-selection"'), html.index('id="helm-panel"'))
@@ -420,46 +385,29 @@ setTimeout(() => {
         self.assertIsNotNone(match, result.stderr)
         self.assertEqual(json.loads(html.unescape(match.group(1))), {"initial": False, "example": True, "saved": True, "editor": True})
 
-    def test_browser_bundled_guide_and_token_submission(self):
-        record = {"id": "saved", "name": "Dockerbot", "release": "bot", "namespace": "apps",
-                  "values": "bot: {}", "repository": "", "chart_path": "charts/dockerbot",
-                  "chart_name": "dockerbot", "chart_version": "1", "commit": "abc", "revision": 1,
-                  "bundled": "dockerbot", "guide": "<img src=x onerror=alert(1)>", "last_submission": None}
+    def test_browser_bundled_guide_is_plain_text(self):
+        record = {"id": "saved", "name": "Headlamp", "release": "headlamp", "namespace": "apps",
+                  "values": "headlamp: {}", "repository": "", "chart_path": "charts/headlamp",
+                  "chart_name": "headlamp", "chart_version": "1", "commit": "abc", "revision": 1,
+                  "bundled": "headlamp", "guide": "<img src=x onerror=alert(1)>", "last_submission": None}
         bootstrap = """
-let submitted;
-window.confirm = () => true;
-window.fetch = async (url, options) => {
-  if (url.includes("tailscale-operator")) return {ok: true, json: async () => ({ok: true, status: {}})};
-  if (url.endsWith("/dockerbot-token")) {
-    submitted = JSON.parse(options.body);
-    return {ok: false, json: async () => ({ok: false, error: "Secret rejected"})};
-  }
-  return {ok: true, json: async () => ({ok: true, configurations: [%s], examples: [], bundled: [{id: "dockerbot", name: "Dockerbot"}]})};
-};
+window.fetch = async (url) => url.includes("tailscale-operator")
+  ? {ok: true, json: async () => ({ok: true, status: {}})}
+  : {ok: true, json: async () => ({ok: true, configurations: [%s], examples: [], bundled: [{id: "headlamp", name: "Headlamp"}]})};
 """ % json.dumps(record)
         probe = """
 await tick();
 const select = document.getElementById("helm-selection");
-check([...select.options].some(option => option.value === "bundled:dockerbot"), "bundled chart listed");
-select.value = "bundled:dockerbot"; select.dispatchEvent(new Event("change"));
+check([...select.options].some(option => option.value === "bundled:headlamp"), "bundled chart listed");
+select.value = "bundled:headlamp"; select.dispatchEvent(new Event("change"));
 check(document.getElementById("helm-repository-fields").hidden, "bundled chart hides repository inputs");
 check(document.getElementById("helm-status").textContent.includes("Import defaults"), "bundled import instruction shown");
 select.value = "saved"; select.dispatchEvent(new Event("change"));
 check(document.getElementById("helm-guide").value === "<img src=x onerror=alert(1)>", "guide displayed as text");
-check(!document.getElementById("helm-dockerbot-token-panel").hidden, "token panel displayed");
-const token = document.getElementById("helm-dockerbot-token");
-token.value = "test-token";
-document.getElementById("helm-dockerbot-token-save").click();
-await tick();
-check(submitted.token === "test-token" && submitted.confirm, "token submitted with confirmation");
-check(token.value === "", "token cleared after failure");
-check(document.getElementById("helm-status").textContent === "Secret rejected", "failure displayed");
-document.getElementById("helm-values").dispatchEvent(new Event("input"));
-check(document.getElementById("helm-dockerbot-token-save").disabled, "unsaved values block token submission");
 """
         self.browser_probe("/kubernetes", ["helm.js"], bootstrap, probe)
 
-    def test_browser_headlamp_import_is_optional_and_has_no_bot_token_controls(self):
+    def test_browser_headlamp_import_is_optional(self):
         record = {
             "id": "headlamp-saved", "name": "headlamp", "release": "headlamp-demo",
             "namespace": "playbook-helm", "values": "headlamp: {}", "repository": "",
@@ -479,12 +427,12 @@ window.fetch = async (url, options = {}) => {
     return {ok: true, json: async () => ({ok: true, configuration: record})};
   }
   return {ok: true, json: async () => ({ok: true, configurations: imported ? [record] : [],
-    examples: [], bundled: [{id: "dockerbot", name: "Dockerbot"}, {id: "headlamp", name: "Headlamp"}]})};
+    examples: [], bundled: [{id: "headlamp", name: "Headlamp"}]})};
 };
 """ % json.dumps(record), """
 await tick();
 const select = document.getElementById("helm-selection");
-check([...select.options].some(option => option.value === "bundled:headlamp"), "Headlamp listed alongside Dockerbot");
+check([...select.options].some(option => option.value === "bundled:headlamp"), "Headlamp listed");
 select.value = "bundled:headlamp";
 select.dispatchEvent(new Event("change"));
 check(document.getElementById("helm-panel").open, "selection opens Helm panel");
@@ -494,7 +442,6 @@ await tick();
 const posts = requests.filter(item => item.options.method === "POST");
 check(posts.length === 1 && JSON.parse(posts[0].options.body).bundled === "headlamp", "imports only Headlamp defaults");
 check(document.getElementById("helm-guide").value === record.guide, "setup guide displayed");
-check(document.getElementById("helm-dockerbot-token-panel").hidden, "Dockerbot token controls hidden");
 check(document.getElementById("helm-submission").textContent.includes("Not submitted"), "import does not deploy");
 """)
 
@@ -534,12 +481,17 @@ check(document.getElementById("helm-values").value === record.values, "values re
 check(!requests.some(item => item.url.endsWith("/deploy")), "refresh never deploys");
 """)
 
-    def test_browser_retired_servarr_is_visible_but_cannot_be_submitted(self):
+    def test_browser_retired_configurations_are_visible_but_cannot_be_submitted(self):
+        for name, notice in (("servarr", "retired"), ("dockerbot", "removed from Playbook")):
+            with self.subTest(name):
+                self.assert_browser_retired(name, notice)
+
+    def assert_browser_retired(self, name, notice):
         record = {
-            "id": "retired", "name": "Servarr", "release": "servarr", "namespace": "apps",
-            "values": "servarr: {}", "repository": "", "chart_path": "charts/servarr",
-            "chart_name": "servarr", "chart_version": "0.1.0", "commit": "abc",
-            "revision": 1, "bundled": "servarr", "last_submission": None,
+            "id": "retired", "name": name, "release": name, "namespace": "apps",
+            "values": "{}", "repository": "", "chart_path": f"charts/{name}",
+            "chart_name": name, "chart_version": "0.1.0", "commit": "abc",
+            "revision": 1, "bundled": name, "last_submission": None,
         }
         self.browser_probe("/kubernetes", ["helm.js"], """
 const record = %s;
@@ -550,10 +502,10 @@ window.fetch = async (url) => url.includes("tailscale-operator")
 await tick();
 const select = document.getElementById("helm-selection");
 select.value = record.id; select.dispatchEvent(new Event("change"));
-check(document.getElementById("helm-guide").value.includes("retired"), "retirement notice shown");
+check(document.getElementById("helm-guide").value.includes(%s), "retirement notice shown");
 for (const action of ["save", "preview", "refresh-source", "release-status", "deploy"])
   check(document.getElementById(`helm-${action}`).disabled, `${action} disabled`);
-""")
+""" % json.dumps(notice))
 
     def test_tailscale_settings_are_saved_and_checked_before_deployment(self):
         record = self.imported()

@@ -24,6 +24,7 @@ from services.network import _validate_node_callback_url
 from services.k3s_config import _check_longform
 from services import flash_helper
 from services.installer_config import is_installer, validate as validate_installer
+from services.racks import assign_node_rack, validate_rack_choice
 from services.sd_devices import (
     DEVICE_SUBSCRIBERS,
     DEVICE_SUBSCRIBERS_LOCK,
@@ -283,6 +284,13 @@ def register_sd_routes(app: Any) -> None:
             except ValueError as exc:
                 return jsonify(ok=False, errors=[str(exc)]), 400
         payload = _sanitize_sd_prepare_payload(payload_raw if isinstance(payload_raw, dict) else {})
+        try:
+            rack = validate_rack_choice(payload_raw.get("rack"))
+        except ValueError as exc:
+            return jsonify(ok=False, errors=[str(exc)]), 400
+        except RuntimeError as exc:
+            app.logger.error("Rack registry unreadable: %s", exc)
+            return jsonify(ok=False, errors=[str(exc)]), 500
         required = ["profile", "hostname", "device", "ssh_public_key", "callback_url"]
         missing = [k for k in required if not str(payload.get(k, "")).strip()]
         if missing:
@@ -354,6 +362,7 @@ def register_sd_routes(app: Any) -> None:
                     "profile": payload["profile"],
                     "distribution": payload["distribution"],
                     "hostname": payload["hostname"],
+                    "rack": rack,
                     "device": payload["device"],
                     "callback_url": payload["callback_url"],
                     "image_sha256": str(payload.get("image_sha256", "")).strip(),
@@ -365,6 +374,8 @@ def register_sd_routes(app: Any) -> None:
                 "exit_code": None,
             }
 
+        if rack is not None:
+            assign_node_rack(str(payload["hostname"]), rack)
         runner = flash_helper.run_prepare_job if installer else _run_prepare_job
         thread = threading.Thread(target=runner, args=(job_id, payload), daemon=True)
         thread.start()

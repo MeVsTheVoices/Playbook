@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='connection_routes.css') }}">
     <script src="{{ url_for('static', filename='config_check.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='common.css') }}">
+    {% include "fragments/structured_output_assets.html" %}
   </head>
   <body>
     {% include "_sidebar.html" %}
@@ -107,6 +108,13 @@
                   <p class="module-hint">Decides which modules apply. Choose openwrt for a router so its router tools show in Module Configuration.</p>
                 </div>
                 <div class="module-field">
+                  <label for="manual-node-rack">Rack</label>
+                  <select id="manual-node-rack">
+                    <option value="">Not racked</option>
+                  </select>
+                  <p class="module-hint">Where the node is installed. Add racks under <a href="/settings#settings-utilities">Settings &gt; Racks</a>.</p>
+                </div>
+                <div class="module-field">
                   <label for="manual-node-address">IP / Hostname</label>
                   <input id="manual-node-address" placeholder="192.168.174.238">
                 </div>
@@ -176,6 +184,21 @@
                 </table>
               </div>
             </div>
+            <details class="profile-specific" id="node-netbox">
+              <summary>NetBox inventory</summary>
+              <p class="module-hint">Look up devices and virtual machines matching the selected node's name. This does not change either inventory.</p>
+              {% if netbox_configured %}
+              <button id="node-netbox-read" type="button" class="secondary">Look up selected node</button>
+              <p id="node-netbox-status" class="module-hint" role="status">Select a node, then run a lookup.</p>
+              <ul id="node-netbox-matches"></ul>
+              {% else %}
+              <p class="module-hint">Not configured. Set NETBOX_URL and NETBOX_API_TOKEN in the portal's environment, or run scripts/netbox.sh bootstrap for the bundled NetBox.</p>
+              {% endif %}
+              <h4>Collected for NetBox</h4>
+              <p class="module-hint">Facts gathered from Node Terminal inventory tasks (Remote Inventory, Block Devices, Identity, Service Baseline). <code>scripts/netbox.sh import-nodes</code> fills empty NetBox fields with them.</p>
+              <p id="node-facts-status" class="module-hint" role="status">Select a node to see its collected facts.</p>
+              <dl id="node-facts" class="node-facts"></dl>
+            </details>
             <div id="node-network-slot" hidden>
               <details class="profile-specific" id="node-network">
                 <summary>🌐 Live network facts</summary>
@@ -339,7 +362,7 @@
           <p class="section-kicker">Run Log</p>
           <h2>Provisioning Output 🧾</h2>
           <p class="note">Latest check/apply output for profile runs.</p>
-          <div id="provision-log" class="log">No provisioning actions yet.</div>
+          <pre id="provision-log" class="log" data-format="terminal">No provisioning actions yet.</pre>
         </div>
 
         <div class="panel" id="boot-log-panel">
@@ -352,7 +375,7 @@
           </div>
           <p id="boot-log-route-note" class="note">Routes originate inside the Playbook container, not the remote node.</p>
           <p id="boot-log-status" class="note" role="status">Pick a node to see its stored boot logs.</p>
-          <pre id="boot-log-view" class="log">No boot log selected.</pre>
+          <pre id="boot-log-view" class="log" data-format="terminal">No boot log selected.</pre>
         </div>
       </div>
     </main>
@@ -361,6 +384,7 @@
     <script src="{{ url_for('static', filename='nodes/tailscale.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/state.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/network.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='nodes/netbox.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/longhorn_disks.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/module_config.js') }}" defer></script>
     <script src="{{ url_for('static', filename='nodes/module_presets.js') }}" defer></script>

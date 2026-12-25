@@ -38,9 +38,6 @@ def register_helm_routes(app: Any) -> None:
                 result = {"configuration": helm.refresh_source(record_id, payload.get("revision"))}
             elif action == "status":
                 result = {"status": helm.release_status(record_id, payload.get("revision"))}
-            elif action == "dockerbot-token":
-                helm.set_dockerbot_token(record_id, payload)
-                result = {}
             else:
                 return jsonify(ok=False, error="Unknown Helm operation."), 404
             return jsonify(ok=True, **result)

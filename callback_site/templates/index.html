@@ -11,6 +11,7 @@
     <script src="{{ url_for('static', filename='config_check.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='home.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='common.css') }}">
+    {% include "fragments/structured_output_assets.html" %}
   </head>
   <body>
     {% include "_sidebar.html" %}
@@ -71,9 +72,19 @@
                 </select>
               </div>
               <div>
+                <label for="rack">Rack</label>
+                <select id="rack" name="rack">
+                  {% for rack in racks %}
+                  <option value="{{ rack.name }}" data-hostname-prefix="{{ rack.hostname_prefix }}"{% if rack.name == default_rack %} selected{% endif %}>{{ rack.name }}</option>
+                  {% endfor %}
+                  <option value="" data-hostname-prefix=""{% if not default_rack %} selected{% endif %}>Not racked</option>
+                </select>
+                <div class="hint">Where this node will be installed. Add racks under <a href="/settings#settings-utilities">Settings &gt; Racks</a>.</div>
+              </div>
+              <div>
                 <label for="hostname">Hostname</label>
                 <input id="hostname" name="hostname" placeholder="{{ hostname_prefix }}node01" required>
-                <div class="hint">Suggested prefix: <strong>{{ hostname_prefix }}</strong></div>
+                <div class="hint" id="hostname-prefix-hint"{% if not hostname_prefix %} hidden{% endif %}>Suggested prefix: <strong>{{ hostname_prefix }}</strong></div>
               </div>
               <div>
                 <label for="device">Target removable device (SD card or USB stick)</label>
@@ -774,7 +785,7 @@ server: https://local-machine-ip:6443
           <button type="button" id="payload-inspect-clear" class="secondary" style="width:auto; padding:0.3rem 0.75rem; font-size:0.82rem;">Clear Selection</button>
         </div>
         <p class="note" id="payload-inspect-meta">Select a callback row to inspect its full payload here. This pane stays put during auto-refresh.</p>
-        <pre id="payload-inspect-json" class="payload-view">No payload selected yet.</pre>
+        <pre id="payload-inspect-json" class="payload-view" data-format="json">No payload selected yet.</pre>
       </details>
       </div>
     </div>

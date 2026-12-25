@@ -20,6 +20,8 @@ services:
       CALLBACK_ADMIN_HOSTS: "${CALLBACK_ADMIN_HOSTS:-}"
       # Optional portal modules, comma separated (compose.kubernetes.yaml adds kubernetes).
       PLAYBOOK_MODULES: ${PLAYBOOK_MODULES:-}
+      NETBOX_URL: ${NETBOX_URL:-}
+      NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
       # Join address written into new K3s nodes' configs; any K3s server works.
       K3S_API_ENDPOINT: ${K3S_API_ENDPOINT:-}
       # Host SD/USB flasher (scripts/run_sd_flasher.sh); set to "" to disable.

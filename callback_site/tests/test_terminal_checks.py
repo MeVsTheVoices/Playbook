@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from unittest.mock import patch
+import subprocess
 import sys
 import shlex
 
@@ -193,6 +194,18 @@ class TerminalCheckTests(BaseCallbackSiteTest):
         self.assertIn("lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,MODEL", command)
         self.assertIn("systemctl is-active ssh", command)
         self.assertIn("sudo -n cat /etc/rancher/k3s/config.yaml", command)
+        for section in ("=== memory ===", "=== disks ===", "ip -brief link", "/proc/device-tree/model"):
+            self.assertIn(section, command)
+
+    def test_remote_inventory_redacts_the_k3s_join_token(self) -> None:
+        command = services.terminal_checks.TERMINAL_CHECKS["remote_inventory"]["command"]
+        redact = command[command.rindex("| sed "):]
+        config = "node-name: node-a\ntoken: placeholder-one\n  agent-token: placeholder-two\nserver: https://192.0.2.1:6443\n"
+        result = subprocess.run(["bash", "-c", f"printf '%s' {shlex.quote(config)} {redact}"], capture_output=True, text=True, check=True)
+        self.assertNotIn("placeholder", result.stdout)
+        self.assertIn("token: <redacted>", result.stdout)
+        self.assertIn("agent-token: <redacted>", result.stdout)
+        self.assertIn("node-name: node-a", result.stdout)
 
     def test_block_devices_check_details_all_block_devices(self) -> None:
         check = services.terminal_checks.TERMINAL_CHECKS.get("block_devices")

@@ -315,6 +315,9 @@ def _run_node_profile(
             "inputs": _redact_profile_inputs(profile_id, profile_inputs),
             "output": _clip_output((stdout + "\n" + stderr).strip() or "Provisioning run timed out."),
         }
+    finally:
+        if temporary_inventory_path:
+            Path(temporary_inventory_path).unlink(missing_ok=True)
 
 
 def _run_hardware_check_callback(node_name: str, node_group: str | None = None, node_address: str | None = None) -> Dict[str, Any]:

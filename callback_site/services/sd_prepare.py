@@ -24,7 +24,7 @@ from k3s_lightweight import (
     strip_options as _strip_k3s_lightweight_options,
 )
 
-from services import sd_flasher_client
+from services import planned_nodes, sd_flasher_client
 from services.images import _record_image_history
 from services.node_archive import set_archived
 from services.image_catalog import _catalog_entry_with_availability
@@ -721,6 +721,14 @@ def _finish_job(job_id: str, stdout: str, stderr: str, exit_code: int, *, hostna
             logger.exception("Card written but node could not be restored: %s", hostname)
             stderr = "Card written, but the node could not be restored to active views. Restore it in Settings > Archived Nodes before booting."
             exit_code = 1
+    if exit_code == 0 and hostname:
+        with JOBS_LOCK:
+            profile = str((JOBS.get(job_id, {}).get("request") or {}).get("profile") or "")
+        try:
+            planned_nodes.record(hostname, profile)
+        except OSError:
+            # Only NetBox's planned-device view depends on this; the card itself is fine.
+            logger.exception("Could not record planned node %s", hostname)
     with JOBS_LOCK:
         JOBS[job_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
         JOBS[job_id]["stdout"] = stdout[-50000:]

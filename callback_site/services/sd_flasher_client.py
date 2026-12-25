@@ -48,7 +48,10 @@ def _token() -> str:
 
 def _request(method: str, path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 5.0) -> Dict[str, Any]:
     base = flasher_url()
-    parts = urlsplit(base)
+    try:
+        parts = urlsplit(base)
+    except ValueError as exc:
+        raise FlasherError("SD_FLASHER_URL is invalid.") from exc
     if parts.scheme not in {"http", "https"} or not parts.hostname:
         raise FlasherError(f"SD_FLASHER_URL must be an http(s) URL, got {base!r}.")
     token = _token()
@@ -87,7 +90,9 @@ def prereq_errors() -> List[str]:
     except FlasherError as exc:
         return [f"{exc} Start the host flasher with scripts/run_sd_flasher.sh."]
     errors = health.get("errors")
-    return [str(e) for e in errors] if isinstance(errors, list) else []
+    if isinstance(errors, list) and errors:
+        return [str(e) for e in errors]
+    return [] if health.get("ok") is True else ["SD flasher did not report readiness."]
 
 
 def list_devices() -> List[Dict[str, Any]]:

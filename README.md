@@ -138,6 +138,7 @@ Before committing deployment changes, install the
 | **Understand workload ownership and deployment controls** | [Workload operations](docs/workload-operations.md) |
 | **Run the portal with Docker Desktop** | [Docker Compose setup](callback_site/README.md#docker-compose) |
 | **Connect the local Kubernetes cluster** | [Linux K3s](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard) · [Docker Desktop Kubernetes and Helm](callback_site/README.md#docker-desktop-kubernetes-and-helm) |
+| **Track which rack each node is in** | [Racks](docs/racks.md) |
 | **Use a dedicated network toolkit device** | [Network Toolkit setup](callback_site/README.md#network-toolkit-pi-3b) |
 | **Provision NVMe-backed Longhorn storage** | [Longhorn notes](callback_site/README.md#longhorn-notes) |
 | **Use external slow storage** | [NFS CSI and tailnet setup](docs/external-storage.md) |

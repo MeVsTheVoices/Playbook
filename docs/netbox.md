@@ -365,6 +365,11 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
     /128). The tailnet's ranges, 100.64.0.0/10 and fd7a:115c:a1e0::/48, are
     recorded as prefixes. A node known only by address takes the mask of a
     network seen on another node.
+  - Tailnet addresses get their MagicDNS name: from `tailscale status`, or,
+    where that is unavailable (the portal's automatic sync), from a lookup of
+    the node name in the tailnet set in Settings. The node name may also be
+    tried without its leading site segments. A name counts only if it
+    resolves to that node's own tailnet address.
 
   The result is kept in `.local/netbox/nodes.json`, which is gitignored.
 - **Fill-only.** Existing objects are matched by name, including
@@ -375,6 +380,11 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   exists elsewhere is left alone and reported. An existing device keeps its
   type, role, platform and rack, so nothing new is created just to look
   them up.
+- **Labeled addresses.** Every IP address on an imported device gets a
+  description naming its device and interface, such as `node-a eth0`, with
+  `(Tailscale)` on tailnet addresses, plus a MagicDNS name when one was
+  found. This also covers addresses entered by hand or by earlier imports.
+  Fill-only applies: an existing description or DNS name is kept.
 - **Hand-modeled ports win.** An interface whose address is already on
   another port of the device is that port under your name: a router's
   `eth1` fills the MAC of your `wan` port instead of adding `eth1`. A port

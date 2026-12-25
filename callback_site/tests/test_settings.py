@@ -9,6 +9,53 @@ except ImportError:
 
 
 class SettingsTests(BaseCallbackSiteTest):
+    def test_activity_dock_tracks_live_state_and_links_back_to_imager(self) -> None:
+        self.browser_probe("/settings", ["settings.js", "sd_job_phase.js", "settings_activity.js"], """
+let poll, activeJobs = [{id: "write-1", status: "running",
+  stdout: "Flashing image\\nVerifying the entire written image"}];
+let lastJob = {id: "write-1", status: "failed", exit_code: 1};
+let events = [{hostname: "rack-01", stage: "ready", received_at: new Date().toISOString()}];
+let deviceError = "";
+window.setInterval = callback => { poll = callback; };
+window.fetch = async url => {
+  const responses = {
+    "/api/sd/jobs": {ok: true, jobs: activeJobs},
+    "/api/sd/jobs/write-1": {ok: true, job: lastJob},
+    "/api/cloud-init/events": {events},
+    "/api/sd/devices": deviceError ? {errors: [deviceError]} : {devices: [{}], errors: []},
+  };
+  const data = responses[url] || {ok: true, settings: {}, nodes: [], entries: [], profiles: []};
+  return {ok: !data.errors?.length, json: async () => data};
+};
+""", """
+await tick();
+const dock = document.querySelector("#activity-dock");
+const field = id => dock.querySelector(`#activity-${id}`);
+check(dock.querySelector("h2").textContent.includes("Operator Activity Dock"), "dock visible in Settings");
+check(field("sd-card").getAttribute("href") === "/#job-log"
+  && field("callback-card").getAttribute("href") === "/#callback-dashboard"
+  && field("device-card").getAttribute("href") === "/#sd-form", "all cards link to Imager sections");
+check(field("sd-state").textContent.includes("Verifying")
+  && field("banner").getAttribute("href") === "/#job-log", "shows live write phase and links to the log");
+check(field("callback-detail").textContent.includes("rack-01")
+  && field("device-state").textContent.includes("Online (1)"), "shows callbacks and devices independently");
+activeJobs = [];
+deviceError = "Removable devices could not be verified.";
+await poll();
+check(field("sd-state").textContent.includes("Needs Fix") && field("banner").classList.contains("bad"),
+  "detects a failed job after it leaves the active list");
+check(field("device-detail").textContent === deviceError, "device errors are visible");
+activeJobs = [{id: "write-1", status: "queued"}];
+await poll();
+check(field("sd-state").textContent.includes("Queued"), "new active jobs replace the previous result");
+activeJobs = [];
+lastJob = {id: "write-1", status: "completed", exit_code: 0};
+await poll();
+await poll();
+check(field("sd-state").textContent.includes("Complete")
+  && field("banner").getAttribute("href") === "/#callback-dashboard", "retains completion and links to callbacks");
+""")
+
     def test_combined_maintenance_preserves_separate_actions_in_browser(self) -> None:
         self.browser_probe("/settings", ["settings.js"], """
 let confirmed = false, fail = false, release;

@@ -69,7 +69,7 @@ After Homarr and the separately deployed Servarr suite are ready, this action
 creates a **private** `Playbook-Servarr` board, app tiles, and tested native
 Homarr integrations for Sonarr, Radarr, Lidarr, Prowlarr, Bazarr,
 qBittorrent, Jellyfin and Seerr. The five Arr/Bazarr API keys are read from
-their existing containers using the Servarr setup helper. The action prompts
+their existing containers. The action prompts
 for the existing qBittorrent credentials and Jellyfin and Seerr API keys; it
 does not configure those services or create their accounts. A failed
 connection stops the action; fix the problem and rerun. Successful earlier

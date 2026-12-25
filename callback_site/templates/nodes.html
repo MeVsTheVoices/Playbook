@@ -123,10 +123,11 @@
                   <input id="manual-node-shell" placeholder="/bin/bash">
                 </div>
                 <div class="module-field">
-                  <label for="manual-node-certificate">Certificate / SSH Key <span class="required">*</span></label>
-                  <select id="manual-node-certificate" required>
+                  <label for="manual-node-certificate">Certificate / SSH Key</label>
+                  <select id="manual-node-certificate">
                     <option value="">Select a certificate</option>
                   </select>
+                  <p class="module-hint">Required except when tracking an Unraid server.</p>
                 </div>
               </div>
               <div class="module-actions">
@@ -349,7 +350,7 @@
             <div><label for="boot-log-route">Connection route</label><select id="boot-log-route" disabled><option value="">Select a node first...</option></select></div>
             <div><label for="boot-log-select">Stored log</label><select id="boot-log-select"></select></div>
           </div>
-          <p id="boot-log-route-note" class="note">Routes originate inside the dashboard container, not the remote node.</p>
+          <p id="boot-log-route-note" class="note">Routes originate inside the Playbook container, not the remote node.</p>
           <p id="boot-log-status" class="note" role="status">Pick a node to see its stored boot logs.</p>
           <pre id="boot-log-view" class="log">No boot log selected.</pre>
         </div>

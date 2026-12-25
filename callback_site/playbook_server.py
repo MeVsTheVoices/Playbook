@@ -35,7 +35,7 @@ INPUT_SPECS = [
     },
     {
         "id": "server_port",
-        "label": "Dashboard port",
+        "label": "Playbook portal port",
         "input_type": "text",
         "default": "8088",
         "placeholder": "8088",
@@ -85,7 +85,7 @@ def validate_options(options: dict[str, Any], *, boot: bool = False) -> list[str
         errors.append("Ref must be a branch, tag or commit (letters, digits, '.', '_', '-', '/').")
     port = values["server_port"]
     if not port.isdigit() or not 1 <= int(port) <= 65535:
-        errors.append("Dashboard port must be 1-65535.")
+        errors.append("Playbook portal port must be 1-65535.")
     if values["server_install_flasher"] not in ("true", "false"):
         errors.append("server_install_flasher must be true or false.")
     return errors

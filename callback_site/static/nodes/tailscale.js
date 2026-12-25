@@ -2,7 +2,7 @@ window.NodeTailscale = (() => {
   const dialog = document.createElement("dialog");
   dialog.className = "node-routes-dialog";
   dialog.setAttribute("aria-labelledby", "node-tailscale-title");
-  dialog.innerHTML = '<div class="route-dialog-head"><div><p class="route-kicker">Live node perspective</p><h2 id="node-tailscale-title">Tailscale</h2></div><button type="button" data-refresh>Ask node again</button><form method="dialog"><button>Close</button></form></div><p class="route-context">Read-only SSH query: tailscale status --json on this node, not the dashboard host. Visible peers reflect its network map and policy; online does not prove end-to-end reachability. No connectivity probes are sent.</p><div class="route-dialog-body" role="status" aria-live="polite"></div>';
+  dialog.innerHTML = '<div class="route-dialog-head"><div><p class="route-kicker">Live node perspective</p><h2 id="node-tailscale-title">Tailscale</h2></div><button type="button" data-refresh>Ask node again</button><form method="dialog"><button>Close</button></form></div><p class="route-context">Read-only SSH query: tailscale status --json on this node, not the Playbook host. Visible peers reflect its network map and policy; online does not prove end-to-end reachability. No connectivity probes are sent.</p><div class="route-dialog-body" role="status" aria-live="polite"></div>';
   document.body.append(dialog);
   const content = dialog.querySelector(".route-dialog-body");
   const refresh = dialog.querySelector("[data-refresh]");

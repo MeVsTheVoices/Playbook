@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <title>{{ "Set up the dashboard" if mode == "setup" else "Sign in" }}</title>
+    <title>{{ "Set up Playbook" if mode == "setup" else "Sign in to Playbook" }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -17,7 +17,7 @@
         <p class="section-kicker">Callback Site 🚀</p>
         {% if mode == "setup" %}
         <h1 id="auth-title">👋 First run: create your account</h1>
-        <p class="hint">One account unlocks the dashboard. Nodes keep calling back without it.</p>
+        <p class="hint">One account unlocks the Playbook portal. Nodes keep calling back without it.</p>
         {% else %}
         <h1 id="auth-title">🔐 Sign in</h1>
         {% endif %}

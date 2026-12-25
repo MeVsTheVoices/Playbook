@@ -294,7 +294,7 @@ command failure).
 <a id="callback_sitetemplatesindexhtml"></a>
 ### 🏠 callback_site/templates/index.html
 
-Home dashboard and SD preparation orchestration. Pulls from:
+Imager and SD preparation orchestration. Pulls from:
 
 - `/api/cloud-init/events`
 - `/api/sd/catalog-pull` and job status endpoint
@@ -413,7 +413,7 @@ flowchart LR
 - Active node lists omit archived hostname/FQDN aliases; history and cluster resources
   remain untouched.
 - Later callbacks are stored but do not restore the node or schedule automatic SSH work.
-- Payload inspector is nested at the bottom of the callback dashboard, collapsed until
+- Payload inspector is nested at the bottom of the Imager callback feed, collapsed until
   selected.
 
 **`callback_site/data/sd_profile_sessions/`**

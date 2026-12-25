@@ -1,7 +1,7 @@
 # Dockerbot Helm chart
 
-Runs the same [Red Discord Bot container](https://github.com/rHomelab/Red-DiscordBot-Docker)
-as the recovered [Tower-2 Compose project](../../tower-2-compose/dockerbot/).
+Runs [Red Discord Bot](https://github.com/rHomelab/Red-DiscordBot-Docker) on
+Kubernetes.
 The default `latest-noaudio` image omits Audio cog support and does not deploy
 Lavalink. It preserves the instance name, prefix and extra Python packages from
 Compose. The image tag is mutable; set `image.tag` to a tested version for

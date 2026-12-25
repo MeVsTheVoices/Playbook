@@ -20,7 +20,6 @@ independently of the Actions:
 
 | Workload or action | Current state | Boundary |
 | --- | --- | --- |
-| Servarr | Workloads and volumes are running. | Manifests remain under `deployments/servarr`; repository files do not automatically synchronize with the live cluster. |
 | k8status | Running; a removal Action with scoped permissions exists and its GitHub preview passed. | Removal has not been run; the workload remains running. |
 | RomM | Running; a removal Action with scoped permissions exists and its GitHub preview passed. | Removal has not been run; the workload remains running. |
 | Mullvad proxies | Both proxies remain running; deploy and remove Actions exist. | The workload role can indirectly access namespace Secrets. Administrator review and application of the role are pending. Administrator-only local previews passed; GitHub previews were blocked by the unapplied role. |
@@ -47,8 +46,8 @@ investigate a durable fix in a maintenance window.
 ## NucBox restart checklist
 
 The NucBox is an etcd voter and runs Longhorn components and workloads.
-Restarting it can interrupt applications, including the shared Servarr media
-volume; do not assume uninterrupted service. On December 7, 2026, all four
+Restarting it can interrupt applications and shared persistent volumes; do not
+assume uninterrupted service. On December 7, 2026, all four
 etcd voters were healthy, so the other three could maintain the required
 quorum of three, but there would be no additional fault tolerance until the
 NucBox returns. Recheck health immediately before maintenance.

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Rack Cloud-Init Callback</title>
+    <title>Imager</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -19,36 +19,10 @@
     <div class="wrap">
       <a class="top-link" href="/tailscale-acl">Open Tailscale ACL Planner</a>
 
-      <div class="panel activity-dock" id="activity-dock">
-        <div class="section-head">
-          <h1>Operator Activity Dock 🐣✨</h1>
-          <span class="status-chip"><span class="status-dot"></span> Live operational status</span>
-        </div>
-        <p class="small-note">Track active media, callback, and device activity from one place.</p>
-        <div class="activity-grid">
-          <a class="activity-card waiting" id="activity-sd-card" href="#job-log">
-            <p class="k">SD Imager 🧰</p>
-            <p class="v" id="activity-sd-state">😴 Idle</p>
-            <p class="d" id="activity-sd-detail">No SD write is running right now.</p>
-          </a>
-          <a class="activity-card waiting" id="activity-callback-card" href="#callback-dashboard">
-            <p class="k">Callback Radar 📡</p>
-            <p class="v" id="activity-callback-state">🫥 Quiet</p>
-            <p class="d" id="activity-callback-detail">Waiting for nodes to check in.</p>
-          </a>
-          <a class="activity-card waiting" id="activity-device-card" href="#sd-form">
-            <p class="k">Device Watcher 🔌</p>
-            <p class="v" id="activity-device-state">🛰️ Connecting</p>
-            <p class="d" id="activity-device-detail">Linking to SD/USB monitor stream.</p>
-          </a>
-        </div>
-        <a class="activity-banner waiting" id="activity-banner" href="#sd-form">⏳ Queue vibe: all systems calm. Kick off a job and I will cheer every milestone.</a>
-      </div>
-
       <div class="panel">
         <div class="hero">
           <div class="hero-row">
-            <h1>SD Card Imager 🧰</h1>
+            <h1>Imager 🧰</h1>
             <span class="pill">Operator Mode 🧪</span>
           </div>
           <p>Runs locally on this machine. It flashes the selected SD card and injects cloud-init plus callback metadata. Zero drama, maximum bytes 😎</p>
@@ -114,7 +88,7 @@
               <div>
                 <label for="callback_url">Callback URL</label>
                 <input id="callback_url" name="callback_url" value="{{ callback_url_default }}" required>
-                <p class="hint">Use this server's LAN or Tailscale address and callback port, not localhost, a Docker address, or the dashboard-only port. The installed Linux system must be able to reach it during setup.</p>
+                <p class="hint">Use this server's LAN or Tailscale address and callback port, not localhost, a Docker address, or the Playbook portal port. The installed Linux system must be able to reach it during setup.</p>
               </div>
             </div>
             <p class="hint" id="installer-workflow-status" role="status" hidden></p>
@@ -252,7 +226,7 @@
             <div class="segment-list" style="margin-top: 0.8rem;">
               <details id="network-toolkit-section" data-cloud-init-section="toolkit" class="segment" hidden>
                 <summary>🧰 Network Toolkit (Pi 3B+)</summary>
-                <p class="segment-hint">Pi OS Lite 64-bit, Wi-Fi uplink, dedicated Ethernet and USB serial console. Browser login: operator. Enter a strong, unique password; the dashboard hashes it before saving. Saving retains credentials privately for this browser session; restored fields are masked. Expired or single-use Tailscale keys still need replacement.</p>
+                <p class="segment-hint">Pi OS Lite 64-bit, Wi-Fi uplink, dedicated Ethernet and USB serial console. Browser login: operator. Enter a strong, unique password; Playbook hashes it before saving. Saving retains credentials privately for this browser session; restored fields are masked. Expired or single-use Tailscale keys still need replacement.</p>
                 <p class="segment-hint">SSH stays private on Tailscale. Funnel publishes the authenticated browser terminal only when explicitly enabled, and requires tag:network-toolkit permission in your tailnet policy. No Docker, Kubernetes or Telegraf is installed.</p>
                 <div class="form-grid">
                   {% for spec in toolkit_specs %}
@@ -267,8 +241,8 @@
               </details>
               <details id="playbook-server-section" data-cloud-init-section="server" class="segment" hidden>
                 <summary>🖥️ Playbook Server (Ubuntu)</summary>
-                <p class="segment-hint">Ubuntu Server 24.04 cloud image for a UEFI PC, VM or arm64 server. First boot installs Docker, clones the repository at the chosen ref and runs this dashboard on the port below. Re-run <code>sudo playbook-update [ref]</code> on the node, or the Playbook Server module in Node Ops, to update.</p>
-                <p class="segment-hint">Pick the amd64 or arm64 server image in the catalog. The USB/SD flasher listens only on the Docker bridge, so only the node's own dashboard can use it.</p>
+                <p class="segment-hint">Ubuntu Server 24.04 cloud image for a UEFI PC, VM or arm64 server. First boot installs Docker, clones the repository at the chosen ref and runs the Playbook portal on the port below. Re-run <code>sudo playbook-update [ref]</code> on the node, or the Playbook Server module in Node Ops, to update.</p>
+                <p class="segment-hint">Pick the amd64 or arm64 server image in the catalog. The USB/SD flasher listens only on the Docker bridge, so only the node's own Playbook portal can use it.</p>
                 <div class="form-grid">
                   {% for spec in server_specs %}
                   <div data-os-option-wrapper="1"{% if spec.input_type == 'checkbox' %} class="checkbox-row"{% endif %}>
@@ -726,7 +700,7 @@ server: https://local-machine-ip:6443
         <div class="section-head">
           <div class="section-copy">
             <p class="section-kicker">Callback intake</p>
-            <h1>Rack Cloud-Init Callback Dashboard 📡</h1>
+            <h1>Rack Cloud-Init Callbacks 📡</h1>
           </div>
           <div class="actions-row callback-toolbar" style="margin-top: 0;">
             <button type="button" id="events-toggle-older" class="secondary" style="width:auto; padding:0.3rem 0.75rem; font-size:0.82rem;" title="The newest callback per host is always shown in full">Expand history (0)</button>
@@ -813,8 +787,8 @@ server: https://local-machine-ip:6443
       const DEFAULT_K3S_CONFIG = {{ k3s_config_default|tojson }};
     </script>
     <script src="{{ url_for('static', filename='home/state.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='home/activity.js') }}" defer></script>
     <script src="{{ url_for('static', filename='home/hostname.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='sd_job_phase.js') }}" defer></script>
     <script src="{{ url_for('static', filename='home/job_log.js') }}" defer></script>
     <script src="{{ url_for('static', filename='home/image_library.js') }}" defer></script>
     <script src="{{ url_for('static', filename='home/events.js') }}" defer></script>

@@ -105,11 +105,12 @@ docker compose ps
 ```
 
 Open **[http://127.0.0.1:8091/](http://127.0.0.1:8091/)** on the host for
-first-time account setup and the dashboard. Port `8088` is reserved for node
+first-time account setup and the Playbook portal. **Imager** is the landing
+page for writing media and reviewing callbacks. Port `8088` is reserved for node
 callbacks and other node-only endpoints. This starts the portal only; it does
 not configure the router or provision nodes.
 
-> **Keep management private.** Base Compose binds the dashboard to localhost by
+> **Keep management private.** Base Compose binds the portal to localhost by
 > default. Setting `CALLBACK_ADMIN_BIND=0.0.0.0` exposes it on host interfaces;
 > only do so on a trusted network, and never port-forward it to the internet.
 > Persistent data lives in the `callback-site-data` volume; it survives rebuilds
@@ -124,7 +125,7 @@ see the [workload operations guide](docs/workload-operations.md).
 For the generic x86_64 host baseline and its separately authorized UEFI USB
 installer workflow, see the [Generic Linux x86_64 profile](docs/generic-linux-x64.md).
 For the Linux K3s cluster connection, see
-[Linux K3s and the Kubernetes dashboard](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard).
+[Linux K3s and the Kubernetes page](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard).
 
 Before committing deployment changes, install the
 [secret checks and follow the credential-handling guide](SECURITY.md).
@@ -156,7 +157,6 @@ Before committing deployment changes, install the
 | [inventory.yml](inventory.yml) · [site.yml](site.yml) | Device inventory and the main provisioning playbook. |
 | [compose.yaml](compose.yaml) · [compose.kubernetes.yaml](compose.kubernetes.yaml) | Portal runtime, plus the optional Kubernetes module and its kubeconfig mount. |
 | [charts/](charts/) | Helm charts: the portal itself, the flash helper, and bundled workloads (Dockerbot, Headlamp). |
-| [tower-2-compose/](tower-2-compose/README.md) | Recovered, credential-free legacy Compose projects; separate from the portal. |
 
 ---
 

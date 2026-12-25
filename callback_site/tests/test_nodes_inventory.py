@@ -142,6 +142,36 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertEqual(delete.status_code, 200)
         self.assertTrue(delete.get_json()["ok"])
 
+    def test_unraid_manual_tracking_needs_no_ssh_key(self) -> None:
+        missing_address = self.client.post("/api/nodes/manual-nodes", json={
+            "name": "unraid-server", "group": "unraid",
+        })
+        self.assertEqual(missing_address.status_code, 400)
+        response = self.client.post("/api/nodes/manual-nodes", json={
+            "name": "unraid-server", "group": "unraid", "address": "192.0.2.40",
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        summary = self.client.get("/api/nodes/summary").get_json()
+        node = next(node for node in summary["nodes"] if node["name"] == "unraid-server")
+        self.assertEqual(node["group"], "unraid")
+        self.assertEqual(node["address"], "192.0.2.40")
+        self.assertEqual(node["selected_profiles"], [])
+        self.assertIn("unraid", [group["name"] for group in self.client.get("/api/nodes/groups").get_json()["groups"]])
+
+    def test_manual_unraid_group_overrides_inventory_group(self) -> None:
+        with patch("services.node_inventory._inventory_nodes", return_value=[
+            {"name": "unraid-server", "group": "linux_x64_active", "address": "192.0.2.41"},
+        ]), patch("services.node_inventory._latest_callback_details_by_host", return_value={
+            "unraid-server": {"profile": "uefi-x86_64", "installer_family": "rocky", "source_ip": "192.0.2.42"},
+        }), \
+             patch("services.node_inventory._load_node_provisioning", return_value={
+                 "manual_nodes": {"unraid-server": {"group": "unraid", "address": "192.0.2.40"}},
+             }):
+            node = next(node for node in services.node_inventory._node_ops_inventory_view() if node["name"] == "unraid-server")
+            self.assertEqual(node["group"], "unraid")
+            self.assertEqual(node["address"], "192.0.2.40")
+            self.assertEqual(node["callback_profile"], "")
+
     def test_manual_node_password_persists_to_provisioning_state(self) -> None:
         response = self.client.post(
             "/api/nodes/manual-nodes",

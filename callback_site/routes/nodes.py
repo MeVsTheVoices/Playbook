@@ -198,9 +198,11 @@ def register_node_routes(app: Any) -> None:
         group = str(payload.get("group", "manual")).strip() or "manual"
         if not re.fullmatch(r"[A-Za-z0-9._-]+", group):
             return jsonify({"ok": False, "error": "invalid group"}), 400
+        if group == "unraid" and not str(payload.get("address", "")).strip():
+            return jsonify({"ok": False, "error": "address is required for an Unraid node"}), 400
 
         certificate = str(payload.get("certificate", "")).strip()
-        if not certificate:
+        if not certificate and group != "unraid":
             return jsonify({"ok": False, "error": "certificate is required"}), 400
 
         state = _load_node_provisioning()
@@ -429,7 +431,12 @@ def register_node_routes(app: Any) -> None:
             if not target_nodes:
                 return jsonify({"ok": False, "error": "node not found in active node set"}), 404
         else:
-            target_nodes = nodes
+            target_nodes = [n for n in nodes if n.get("group") != "unraid"]
+
+        if node_name and target_nodes[0].get("group") == "unraid":
+            return jsonify({"ok": False, "error": "Linux provisioning is not supported on Unraid nodes."}), 400
+        if not target_nodes:
+            return jsonify({"ok": False, "error": "No Linux nodes are available for provisioning."}), 400
 
         state = _load_node_provisioning()
         missing_by_node: List[Dict[str, Any]] = []

@@ -216,13 +216,7 @@ check(openPanels().length === 0 && optional.open, "active step can be closed wit
         page = self.client.get("/").get_data(as_text=True)
         constants = re.search(r"<script>\s*(const imageCatalog = .*?)\s*</script>", page, re.S)
         self.assertIsNotNone(constants)
-        scripts = [
-            f"home/{name}.js" for name in (
-                "state", "activity", "hostname", "job_log", "image_library", "events",
-                "catalog_filters", "k3s_roles", "catalog_pull", "ssh_keys", "devices",
-                "cloud_init_options", "wifi_networks", "sd_jobs", "init",
-            )
-        ]
+        scripts = re.findall(r'<script src="/static/(home/[^"]+|sd_job_phase\.js)" defer></script>', page)
         self.browser_probe("/", scripts, constants.group(1) + """
 window.onerror = (message) => {
   document.body.innerHTML = '<pre id="browser-result"></pre>';
@@ -953,10 +947,12 @@ check(options.toolkit_terminal_password_hash === "__CONFIGURED__" && !("toolkit_
         self.assertIn("Settings relevant to the selected profile and distribution", text)
         self.assertNotIn('<details class="fieldset" open id="cloud-init-optional-settings">', text)
 
-    def test_home_page_places_activity_dock_before_sd_form(self) -> None:
+    def test_imager_keeps_its_url_and_imaging_sections_without_the_activity_dock(self) -> None:
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         text = response.get_data(as_text=True)
-        dock_index = text.index("Operator Activity Dock 🐣✨")
-        form_index = text.index("SD Card Imager 🧰")
-        self.assertLess(dock_index, form_index)
+        self.assertIn("<title>Imager</title>", text)
+        self.assertIn('aria-current="page" href="/" aria-label="Imager"', text)
+        for target in ("sd-form", "job-log", "callback-dashboard"):
+            self.assertIn(f'id="{target}"', text)
+        self.assertNotIn('id="activity-dock"', text)

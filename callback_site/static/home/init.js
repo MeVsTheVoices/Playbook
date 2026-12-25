@@ -107,7 +107,6 @@ async function submitSdForm() {
   statusEl.textContent = "Submitting...";
   logEl.textContent = "";
   flashMascotEl.classList.add("active");
-  updateSdActivityFromJob({ status: "queued", stdout: "", stderr: "" });
   ensureK3sConfigDefaults();
   const payload = {
     profile: form.profile.value,
@@ -287,7 +286,9 @@ eventStageEl.addEventListener("change", () => {
   renderEvents(visibleEvents);
 });
 
-initSidebar();
+if (localStorage.getItem("sidebar-collapsed") === "1") {
+  body.classList.add("sidebar-collapsed");
+}
 
 if (eventsToggleOlderBtn) {
   eventsToggleOlderBtn.addEventListener("click", toggleOlderEvents);
@@ -310,12 +311,6 @@ refreshKeyLinks();
 renderSdOptionProfiles();
 
 resumeActiveJobIfAny();
-
-updateSdActivityFromJob(null);
-
-updateCallbackActivity([]);
-
-updateDeviceActivity(0, false);
 
 updateSdOptionsConfiguredCount();
 

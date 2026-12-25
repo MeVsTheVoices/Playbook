@@ -110,7 +110,7 @@ def register_sd_routes(app: Any) -> None:
             try:
                 return handler(*args, **kwargs)
             except ToolkitPasswordHashError:
-                message = "Unable to hash the browser login password. Check the dashboard's OpenSSL installation."
+                message = "Unable to hash the browser login password. Check the Playbook portal's OpenSSL installation."
                 app.logger.error(message)
                 return jsonify(ok=False, error=message, errors=[message]), 500
             except (OSError, RuntimeError):

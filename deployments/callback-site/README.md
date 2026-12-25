@@ -2,7 +2,7 @@
 
 This deployment runs the node-callback listener only. It uses one Gunicorn
 worker, a persistent local-path volume, and a loopback-only host port. The
-dashboard listener is not started or exposed.
+portal listener is not started or exposed.
 
 ## Prerequisites
 
@@ -52,7 +52,7 @@ sudo tailscale serve status
 
 The callback-site URL is
 `https://jd-shorty-rack-nucbox.tail00c2ce.ts.net`. Tailscale Serve is the only
-external route; the Kubernetes pod has no Service, NodePort, or dashboard
+external route; the Kubernetes pod has no Service, NodePort, or portal
 listener. The persistent data is stored in the `callback-secondary-data` PVC
 on the worker's `local-path` storage. Do not delete the PVC unless its data is
 intentionally being discarded.

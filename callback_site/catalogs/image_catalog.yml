@@ -23,7 +23,7 @@ image_catalog:
     image_url: https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img
     image_sha256: 04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94
     docs_url: https://cloud-images.ubuntu.com/releases/noble/
-    notes: Generic UEFI PC or VM disk. First boot installs Docker, clones this repository and runs the dashboard. The seed is written into the image before flashing.
+    notes: Generic UEFI PC or VM disk. First boot installs Docker, clones this repository and runs the Playbook portal. The seed is written into the image before flashing.
   - id: playbook-server-ubuntu-noble-arm64
     label: Playbook Server - Ubuntu Server 24.04 LTS cloud image (arm64)
     distro: Ubuntu

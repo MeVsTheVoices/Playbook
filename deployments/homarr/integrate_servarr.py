@@ -9,11 +9,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "servarr" / "runner"))
-from setup_integrations import api_key
-
 
 SERVICES = (
     ("Sonarr", "sonarr", "servarr-sonarr", 80, "sonarr"),
@@ -76,6 +71,22 @@ class Homarr:
             return result["result"]["data"]["json"]
         except (KeyError, TypeError) as error:
             raise RuntimeError(f"Invalid response from Homarr {procedure}") from error
+
+
+def api_key(app):
+    if app == "bazarr":
+        extract = r"""awk '/^auth:/{a=1; next} /^[^ ]/{a=0} a && /^  apikey:/{sub(/^  apikey: */, ""); gsub(/\047/, ""); print; exit}' /config/config/config.yaml"""
+    else:
+        extract = r"sed -n 's:.*<ApiKey>\([^<]*\)</ApiKey>.*:\1:p' /config/config/config.xml"
+    command = [
+        "kubectl", "exec", "-n", "servarr", f"deployment/servarr-{app}",
+        "-c", "servarr", "--", "sh", "-c", extract,
+    ]
+    result = subprocess.run(command, capture_output=True, check=False)
+    key = result.stdout.strip()
+    if result.returncode or not key or not key.isascii() or b"\n" in key:
+        raise RuntimeError(f"Could not read the {app} API key")
+    return key.decode("ascii")
 
 
 def credentials(kind):

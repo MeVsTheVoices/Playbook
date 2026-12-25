@@ -2,7 +2,7 @@
 @use "../../abstracts/mixins";
 @use "../../abstracts/palette";
 
-.activity-dock {
+.panel.activity-dock {
   background: linear-gradient(135deg, #fffdf2 0%, palette.$teal-50 46%, #eef2ff 100%);
   border: 1px solid #d9f99d;
 }
@@ -13,6 +13,8 @@
 }
 
 .activity-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid palette.$line-soft;
   border-radius: tokens.$radius-card;
   background: palette.$white;

@@ -24,6 +24,7 @@ cloud-init/*.rendered.yml
 cloud-init/*-seed.iso
 *.retry
 callback_site/data/callbacks.jsonl
+callback_site/data/.callbacks.jsonl.lock
 callback_site/data/app_settings.json
 callback_site/data/node_monitor_config.json
 callback_site/data/node_monitor_state.json
@@ -59,6 +60,6 @@ docs/rack-cluster-runbook.md
 
 # Vendored by `helm dependency update charts/playbook`.
 charts/playbook/charts/
-# Retain locally cached dependencies from the retired Servarr integration.
+# Keep locally cached external Helm dependencies out of source control.
 charts/servarr/charts/
 deployments/servarr/upstream/charts/

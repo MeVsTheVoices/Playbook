@@ -14,6 +14,8 @@ Cleaning rules:
 - Choose the management address only from addresses on the node's interfaces.
 - Keep the rack the portal assigned (Settings > Racks). Exports from portals without racks
   fall back to placing "<prefix>-<word>-rack-<node>" names in a "<Word> rack".
+- Nodes flashed but not yet heard from ("planned": true) get status planned, unless the
+  tailnet already knows them.
 """
 
 import ipaddress
@@ -114,7 +116,7 @@ def clean_nodes(nodes, peers, note=note):
         node["model"] = model
         node["vendor"] = node.get("vendor") or vendor or ("Raspberry Pi" if model.startswith("Raspberry Pi") else "")
         node["os"] = clean_os(node.get("os") or "", node.get("group") or "")
-        node["status"] = "active"
+        node["status"] = "planned" if node.get("planned") else "active"
         if "rack" not in node:
             rack = re.search(r"(?:^|-)([a-z0-9]+)-rack-", name, re.I)
             node["rack"] = f"{rack.group(1).capitalize()} rack" if rack else ""
@@ -157,8 +159,8 @@ def clean_nodes(nodes, peers, note=note):
                 dns_name = str(peer.get("DNSName") or "").rstrip(".").lower()
                 if dns_name:
                     node["dns_names"] = {ip: dns_name for ip in peer.get("TailscaleIPs") or []}
+                node["status"] = "active" if peer.get("Online") else "offline"
                 if not peer.get("Online"):
-                    node["status"] = "offline"
                     note(name, f"offline in the tailnet (last seen {str(peer.get('LastSeen'))[:10]})")
             elif had_tailscale:
                 node["status"] = "offline"
@@ -188,6 +190,8 @@ def clean_nodes(nodes, peers, note=note):
             wired = [a for i in node["interfaces"] if i["up"] and not i["name"].startswith("tailscale")
                      for a in i["addresses"] if ":" not in a]
             node["primary"] = wired[0] if wired else ""
+            if node["status"] == "planned" and not node["interfaces"]:
+                continue
             note(name, f"Node Ops address {address or 'none'} is not on the node; using {node['primary'] or 'none'}")
 
     return kept

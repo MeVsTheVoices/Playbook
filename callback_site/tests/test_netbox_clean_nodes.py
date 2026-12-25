@@ -67,6 +67,20 @@ class NetBoxCleanNodesTests(unittest.TestCase):
         self.assertEqual([i["name"] for i in b["interfaces"]], ["eth0"])
         self.assertEqual((router["primary"], router["os"], router["rack"]), ("192.0.2.1/24", "OpenWrt", ""))
 
+    def test_flashed_nodes_stay_planned_until_the_tailnet_knows_them(self):
+        waiting = dict(node("lab-rack-a", "", []), planned=True, rack="Lab rack")
+        joined = dict(node("lab-rack-b", "", []), planned=True)
+        out = io.StringIO()
+        with patch.object(clean, "tailnet_peers", return_value={
+                    "lab-rack-b": {"TailscaleIPs": ["100.64.0.11"], "Online": False, "LastSeen": "2026-01-02"}}), \
+                patch("sys.stdin", io.StringIO(json.dumps([waiting, joined]))), patch("sys.stdout", out), \
+                redirect_stderr(io.StringIO()) as err:
+            clean.main()
+        cleaned = {n["name"]: n for n in json.loads(out.getvalue())}
+        self.assertEqual((cleaned["lab-rack-a"]["status"], cleaned["lab-rack-a"]["rack"]), ("planned", "Lab rack"))
+        self.assertEqual(cleaned["lab-rack-b"]["status"], "offline")
+        self.assertNotIn("lab-rack-a", err.getvalue())
+
     def test_without_tailnet_status_reported_addresses_stay_and_unjoined_tailscale_goes(self):
         tail = {"name": "tailscale0", "up": True, "mac": "", "addresses": ["100.64.0.9/32"]}
         unjoined = {"name": "tailscale0", "up": False, "mac": "", "addresses": []}

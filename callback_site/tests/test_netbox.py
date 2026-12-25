@@ -64,15 +64,48 @@ class NetBoxTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"ok": True, "truncated": True, "matches": [
             {"kind": "Device", "name": "LAB-01.example", "site": "Lab", "status": "Active",
-             "primary_ip": "192.0.2.10/24", "url": "https://netbox.example/inventory/dcim/devices/17/"},
+             "primary_ip": "192.0.2.10/24", "url": "https://netbox.example/inventory/dcim/devices/17/",
+             "rack": "", "position": "", "face": ""},
             {"kind": "VM", "name": "LAB-01.example", "site": "Lab", "status": "Active",
-             "primary_ip": "192.0.2.10/24", "url": "https://netbox.example/inventory/virtualization/virtual-machines/17/"},
+             "primary_ip": "192.0.2.10/24", "url": "https://netbox.example/inventory/virtualization/virtual-machines/17/",
+             "rack": "", "position": "", "face": ""},
         ]})
         self.assertEqual(len(requests), 2)
         for request in requests:
             self.assertEqual(parse_qs(urlsplit(request.full_url).query)["name__ie"], ["lab-01.example"])
             self.assertEqual(request.get_method(), "GET")
             self.assertEqual(request.get_header("Authorization"), "Bearer nbt_test.example")
+
+    def test_racked_devices_show_their_units_and_the_racks_reservations(self):
+        device = {"id": 17, "name": "lab-01.example", "rack": {"id": 4, "name": "Lab rack"},
+                  "position": "7.0", "face": {"value": "front", "label": "Front"}}
+        reservations = {"next": None, "results": [
+            {"units": [10, 9, 12], "description": "Switch", "user": {"username": "owner"}},
+        ]}
+
+        def lookup(reservation_reply):
+            def open_page(request, *, timeout):
+                url = urlsplit(request.full_url)
+                if "rack-reservations" in url.path:
+                    self.assertEqual(parse_qs(url.query)["rack_id"], ["4"])
+                    return reservation_reply()
+                rows = [device] if "devices" in url.path else []
+                return io.BytesIO(json.dumps({"next": None, "results": rows}).encode())
+            with patch.dict(os.environ, self.env), patch("services.netbox.build_opener") as opener:
+                opener.return_value.open.side_effect = open_page
+                response = app.test_client().get(self.endpoint)
+            self.assertEqual(response.status_code, 200)
+            return response.json["matches"][0]
+
+        match = lookup(lambda: io.BytesIO(json.dumps(reservations).encode()))
+        self.assertEqual((match["rack"], match["position"], match["face"]), ("Lab rack", "U7", "Front"))
+        self.assertEqual(match["reservations"], {"available": True, "truncated": False, "items": [
+            {"units": "U9-10, U12", "description": "Switch", "user": "owner"}]})
+
+        def forbidden():
+            raise HTTPError("https://netbox.example/", 403, "Forbidden", {}, io.BytesIO(b""))
+        match = lookup(forbidden)
+        self.assertEqual((match["rack"], match["reservations"]), ("Lab rack", {"available": False, "items": []}))
 
     def test_no_match_with_legacy_token(self):
         with patch.dict(os.environ, {**self.env, "NETBOX_API_TOKEN": "legacy-test"}), \

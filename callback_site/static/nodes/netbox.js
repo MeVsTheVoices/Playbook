@@ -75,6 +75,21 @@ function resetNodeNetBox() {
   netboxMatches.replaceChildren();
 }
 
+function netboxPlacementText(match) {
+  if (!match.rack) return "";
+  const where = [match.rack, match.position, match.face && match.position ? match.face.toLowerCase() : ""]
+    .filter(Boolean).join(" ");
+  const parts = [`🗄️ ${where}${match.position ? "" : " (no position set)"}`];
+  const reservations = match.reservations;
+  if (reservations && !reservations.available) {
+    parts.push("rack reservations not readable with this token");
+  } else if (reservations?.items?.length) {
+    const listed = reservations.items.map((r) => [r.units, r.description].filter(Boolean).join(" ")).join("; ");
+    parts.push(`reserved: ${listed}${reservations.truncated ? "; more in NetBox" : ""}`);
+  }
+  return parts.join(" · ");
+}
+
 netboxButton?.addEventListener("click", async () => {
   resetNodeNetBox();
   const node = provisionNode.value;
@@ -100,6 +115,13 @@ netboxButton?.addEventListener("click", async () => {
       const details = [match.status, match.site, match.primary_ip].filter(Boolean).join(" / ");
       item.append(link);
       if (details) item.append(` - ${details}`);
+      const placement = netboxPlacementText(match);
+      if (placement) {
+        const line = document.createElement("div");
+        line.className = "segment-hint";
+        line.textContent = placement;
+        item.append(line);
+      }
       netboxMatches.append(item);
     }
     netboxStatus.textContent = data.truncated

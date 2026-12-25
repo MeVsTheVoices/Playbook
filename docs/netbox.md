@@ -226,7 +226,7 @@ Create the token for a dedicated user with the permissions described next.
 - ensures a `playbook` user exists, active, non-superuser, with no usable
   password (it can only authenticate by token);
 - sets the **Playbook inventory** object permission for that user on devices,
-  VMs, sites, locations, racks, roles, types, manufacturers, platforms,
+  VMs, sites, locations, racks, rack reservations, roles, types, manufacturers, platforms,
   interfaces, MAC and IP addresses, prefixes, VLANs, services, clusters, tags,
   and tenants;
 - revokes the previous Playbook token and writes a new one into
@@ -398,7 +398,9 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   and rerunning reports `0 created, 0 filled in`. An IP address that already
   exists elsewhere is left alone and reported. An existing device keeps its
   type, role, platform and rack, so nothing new is created just to look
-  them up.
+  them up. The one exception is the import's own `Unknown` device type
+  (from a node with no model yet, such as a planned device), which counts
+  as empty and is replaced once the model is known.
 - **Labeled addresses.** Every IP address on an imported device gets a
   description naming its device and interface, such as `node-a eth0`, with
   `(Tailscale)` on tailnet addresses, plus a MagicDNS name when one was
@@ -419,6 +421,43 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
 
 Imported devices are tagged `Playbook`. The import adds to NetBox only;
 Playbook's own inventory is unchanged.
+
+### Planned devices
+
+A node exists in NetBox from the moment its card is written, before it has
+booted:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Planned: card or USB written
+    Planned --> Active: first callback or report
+    Planned --> Offline: tailnet knows it, offline
+    Planned --> [*]: hostname archived, untouched in NetBox
+```
+
+- **Flashing records it.** Every successful flash (local, remote SD flasher,
+  or UEFI flash helper) records the hostname and profile in
+  `planned_nodes.json` in the app data directory. A failed flash records
+  nothing. The next export adds it with `"planned": true`, its Playbook rack,
+  and the Node Ops group its profile would give it.
+- **NetBox shows it as planned.** The device is created with status
+  **Planned**, in its rack (without a position, so you choose the units), and
+  the comment `Planned in Playbook: flashed <date>, not reported yet.`
+- **The first report promotes it.** Once the node appears in Node Ops, it
+  leaves the planned list for good and is exported like any other node. The
+  import changes a still-planned device to active (or offline, from
+  `tailscale status`) and removes the comment if it is unchanged. Other
+  statuses are never touched. Re-flashing a hostname Node Ops already lists
+  does not make it planned again.
+- **Abandoned plans are pruned.** Archiving the hostname (Settings >
+  Archived Nodes) drops it from the export. The automatic sync then deletes
+  its NetBox device, but only while it is still **Planned**, tagged
+  `Playbook`, carries the Playbook comment, has no rack position or
+  interfaces, and has not been edited since it was created. Anything else is
+  kept and reported, so work you did in NetBox is never deleted. Pruning runs
+  only in the automatic sync (`PRUNE_PLANNED=1`, set by
+  `deployments/netbox/sync.sh`) and never for an empty snapshot; manual
+  `import-nodes` never deletes.
 
 ### Facts collected from Terminal
 
@@ -500,7 +539,8 @@ docker compose logs -f netbox-sync
 ```
 
 Each import logs a line such as
-`IMPORT done as <user>: 0 created, 2 filled in`, followed by any notes. Node
+`IMPORT done as <user>: 0 created, 2 filled in, 0 promoted from planned, 0 planned removed`,
+followed by any notes. Node
 Ops > NetBox inventory > **Collected for NetBox** shows whether sync is on,
 who it imports as, and when the last snapshot was published.
 
@@ -514,7 +554,7 @@ who it imports as, and when the last snapshot was published.
 - **Tailscale data.** The portal container has no Tailscale CLI, so automatic
   snapshots keep the Tailscale addresses that nodes report, drop a
   `tailscale0` that has no address (the node never joined), and mark every
-  node active. Those addresses are stable for a node's registration. Run
+  node active except [planned](#planned-devices) ones. Those addresses are stable for a node's registration. Run
   `import-nodes` from the host when you want `tailscale status` to correct
   them; both write the same way.
 - **Turn it off.** Clear `NETBOX_SYNC_OWNER` and recreate `netbox-sync`. The

@@ -11,7 +11,7 @@ from users.models import ObjectPermission, Token, User
 
 USERNAME = "playbook"
 INVENTORY = [
-    ("dcim", "device"), ("dcim", "site"), ("dcim", "location"), ("dcim", "rack"),
+    ("dcim", "device"), ("dcim", "site"), ("dcim", "location"), ("dcim", "rack"), ("dcim", "rackreservation"),
     ("dcim", "devicerole"), ("dcim", "devicetype"), ("dcim", "manufacturer"), ("dcim", "platform"),
     ("dcim", "interface"), ("dcim", "macaddress"), ("ipam", "ipaddress"), ("ipam", "prefix"),
     ("ipam", "vlan"), ("ipam", "service"), ("virtualization", "cluster"),

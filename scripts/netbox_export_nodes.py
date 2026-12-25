@@ -1,12 +1,13 @@
 """Print Playbook's Node Ops inventory as JSON for scripts/netbox_import_nodes.py.
 
-Runs inside the portal container (read-only):
+Runs inside the portal container (read-only, apart from dropping planned nodes that have since called back):
   docker exec -i playbook-callback-site-1 python - < scripts/netbox_export_nodes.py
 The portal's automatic NetBox sync (services/netbox_sync.py) calls export_nodes() directly.
 Only inventory facts are emitted: names, groups, racks, models, serials, interfaces and addresses.
 Sources: node reports, hardware-check callbacks, and facts collected from Node Terminal
 inventory tasks (services/terminal_facts.py). A terminal fact is used when the report lacks
-the field or the fact was observed after the report.
+the field or the fact was observed after the report. Nodes flashed but not yet heard from
+(services/planned_nodes.py) are added with "planned": true.
 """
 
 import glob
@@ -14,8 +15,9 @@ import json
 import os
 import re
 
-from services import terminal_facts
-from services.node_inventory import _latest_hardware_by_host, _node_ops_inventory_view
+from services import planned_nodes, terminal_facts
+from services.node_inventory import _latest_hardware_by_host, _node_ops_inventory_view, group_for_profile
+from services.racks import with_racks
 
 REPORTS = os.path.join(os.environ.get("CALLBACK_APPDATA_DIR", "/data"), "node_reports")
 INTERFACE = re.compile(r"^(eth|en|wlan|wl|tailscale)\w*$")
@@ -137,7 +139,21 @@ def export_nodes():
             "interfaces": interfaces(report),
         }
         nodes.append(with_terminal_facts(node, observed.get(str(name or "").lower()) or {}))
+    nodes.extend(planned(nodes))
     return nodes
+
+
+def planned(seen):
+    """Flashed nodes that have not called back yet, marked for NetBox as planned devices."""
+    records = with_racks([dict(item) for item in planned_nodes.pending(n["name"] for n in seen)])
+    return [{
+        "name": item["name"],
+        "group": group_for_profile(str(item.get("profile") or "").lower()),
+        "rack": item.get("rack") or "",
+        "address": "", "model": "", "vendor": "", "serial": "", "architecture": "",
+        "memory_gib": None, "nvme": "", "os": "", "reported_at": "", "interfaces": [],
+        "planned": True, "flashed_at": str(item.get("flashed_at") or ""),
+    } for item in records]
 
 
 def main():

@@ -408,6 +408,20 @@ created automatically. See [Longhorn backup targets](https://longhorn.io/docs/1.
 The portal has two listeners. Node callbacks must work without credentials,
 while everything else sits behind the admin sign-in.
 
+```mermaid
+flowchart LR
+    Nodes["Nodes<br/>no credentials"] -->|"callback and<br/>cloud-init paths"| Node["Node port 8088"]
+    Node -.->|"anything else: 404"| Nodes
+    Admin["You"] -->|"sign-in + CSRF token"| Dash["Admin port<br/>loopback by default"]
+    subgraph portal["Portal container"]
+        Node
+        Dash
+        Data[("App data")]
+    end
+    Node --> Data
+    Dash --> Data
+```
+
 - **Split listeners.** The node port (`8088`) serves only the callback and
   cloud-init paths and returns 404 for everything else. The dashboard, its APIs
   and `/static` are served on the admin port, which Compose binds to loopback.
@@ -439,6 +453,15 @@ For hardening the cluster around the portal, see the
 ## SD and Cloud-Init Flow
 
 ### Callback addressing and delivery
+
+```mermaid
+flowchart LR
+    Portal["Portal"] -->|"flash image +<br/>cloud-init seed"| Media["SD / USB / NVMe"]
+    Media --> Pi["Node first boot"]
+    Pi -->|"callback service<br/>retries every 30 s"| URL["CALLBACK_PUBLIC_URL<br/>LAN or Tailscale IP, port 8088"]
+    URL --> Portal
+    Pi -->|"hardware and<br/>final callbacks"| URL
+```
 
 For Docker, set `CALLBACK_PUBLIC_URL` in the Compose `.env` to
 `http://<server-LAN-or-Tailscale-IP>:<published-callback-port>/api/cloud-init/callback`
@@ -1306,6 +1329,16 @@ grant the intended users access to the application proxy.
 ### Kubernetes API over Tailscale
 
 > **kubectl from your laptop, anywhere, with no port 6443 open to the world.**
+
+```mermaid
+flowchart LR
+    Laptop["kubectl on your laptop"] -->|"https://hostname.tailnet"| Tailnet["Tailnet"]
+    Tailnet --> Proxy["Tailscale operator<br/>API server proxy"]
+    subgraph cluster["Cluster, namespace tailscale"]
+        Proxy --> API["Kubernetes API"]
+    end
+    Portal["Portal /kubernetes card"] -.->|"installs the operator<br/>with Helm"| Proxy
+```
 
 The **Kubernetes API over Tailscale** card on `/kubernetes` installs the
 [Tailscale Kubernetes operator](https://tailscale.com/docs/kubernetes-operator/api-server-access)

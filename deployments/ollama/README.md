@@ -49,6 +49,17 @@ the dedicated WSL node. Update these names for node replacement or another
 cluster. Review GPU device plugins, drivers and resource requests separately
 before enabling acceleration.
 
+```mermaid
+flowchart LR
+    subgraph ns["Namespace ollama"]
+        Svc["ClusterIP<br/>ollama:11434"] --> Pod["Ollama, CPU only<br/>no auth"]
+        Pod --> PVC[("20Gi Longhorn PVC<br/>models + key")]
+    end
+    InCluster["Allowed pods"] --> Svc
+    Tailnet["Trusted tailnet clients"] -.->|"optional tailnet overlay:<br/>ingress proxy pods only"| Svc
+    Pod -->|"explicit pulls"| Registry["Model registry"]
+```
+
 ## Render and deploy
 
 Install Helm and kubectl. From the repository root:

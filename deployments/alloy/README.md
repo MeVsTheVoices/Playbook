@@ -45,6 +45,15 @@ Rendering and local pipeline tests do not verify image pulls, scheduling,
 NetworkPolicy enforcement, admission policies or startup in the cluster.
 Confirm both rollouts and query the stored metrics after applying.
 
+```mermaid
+flowchart LR
+    subgraph ns["Namespace observability"]
+        Alloy["Alloy<br/>own metrics every 30 s"] -->|"remote write"| Prom["Prometheus<br/>ClusterIP"]
+        Prom --> PVC[("2Gi Longhorn PVC<br/>7 days or 1GB")]
+    end
+    Other["Other pods"] -.-x|"NetworkPolicy:<br/>only Alloy labels"| Prom
+```
+
 ## Render and deploy
 
 Install Helm and kubectl. From the repository root:

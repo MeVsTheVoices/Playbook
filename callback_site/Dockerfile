@@ -60,6 +60,7 @@ COPY group_vars/ /app/group_vars/
 COPY host_vars/ /app/host_vars/
 
 RUN mkdir -p /app/collections /data \
+    && chmod 0700 /data \
     && ansible-galaxy collection install \
         -r /tmp/collections-requirements.yml \
         -p /app/collections \

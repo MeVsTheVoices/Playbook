@@ -226,8 +226,7 @@ def _run_remote_script(node_name: str, script: str) -> Dict[str, Any]:
         (item for item in _node_ops_inventory_view() if isinstance(item, dict) and str(item.get("name", "")).strip() == node_name),
         {},
     )
-    callback_ip = str(node_entry.get("callback_connect_ip", "") or node_entry.get("callback_source_ip", "") or "").strip()
-    host, source = _preferred_node_connect_target(node_name, str(node_entry.get("address", "") or "").strip(), callback_ip)
+    host, source = _preferred_node_connect_target(node_name, str(node_entry.get("address", "") or "").strip())
     if not host:
         return {"stdout": "", "target": "", "error": "No node address known yet."}
 

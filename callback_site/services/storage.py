@@ -73,24 +73,61 @@ INVENTORY_FILE = BASE_DIR.parent / "inventory.yml"
 SCRIPT_PATH = BASE_DIR.parent / "scripts" / "prepare_sd_cloud_init.sh"
 
 
+def _secure_appdata() -> None:
+    resolved = APPDATA_DIR.resolve()
+    unsafe_paths = (
+        resolved.anchor,
+        str(Path.home()),
+        "/home",
+        "/root",
+        "/tmp",
+        "/var",
+        "/var/lib",
+        "/var/tmp",
+        "/etc",
+        "/usr",
+        "/opt",
+        "/boot",
+        "/run",
+        "/dev",
+        "/proc",
+        "/sys",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+    )
+    unsafe_dirs = {Path(path).resolve() for path in unsafe_paths}
+    if resolved in unsafe_dirs:
+        raise RuntimeError(f"Refusing to use an unsafe application data directory: {APPDATA_DIR}")
+    APPDATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(APPDATA_DIR, 0o700)
+    if NODE_PROVISION_FILE.is_symlink():
+        raise RuntimeError(f"Refusing to use a symlink for node provisioning state: {NODE_PROVISION_FILE}")
+    if NODE_PROVISION_FILE.is_file():
+        os.chmod(NODE_PROVISION_FILE, 0o600)
+
+
 def _ensure_data_file() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _secure_appdata()
     if not DATA_FILE.exists():
         DATA_FILE.touch()
 
 
 def _ensure_image_history_file() -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _secure_appdata()
     if not IMAGE_HISTORY_FILE.exists():
         IMAGE_HISTORY_FILE.touch()
 
 
 def _ensure_image_cache_dir() -> None:
+    _secure_appdata()
     IMAGE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _atomic_write_text(path: Path, text: str, *, mode: int = 0o666) -> None:
+def _atomic_write_text(path: Path, text: str, *, mode: int = 0o600) -> None:
     # Temp-file then replace: keeps JSON files from becoming cursed half-writes.
+    _secure_appdata()
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=str(path.parent))
     os.close(fd)
@@ -99,11 +136,6 @@ def _atomic_write_text(path: Path, text: str, *, mode: int = 0o666) -> None:
         tmp_path.write_text(text, encoding="utf-8")
         os.chmod(tmp_path, mode)
         tmp_path.replace(path)
-        try:
-            os.chmod(path, mode)
-        except OSError:
-            if mode != 0o666:
-                raise
     finally:
         try:
             tmp_path.unlink(missing_ok=True)

@@ -281,9 +281,6 @@ TERMINAL_IP_SOURCES = {"source_ip", "callback"}
 
 
 def _terminal_preferred_host_for_node(node: Dict[str, Any]) -> str:
-    callback_ip = str(node.get("callback_source_ip", "") or "").strip()
-    if _is_usable_callback_ip(callback_ip):
-        return callback_ip
     return str(node.get("address", "") or "").strip()
 
 
@@ -310,9 +307,6 @@ def _terminal_event_connect_host(event: Dict[str, Any], alias_map: Dict[str, str
         if alias and alias in alias_map:
             return alias_map[alias]
 
-    source_ip = str(event.get("source_ip", "") or "").strip()
-    if _is_usable_callback_ip(source_ip):
-        return source_ip
     return ""
 
 
@@ -372,7 +366,6 @@ def _test_terminal_targets(limit: int = 2000) -> list[Dict[str, Any]]:
         profiles = gather_profiles(
             node_name,
             str(node.get("address", "") or "").strip(),
-            str(node.get("callback_connect_ip", "") or node.get("callback_source_ip", "") or "").strip(),
             user=str(node.get("node_username", "") or "").strip(),
             key=str(node.get("certificate", "") or "").strip(),
         ) if node_name else []
@@ -382,15 +375,10 @@ def _test_terminal_targets(limit: int = 2000) -> list[Dict[str, Any]]:
             fallback_profile = next((profile for profile in profiles if profile.tailnet), None)
         if not node_address and fallback_profile:
             node_address = fallback_profile.address
-        callback_ip = str(node.get("callback_source_ip", "") or "").strip()
         if not node_name or not node_address:
             continue
         normalized_source = str(node.get("address_source", "") or "inventory").strip() or "inventory"
-        if callback_ip and node_address == callback_ip and _is_usable_callback_ip(callback_ip):
-            source = "source_ip"
-        elif normalized_source == "callback":
-            source = "source_ip"
-        elif fallback_profile and node_address == fallback_profile.address:
+        if fallback_profile and node_address == fallback_profile.address:
             source = fallback_profile.source
         else:
             source = normalized_source
@@ -423,8 +411,9 @@ def _test_terminal_targets(limit: int = 2000) -> list[Dict[str, Any]]:
             continue
         hostname = str(event.get("hostname", "") or "").strip()
         fqdn = str(event.get("fqdn", "") or "").strip()
-        source_ip = str(event.get("source_ip", "") or "").strip()
         resolved_connect = _terminal_event_connect_host(event, alias_map)
+        if not resolved_connect:
+            continue
 
         _append_terminal_target(
             targets,
@@ -442,15 +431,6 @@ def _test_terminal_targets(limit: int = 2000) -> list[Dict[str, Any]]:
             event=event,
             connect_host=resolved_connect or fqdn,
         )
-        _append_terminal_target(
-            targets,
-            seen,
-            host=source_ip,
-            source="source_ip",
-            event=event,
-            connect_host=source_ip,
-        )
-
     return targets
 
 

@@ -32,7 +32,6 @@ def register_connection_profile_routes(app: Any) -> None:
         candidates = gather_profiles(
             name,
             str(node.get("address", "") or ""),
-            str(node.get("callback_connect_ip", "") or node.get("callback_source_ip", "") or ""),
             user=str(node.get("node_username", "") or ""),
             key=str(node.get("certificate", "") or ""),
         )

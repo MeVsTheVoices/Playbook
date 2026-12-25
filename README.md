@@ -184,7 +184,6 @@ Before committing deployment changes, install the
 | [inventory.yml](inventory.yml) · [site.yml](site.yml) | Device inventory and the main provisioning playbook. |
 | [compose.yaml](compose.yaml) · [compose.kubernetes.yaml](compose.kubernetes.yaml) | Portal runtime, plus the optional Kubernetes module and its kubeconfig mount. |
 | [charts/](charts/) | Helm charts: the portal itself, the flash helper, and the optional bundled Headlamp web UI. |
-| [tower-2-compose/](tower-2-compose/README.md) | Recovered, credential-free legacy Compose projects; separate from the portal. |
 
 ---
 

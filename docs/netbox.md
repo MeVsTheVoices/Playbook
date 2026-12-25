@@ -114,6 +114,10 @@ links from `NETBOX_PUBLIC_URL`. Playbook does not depend on NetBox to start: if
 NetBox is down, only the lookup reports that it cannot reach it. A
 `NETBOX_API_TOKEN` set in `.env` overrides the bootstrapped token file.
 
+The bundled NetBox image includes **Topology Views** (Plugins → Topology) and
+the existing QR-code plugin. Topology Views 5.0.3 is pinned for NetBox 4.7.8;
+it displays connections modeled with cables in NetBox.
+
 ### Where NetBox listens
 
 NetBox follows the portal's exposure. It binds to `CALLBACK_ADMIN_BIND`
@@ -150,6 +154,7 @@ export COMPOSE_FILE=$D/compose.yaml:$P/compose.kubernetes.yaml:$D/compose.netbox
 export PLAYBOOK_PROJECT_DIR=$P
 (cd "$D" && docker compose -f compose.yaml build callback-site)
 docker build -f "$D/deployments/netbox/sync.Dockerfile" -t playbook-netbox-sync "$D"
+docker compose --project-directory "$P" build netbox netbox-worker
 "$D/scripts/netbox.sh" init
 docker compose --project-directory "$P" up -d --no-build --wait --wait-timeout 1800
 docker compose --project-directory "$P" exec netbox /opt/netbox/netbox/manage.py createsuperuser
@@ -195,8 +200,14 @@ volumes:
 
 ### Upgrades
 
-The image tag is pinned (`NETBOX_IMAGE_TAG`). To upgrade, take a backup
-(below), set the new tag in `.env`, and run the same `up -d --wait` command;
+The bundled web/worker image is built from `NETBOX_BASE_IMAGE` (default
+`netboxcommunity/netbox:v4.7.8-5.1.2`) with plugin versions pinned in
+`deployments/netbox/topology.Dockerfile`; update those together to versions
+compatible with the NetBox release. `netbox-sync` still follows
+`NETBOX_IMAGE_TAG`. To upgrade, take a backup (below), build `netbox` and
+`netbox-worker` from the deploy checkout as above, then recreate them with
+`docker compose up -d --no-build --wait netbox netbox-worker` from the project
+directory with the NetBox overlay in `COMPOSE_FILE`.
 NetBox applies migrations on start. Follow NetBox's release notes and do not
 skip major versions.
 

@@ -80,28 +80,29 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertEqual(payload.get("config", {}).get("username"), "ops")
         self.assertEqual(payload.get("image_summary", {}).get("total_records"), 2)
 
-    def test_nodes_summary_prefers_callback_ip_over_placeholder_inventory_address(self) -> None:
-        self.client.post(
-            "/api/cloud-init/callback",
-            json={
-                "hostname": "rpi5-01",
-                "profile": "pi5",
-                "stage": "phone_home",
-            },
-            headers={
-                "X-Forwarded-For": "198.51.100.45",
-            },
-        )
-
-        summary = self.client.get("/api/nodes/summary")
+    def test_nodes_summary_keeps_callback_ip_as_unverified_telemetry(self) -> None:
+        with patch_in("_inventory_nodes", return_value=[]):
+            self.client.post(
+                "/api/cloud-init/callback",
+                json={
+                    "hostname": "callback-only-node",
+                    "profile": "pi5",
+                    "stage": "phone_home",
+                },
+                headers={
+                    "X-Forwarded-For": "198.51.100.45",
+                },
+            )
+            summary = self.client.get("/api/nodes/summary")
         self.assertEqual(summary.status_code, 200)
         payload = summary.get_json()
         self.assertTrue(payload["ok"])
         nodes = payload.get("nodes", [])
-        match = [n for n in nodes if n.get("name") == "rpi5-01"]
+        match = [n for n in nodes if n.get("name") == "callback-only-node"]
         self.assertTrue(match)
-        self.assertEqual(match[0].get("address"), "198.51.100.45")
-        self.assertEqual(match[0].get("address_source"), "callback")
+        self.assertEqual(match[0].get("address"), "")
+        self.assertEqual(match[0].get("address_source"), "unverified callback")
+        self.assertEqual(match[0].get("callback_source_ip"), "198.51.100.45")
         self.assertTrue(match[0].get("last_callback"))
 
     def test_node_ops_table_resyncs_with_the_back_end_on_every_monitor_refresh(self) -> None:
@@ -290,7 +291,7 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertEqual(view[0].get("name"), "node-from-state")
         self.assertEqual(view[0].get("group"), "provisioned")
 
-    def test_node_ops_inventory_view_includes_callback_only_nodes(self) -> None:
+    def test_node_ops_inventory_view_includes_callback_only_nodes_without_trusting_their_address(self) -> None:
         with patch_in("_inventory_nodes",
             return_value=[],
         ), patch_in("_latest_callback_details_by_host",
@@ -309,10 +310,11 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertEqual(len(view), 1)
         self.assertEqual(view[0].get("name"), "fresh-callback-01")
         self.assertEqual(view[0].get("group"), "rpi5_active")
-        self.assertEqual(view[0].get("address"), "192.168.174.88")
-        self.assertEqual(view[0].get("address_source"), "callback")
+        self.assertEqual(view[0].get("address"), "")
+        self.assertEqual(view[0].get("address_source"), "unverified callback")
+        self.assertEqual(view[0].get("callback_source_ip"), "192.168.174.88")
 
-    def test_node_ops_inventory_view_preserves_callback_address_source(self) -> None:
+    def test_node_ops_inventory_view_marks_callback_address_unverified(self) -> None:
         with patch_in("_inventory_nodes",
             return_value=[],
         ), patch_in("_latest_callback_details_by_host",
@@ -329,9 +331,10 @@ class NodeInventoryTests(BaseCallbackSiteTest):
             view = services.node_inventory._node_ops_inventory_view()
 
         self.assertEqual(len(view), 1)
-        self.assertEqual(view[0].get("address_source"), "callback")
+        self.assertEqual(view[0].get("address"), "")
+        self.assertEqual(view[0].get("address_source"), "unverified callback")
 
-    def test_node_ops_inventory_view_uses_connectable_callback_ip_from_history(self) -> None:
+    def test_node_ops_inventory_view_keeps_callback_history_separate_from_trusted_address(self) -> None:
         with patch_in("_inventory_nodes",
             return_value=[],
         ), patch_in("_latest_callback_details_by_host",
@@ -352,8 +355,37 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertEqual(len(view), 1)
         self.assertEqual(view[0].get("callback_source_ip"), "10.255.45.207")
         self.assertEqual(view[0].get("callback_connect_ip"), "192.168.174.88")
-        self.assertEqual(view[0].get("address"), "192.168.174.88")
-        self.assertEqual(view[0].get("address_source"), "callback")
+        self.assertEqual(view[0].get("address"), "")
+        self.assertEqual(view[0].get("address_source"), "unverified callback")
+
+    def test_callback_cannot_replace_a_configured_inventory_address(self) -> None:
+        with patch_in("_inventory_nodes", return_value=[
+            {"name": "known-node", "group": "rpi5_active", "address": "192.0.2.10"},
+        ]), patch_in("_latest_callback_details_by_host", return_value={
+            "known-node": {"source_ip": "203.0.113.99", "source_ips": ["203.0.113.99"]},
+        }), patch_in("_load_node_provisioning", return_value={
+            "node_configs": {}, "node_inputs": {}, "results": {}, "manual_nodes": {},
+        }):
+            node = services.node_inventory._node_ops_inventory_view()[0]
+
+        self.assertEqual(node["address"], "192.0.2.10")
+        self.assertEqual(node["address_source"], "inventory")
+        self.assertEqual(node["callback_source_ip"], "203.0.113.99")
+
+    def test_inventory_hostname_is_used_when_ansible_host_is_omitted(self) -> None:
+        inventory = {
+            "_meta": {"hostvars": {"node-a": {}}},
+            "rpi5_active": {"hosts": ["node-a"]},
+        }
+        with patch.object(
+            services.node_inventory.subprocess,
+            "run",
+            return_value=SimpleNamespace(stdout=json.dumps(inventory)),
+        ):
+            nodes = services.node_inventory._inventory_nodes()
+
+        node = next(node for node in nodes if node["name"] == "node-a")
+        self.assertEqual(node["address"], "node-a")
 
     def test_preferred_connect_ip_from_history_falls_back_to_usable_private_ip(self) -> None:
         selected = services.network._preferred_connect_ip_from_history(
@@ -368,8 +400,8 @@ class NodeInventoryTests(BaseCallbackSiteTest):
                 {
                     "name": "node-live-01",
                     "group": "rpi5_active",
-                    "address": "203.0.113.21",
-                    "address_source": "callback",
+                    "address": "192.0.2.31",
+                    "address_source": "inventory",
                     "last_callback": "2026-06-29T00:00:00+00:00",
                 }
             ],
@@ -377,8 +409,8 @@ class NodeInventoryTests(BaseCallbackSiteTest):
             "select_profile",
             return_value=SimpleNamespace(
                 id="custom-route",
-                address="203.0.113.21",
-                source="callback",
+                address="192.0.2.31",
+                source="inventory",
                 port=2222,
             ),
         ), patch_in(
@@ -392,35 +424,57 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertTrue(payload["ok"])
         statuses = payload.get("statuses", [])
         self.assertEqual(len(statuses), 1)
-        self.assertEqual(statuses[0].get("address"), "203.0.113.21")
-        self.assertEqual(statuses[0].get("address_source"), "callback")
+        self.assertEqual(statuses[0].get("address"), "192.0.2.31")
+        self.assertEqual(statuses[0].get("address_source"), "inventory")
         self.assertEqual(statuses[0].get("last_callback"), "2026-06-29T00:00:00+00:00")
         self.assertEqual(statuses[0].get("probe"), "tcp")
-        ping_status.assert_called_once_with("203.0.113.21", 2222)
+        ping_status.assert_called_once_with("192.0.2.31", 2222)
+
+    def test_nodes_monitor_skips_callback_only_nodes_without_a_verified_target(self) -> None:
+        with patch_in("_node_ops_inventory_view", ["routes.nodes"], return_value=[
+            {
+                "name": "callback-only-node",
+                "group": "rpi5_active",
+                "address": "",
+                "address_source": "unverified callback",
+            },
+        ]), patch_in("gather_profiles", ["routes.nodes"], return_value=[]), patch_in(
+            "select_profile", ["routes.nodes"], return_value=None,
+        ), patch_in("_ping_status", ["routes.nodes"]) as ping_status:
+            monitor = self.client.post("/api/nodes/monitor", json={"send_webhook": False})
+
+        self.assertEqual(monitor.status_code, 200)
+        status = monitor.get_json()["statuses"][0]
+        self.assertEqual(status["connect_target"], "")
+        self.assertIsNone(status["reachable"])
+        self.assertIn("No verified node address", status["error"])
+        ping_status.assert_not_called()
 
     def test_nodes_summary_matches_callback_aliases(self) -> None:
-        self.client.post(
-            "/api/cloud-init/callback",
-            json={
-                "hostname": "rpi5-02.lab.local",
-                "fqdn": "rpi5-02.lab.local",
-                "profile": "pi5",
-                "stage": "phone_home",
-            },
-            headers={
-                "X-Forwarded-For": "198.51.100.52",
-            },
-        )
+        with patch_in("_inventory_nodes", return_value=[]):
+            self.client.post(
+                "/api/cloud-init/callback",
+                json={
+                    "hostname": "rpi5-02.lab.local",
+                    "fqdn": "rpi5-02.lab.local",
+                    "profile": "pi5",
+                    "stage": "phone_home",
+                },
+                headers={
+                    "X-Forwarded-For": "198.51.100.52",
+                },
+            )
 
-        summary = self.client.get("/api/nodes/summary")
+            summary = self.client.get("/api/nodes/summary")
         self.assertEqual(summary.status_code, 200)
         payload = summary.get_json()
         self.assertTrue(payload["ok"])
         nodes = payload.get("nodes", [])
         match = [n for n in nodes if n.get("name") == "rpi5-02"]
         self.assertTrue(match)
-        self.assertEqual(match[0].get("address"), "198.51.100.52")
-        self.assertEqual(match[0].get("address_source"), "callback")
+        self.assertEqual(match[0].get("address"), "")
+        self.assertEqual(match[0].get("address_source"), "unverified callback")
+        self.assertEqual(match[0].get("callback_source_ip"), "198.51.100.52")
 
     def test_nodes_summary_includes_latest_callback_metadata(self) -> None:
         callback = self.client.post(
@@ -501,27 +555,27 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertEqual(details["node-01"]["source_ips"], ["10.255.45.243", "192.168.174.100"])
 
     def test_nodes_monitor_surfaces_callback_last_seen(self) -> None:
-        self.client.post(
-            "/api/cloud-init/callback",
-            json={
-                "hostname": "rpi5-02.lab.local",
-                "fqdn": "rpi5-02.lab.local",
-                "profile": "pi5",
-                "stage": "phone_home",
-            },
-            headers={
-                "X-Forwarded-For": "198.51.100.52",
-            },
-        )
-
-        monitor = self.client.post("/api/nodes/monitor", json={"send_webhook": False})
+        with patch_in("_inventory_nodes", return_value=[]):
+            self.client.post(
+                "/api/cloud-init/callback",
+                json={
+                    "hostname": "callback-only-node-02.lab.local",
+                    "fqdn": "callback-only-node-02.lab.local",
+                    "profile": "pi5",
+                    "stage": "phone_home",
+                },
+                headers={
+                    "X-Forwarded-For": "198.51.100.52",
+                },
+            )
+            monitor = self.client.post("/api/nodes/monitor", json={"send_webhook": False})
         self.assertEqual(monitor.status_code, 200)
         payload = monitor.get_json()
         self.assertTrue(payload["ok"])
         statuses = payload.get("statuses", [])
-        match = [n for n in statuses if n.get("name") == "rpi5-02"]
+        match = [n for n in statuses if n.get("name") == "callback-only-node-02"]
         self.assertTrue(match)
-        self.assertEqual(match[0].get("address_source"), "callback")
+        self.assertEqual(match[0].get("address_source"), "unverified callback")
         self.assertTrue(match[0].get("last_callback"))
 
     def test_stale_prune_is_retired(self) -> None:
@@ -668,26 +722,24 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         self.assertNotIn("stale-node-01", {row.get("hostname") for row in events})
         from services.terminal_checks import _test_terminal_targets
         self.assertNotIn("stale-node-01", {row.get("hostname") for row in _test_terminal_targets()})
-        from services.node_views import _trigger_initial_callback_closer
-        self.assertEqual(_trigger_initial_callback_closer({"hostname": "stale-node-01", "profile": "pi5"}), "")
         restore = self.client.put("/api/nodes/stale-node-01/archive", json={"archived": False})
         self.assertEqual(restore.status_code, 200)
         self.assertIn("stale-node-01", {row.get("name") for row in self.client.get("/api/nodes/summary").get_json()["nodes"]})
 
-    def test_preferred_node_connect_target_avoids_transit_inventory_when_callback_is_usable(self) -> None:
+    def test_preferred_node_connect_target_ignores_unverified_callback_ip(self) -> None:
         target, source = services.network._preferred_node_connect_target(
             "node-01",
             "10.255.45.243",
             "192.168.2.20",
         )
-        self.assertEqual(target, "192.168.2.20")
-        self.assertEqual(source, "callback")
+        self.assertNotEqual(target, "192.168.2.20")
+        self.assertNotEqual(source, "callback")
 
     def test_preferred_node_connect_target_prefers_tailscale_over_lan(self) -> None:
         target, source = services.network._preferred_node_connect_target("node-01", "100.70.1.5", "192.168.174.88")
         self.assertEqual((target, source), ("100.70.1.5", "inventory"))
         target, source = services.network._preferred_node_connect_target("node-01", "192.168.2.99", "100.70.1.6")
-        self.assertEqual((target, source), ("100.70.1.6", "callback"))
+        self.assertEqual((target, source), ("192.168.2.99", "inventory"))
         self.assertTrue(services.network._is_usable_callback_ip("100.70.1.5"))
 
     def test_preferred_node_connect_target_uses_recent_callback_over_inventory(self) -> None:
@@ -696,8 +748,8 @@ class NodeInventoryTests(BaseCallbackSiteTest):
             "192.168.2.99",
             "192.168.2.20",
         )
-        self.assertEqual(target, "192.168.2.20")
-        self.assertEqual(source, "callback")
+        self.assertEqual(target, "192.168.2.99")
+        self.assertEqual(source, "inventory")
 
     def test_preferred_node_connect_target_prefers_inventory_when_callback_not_usable(self) -> None:
         target, source = services.network._preferred_node_connect_target(

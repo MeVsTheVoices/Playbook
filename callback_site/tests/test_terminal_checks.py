@@ -217,7 +217,7 @@ class TerminalCheckTests(BaseCallbackSiteTest):
         self.assertIn("/proc/partitions", command)
         self.assertIn("df -h", command)
 
-    def test_test_terminal_targets_include_callback_hosts(self) -> None:
+    def test_test_terminal_targets_exclude_unverified_callback_hosts(self) -> None:
         self.client.post(
             "/api/cloud-init/events/clear",
             json={},
@@ -241,9 +241,9 @@ class TerminalCheckTests(BaseCallbackSiteTest):
         self.assertTrue(payload["ok"])
         targets = payload.get("targets") or []
         hosts = [t.get("host") for t in targets]
-        self.assertIn("rpi5-target-01", hosts)
-        self.assertIn("rpi5-target-01.lab.local", hosts)
-        self.assertIn("198.51.100.78", hosts)
+        self.assertNotIn("rpi5-target-01", hosts)
+        self.assertNotIn("rpi5-target-01.lab.local", hosts)
+        self.assertNotIn("198.51.100.78", hosts)
 
     def test_test_terminal_targets_hostname_alias_points_to_connect_host(self) -> None:
         self.client.post(
@@ -278,11 +278,9 @@ class TerminalCheckTests(BaseCallbackSiteTest):
         targets = payload.get("targets") or []
         alias_target = next((t for t in targets if t.get("host") == "he-test-node-1-aug-7"), None)
         self.assertIsNotNone(alias_target)
-        self.assertEqual(alias_target.get("connect_host"), "192.168.174.199")
+        self.assertEqual(alias_target.get("connect_host"), "10.255.45.84")
 
-        ip_target = next((t for t in targets if t.get("host") == "192.168.174.199"), None)
-        self.assertIsNotNone(ip_target)
-        self.assertEqual(ip_target.get("source"), "source_ip")
+        self.assertFalse(any(t.get("host") == "192.168.174.199" for t in targets))
 
     def test_test_terminal_targets_include_manual_nodes_from_node_ops_inventory(self) -> None:
         self.client.post(
@@ -453,7 +451,7 @@ check([...checkIdEl.querySelectorAll("optgroup")].filter(group => group.label ==
         ssh_calls = [c for c in run_mock.call_args_list if c.args and str(c.args[0][0]).startswith("ssh")]
         self.assertEqual(ssh_calls, [])
 
-    def test_test_terminal_start_resolves_hostname_to_callback_ip(self) -> None:
+    def test_test_terminal_start_does_not_replace_configured_target_with_callback_ip(self) -> None:
         create_key = self.client.post(
             "/api/ssh/generate",
             json={"key_name": "rack-bootstrap-ed25519", "comment": "test", "mode": "generate"},
@@ -503,14 +501,15 @@ check([...checkIdEl.querySelectorAll("optgroup")].filter(group => group.label ==
             self.assertIsNotNone(job)
             command = list(job.get("command") or []) if job else []
             self.assertTrue(command)
-            self.assertIn("jdizzle@192.168.174.199", command)
+            self.assertIn("jdizzle@10.255.45.243", command)
+            self.assertNotIn("jdizzle@192.168.174.199", command)
             self.assertEqual(job.get("requested_host"), "he-test-node-1-aug-7")
-            self.assertEqual(job.get("resolved_host"), "192.168.174.199")
+            self.assertEqual(job.get("resolved_host"), "10.255.45.243")
 
         with services.terminal_checks.TEST_TERMINAL_LOCK:
             services.terminal_checks.TEST_TERMINAL_JOBS.pop(job_id, None)
 
-    def test_test_terminal_start_resolves_fqdn_to_callback_ip(self) -> None:
+    def test_test_terminal_start_keeps_user_supplied_fqdn_for_callback_only_node(self) -> None:
         create_key = self.client.post(
             "/api/ssh/generate",
             json={"key_name": "rack-bootstrap-ed25519", "comment": "test", "mode": "generate"},
@@ -550,9 +549,10 @@ check([...checkIdEl.querySelectorAll("optgroup")].filter(group => group.label ==
             job = services.terminal_checks.TEST_TERMINAL_JOBS.get(job_id)
             self.assertIsNotNone(job)
             command = list(job.get("command") or []) if job else []
-            self.assertIn("jdizzle@192.168.174.210", command)
+            self.assertIn("jdizzle@he-test-node-2.lab.local", command)
+            self.assertNotIn("jdizzle@192.168.174.210", command)
             self.assertEqual(job.get("requested_host"), "he-test-node-2.lab.local")
-            self.assertEqual(job.get("resolved_host"), "192.168.174.210")
+            self.assertEqual(job.get("resolved_host"), "he-test-node-2.lab.local")
             services.terminal_checks.TEST_TERMINAL_JOBS.pop(job_id, None)
 
     def test_test_terminal_start_prefers_inventory_when_callback_ip_not_usable(self) -> None:
@@ -725,11 +725,4 @@ check([...checkIdEl.querySelectorAll("optgroup")].filter(group => group.label ==
         self.assertTrue(payload["ok"])
         targets = payload.get("targets", [])
         hosts = [item.get("host") for item in targets]
-        self.assertIn("192.168.174.199", hosts)
-
-        ip_target = next((item for item in targets if item.get("host") == "192.168.174.199"), None)
-        self.assertIsNotNone(ip_target)
-        self.assertEqual(ip_target.get("source"), "source_ip")
-        self.assertEqual(ip_target.get("hostname"), "testlab-3")
-        self.assertTrue(bool(ip_target.get("usable_callback_ip")))
-        self.assertEqual(ip_target.get("label_hint"), "testlab-3")
+        self.assertNotIn("192.168.174.199", hosts)

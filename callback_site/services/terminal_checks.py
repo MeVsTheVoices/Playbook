@@ -46,7 +46,10 @@ TERMINAL_CHECKS: Dict[str, Dict[str, Any]] = {
         "label": "Service Baseline",
         "category": "System",
         "description": "Quick system health and networking status",
-        "command": "systemctl is-system-running || true; systemctl --failed --no-legend || true; ip -brief address",
+        "command": (
+            "systemctl is-system-running || true; systemctl --failed --no-legend || true; ip -brief address; "
+            'printf "\\n=== temporary-ipv6 ===\\n"; ip -6 -brief address show temporary 2>/dev/null || true'
+        ),
     },
     "boot_log": {
         "label": "Boot Log",
@@ -85,6 +88,7 @@ TERMINAL_CHECKS: Dict[str, Dict[str, Any]] = {
             'printf "\\n=== memory ===\\n"; grep "^MemTotal" /proc/meminfo || true; '
             'printf "\\n=== cloud-init ===\\n"; cloud-init status --long || cloud-init status || true; '
             'printf "\\n=== network ===\\n"; ip -brief address || true; ip -brief link || true; ip route || true; '
+            'printf "\\n=== temporary-ipv6 ===\\n"; ip -6 -brief address show temporary 2>/dev/null || true; '
             'printf "\\n=== storage ===\\n"; lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,MODEL || true; df -h || true; '
             'printf "\\n=== disks ===\\n"; lsblk -d -n -P -o NAME,TYPE,SIZE,MODEL,SERIAL,TRAN || true; '
             'printf "\\n=== services ===\\n"; systemctl is-active ssh || true; systemctl is-active cloud-init-local cloud-init cloud-config cloud-final k3s || true; '

@@ -38,7 +38,7 @@ MemTotal:        4079576 kB
 
 === network ===
 lo               UNKNOWN        127.0.0.1/8 ::1/128
-eth0             UP             192.0.2.10/24 metric 100 fe80::1/64 2001:db8::10/64
+eth0             UP             192.0.2.10/24 metric 100 2001:db8::5ee:1/64 fe80::1/64 2001:db8::10/64
 wlan0            DOWN
 tailscale0       UNKNOWN        100.64.0.10/32
 cni0             UP             10.42.2.1/24
@@ -48,6 +48,9 @@ lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP>
 eth0             UP             02:00:00:00:00:10 <BROADCAST,MULTICAST,UP,LOWER_UP>
 wlan0            DOWN           02:00:00:00:00:11 <NO-CARRIER,BROADCAST,MULTICAST,UP>
 default via 192.0.2.1 dev eth0 proto dhcp src 192.0.2.10 metric 100
+
+=== temporary-ipv6 ===
+eth0             UP             2001:db8::5ee:1/64
 
 === disks ===
 NAME="loop0" TYPE="loop" SIZE="38.7M" MODEL="" SERIAL="" TRAN=""

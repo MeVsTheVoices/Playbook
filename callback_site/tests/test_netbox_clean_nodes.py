@@ -64,6 +64,15 @@ class NetBoxCleanNodesTests(unittest.TestCase):
         self.assertEqual([i["name"] for i in b["interfaces"]], ["eth0"])
         self.assertEqual((router["primary"], router["os"], router["rack"]), ("192.0.2.1/24", "OpenWrt", ""))
 
+    def test_without_tailnet_status_reported_addresses_stay_and_unjoined_tailscale_goes(self):
+        tail = {"name": "tailscale0", "up": True, "mac": "", "addresses": ["100.64.0.9/32"]}
+        unjoined = {"name": "tailscale0", "up": False, "mac": "", "addresses": []}
+        eth = {"name": "eth0", "up": True, "mac": "", "addresses": ["192.0.2.5/24"]}
+        cleaned = self.run_clean([node("lab-rack-a", "2026-01-01", [dict(tail), dict(eth)]),
+                                  node("lab-rack-b", "2026-01-01", [dict(unjoined), dict(eth)])], None)
+        self.assertEqual(cleaned["lab-rack-a"]["interfaces"][0]["addresses"], ["100.64.0.9/32"])
+        self.assertEqual([i["name"] for i in cleaned["lab-rack-b"]["interfaces"]], ["eth0"])
+
 
 if __name__ == "__main__":
     unittest.main()

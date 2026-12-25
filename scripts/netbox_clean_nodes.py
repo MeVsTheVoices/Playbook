@@ -160,6 +160,10 @@ def clean_nodes(nodes, peers, note=note):
             elif had_tailscale:
                 node["status"] = "offline"
                 note(name, "offline: it used Tailscale but is no longer in the tailnet")
+        else:
+            # Without tailscale status, a tailscale0 with no address means the node never joined.
+            node["interfaces"] = [i for i in node["interfaces"]
+                                  if i["addresses"] or not i["name"].startswith("tailscale")]
 
         on_node = {str(ipaddress.ip_interface(a).ip): a for i in node["interfaces"] for a in i["addresses"]}
         address = node.get("address") or ""

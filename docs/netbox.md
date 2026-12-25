@@ -134,6 +134,26 @@ docker compose --project-directory "$P" exec netbox /opt/netbox/netbox/manage.py
 Keep that `COMPOSE_FILE` for later portal redeploys too, or the next `up`
 without the overlay will remove NetBox's containers (its volumes stay).
 
+> [!WARNING]
+> Never run `docker compose --project-directory "$P" up --build` here. The
+> build context `.` resolves to the project directory, so it builds the portal
+> from whatever that checkout holds (an older branch, uncommitted edits) and
+> silently deploys it instead of `main`. Always build in the deploy checkout
+> and start with `--no-build`.
+
+To redeploy the portal after a pull request merges, with the same exports:
+
+```sh
+git -C "$D" fetch origin && git -C "$D" checkout --detach origin/main
+(cd "$D" && docker compose -f compose.yaml build callback-site)
+docker compose --project-directory "$P" up -d --no-build --wait callback-site
+docker compose --project-directory "$P" exec callback-site \
+  ls /app/callback_site/services   # spot-check that new modules are present
+```
+
+Only the portal container is recreated; NetBox keeps running. Portal data
+lives in the `callback-site-data` volume and survives the rebuild.
+
 To rehearse next to a live portal, use another `COMPOSE_PROJECT_NAME`, other
 `CALLBACK_PORT`/`CALLBACK_ADMIN_PORT` values, and an extra override file that
 renames the portal's data volume. `compose.yaml` pins it to
@@ -345,8 +365,9 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   none (`--site NAME` to choose).
   A node goes into the NetBox rack named like its Playbook rack (Settings >
   Racks), created 19 inches wide unless you pass `--rack-width 10`; name the
-  Playbook rack exactly as the NetBox rack to reuse it. A device is only placed
-  in a rack when it is first created, so you can move or unrack it in NetBox.
+  Playbook rack exactly as the NetBox rack to reuse it (see [Racks](racks.md)).
+  A device is only placed in a rack when it is first created, so you can move
+  or unrack it in NetBox.
 
 Imported devices are tagged `Playbook`. The import adds to NetBox only;
 Playbook's own inventory is unchanged.

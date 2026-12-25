@@ -86,7 +86,7 @@ owners/mixins; avoid page-specific copies of the shell or controls.
   whose prefix its name starts with. `PUT /api/nodes/<name>/rack` with
   `{"rack": "<name>"}`, `""` (not racked) or `null` (match by prefix) changes
   one later. Assignments live in `racks.json` in the data directory; the first
-  rack is seeded from the old single rack name.
+  rack is seeded from the old single rack name. See [Racks](../docs/racks.md).
 
 - Settings groups Racks, Lab Identity, Image Catalog Health and Logging into compact,
   independently expandable controls. Under Node State & Maintenance, destructive

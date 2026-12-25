@@ -84,8 +84,10 @@ def role_for(group):
 
 def ip_labels(device, interface, host, dns_names):
     tailnet = any(ipaddress.ip_address(host) in t for t in TAILNET_RANGES)
-    return {"description": f"{device} {interface}" + (" (Tailscale)" if tailnet else ""),
-            "dns_name": dns_names.get(host, "")}
+    # A node has one MagicDNS name for all its tailnet addresses, including ones not in the snapshot.
+    names = set(dns_names.values())
+    dns_name = dns_names.get(host) or (names.pop() if tailnet and len(names) == 1 else "")
+    return {"description": f"{device} {interface}" + (" (Tailscale)" if tailnet else ""), "dns_name": dns_name}
 
 
 def import_node(node, site, tag):

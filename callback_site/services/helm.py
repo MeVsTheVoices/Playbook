@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import logging
@@ -27,10 +26,13 @@ logger = logging.getLogger(__name__)
 CONFIG_FILE = APPDATA_DIR / "helm_configurations.json"
 BUNDLED_CHARTS = {
     name: Path(__file__).resolve().parents[2] / "charts" / name
-    for name in ("dockerbot", "headlamp")
+    for name in ("headlamp",)
+}
+RETIRED = {
+    "servarr": "This Servarr configuration is retired; manage the deployment in its new repository. No cluster resources were changed.",
+    "dockerbot": "The Dockerbot chart was removed from Playbook; this configuration is kept for reference only. No cluster resources were changed.",
 }
 BUNDLED = [
-    {"id": "dockerbot", "name": "Dockerbot (Red Discord Bot)"},
     {"id": "headlamp", "name": "Headlamp (Kubernetes web UI)"},
 ]
 LOCK = threading.Lock()
@@ -233,8 +235,9 @@ def _find(records: list[dict[str, Any]], record_id: str) -> dict[str, Any]:
 
 
 def _require_active(record: dict[str, Any]) -> None:
-    if record.get("bundled") == "servarr":
-        raise ValueError("This Servarr configuration is retired; manage the deployment in its new repository. No cluster resources were changed.")
+    message = RETIRED.get(record.get("bundled"))
+    if message:
+        raise ValueError(message)
 
 
 def configurations() -> list[dict[str, Any]]:
@@ -383,48 +386,6 @@ def _helm_connection() -> list[str]:
     if path.is_file():
         return ["--kubeconfig", str(path)]
     raise RuntimeError("No Kubernetes credentials configured. Connect a cluster before deploying.")
-
-
-def set_dockerbot_token(record_id: str, payload: dict[str, Any]) -> None:
-    token = payload.get("token")
-    if not isinstance(token, str) or not 1 <= len(token) <= 512 or not re.fullmatch(r"[!-~]+", token):
-        raise ValueError("Enter a non-empty bot token without whitespace.")
-    if payload.get("confirm") is not True:
-        raise ValueError("Writing a Kubernetes Secret requires explicit confirmation.")
-    with LOCK:
-        record = _find(_load(), record_id)
-        _require_active(record)
-        if payload.get("revision") != record["revision"]:
-            raise ValueError("This configuration changed. Reopen it before continuing.")
-        is_dockerbot = record.get("bundled") == "dockerbot" or (
-            str(record.get("repository") or "").lower() == "https://github.com/mevsthevoices/playbook"
-            and record.get("chart_path") == "charts/dockerbot"
-        )
-        if not is_dockerbot:
-            raise ValueError("Token setup is only available for the Playbook Dockerbot chart.")
-        values = yaml.safe_load(_values(record["values"])) or {}
-        bot = values.get("bot")
-        if not isinstance(bot, dict):
-            raise ValueError("Set bot.existingSecret and bot.tokenKey in the saved values.")
-        name, key = bot.get("existingSecret"), bot.get("tokenKey")
-        if not isinstance(name, str) or len(name) > 253 or not re.fullmatch(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?", name) or ".." in name:
-            raise ValueError("bot.existingSecret must be a valid Kubernetes Secret name.")
-        if not isinstance(key, str) or len(key) > 253 or not re.fullmatch(r"[-._a-zA-Z0-9]+", key):
-            raise ValueError("bot.tokenKey must be a valid Kubernetes Secret key.")
-        manifest = {
-            "apiVersion": "v1", "kind": "Secret",
-            "metadata": {"name": name, "namespace": record["namespace"]},
-            "type": "Opaque", "data": {key: base64.b64encode(token.encode()).decode()},
-        }
-        manager = "playbook-dockerbot-" + hashlib.sha256(key.encode()).hexdigest()[:12]
-        kubectl = ["kubectl"] if shutil.which("kubectl") else ["k3s", "kubectl"]
-        args = [*kubectl, *_helm_connection(), "apply", "--server-side", f"--field-manager={manager}", "-f", "-", "-o", "name"]
-        try:
-            result = subprocess.run(args, input=json.dumps(manifest), capture_output=True, text=True, timeout=30, check=False)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RuntimeError("Could not submit the Secret to Kubernetes. Check the cluster connection.") from exc
-        if result.returncode:
-            raise RuntimeError("Kubernetes rejected the Secret. Check namespace, permissions, and field ownership; no token was saved by Playbook.")
 
 
 def release_status(record_id: str, revision: Any) -> dict[str, Any]:

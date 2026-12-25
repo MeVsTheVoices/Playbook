@@ -1266,10 +1266,9 @@ the current Helm status rather than relying on the last submission record.
 Image tags may still be mutable, and refreshed chart versions can change
 resources or storage; back up data and review carefully.
 
-The bundled Dockerbot chart is distributed with Playbook and imported as a
-content-verified snapshot, so saved configurations remain reproducible across
-Playbook upgrades. Its short setup guide covers Discord application, token,
-intent and invite setup. Imported charts show `PLAYBOOK_GUIDE.md` or, if absent,
+Bundled charts are distributed with Playbook and imported as
+content-verified snapshots, so saved configurations remain reproducible across
+Playbook upgrades. Imported charts show `PLAYBOOK_GUIDE.md` or, if absent,
 their `README.md` as untrusted plain text; charts without either show a notice.
 Reimport an older configuration to pick up a guide.
 
@@ -1283,19 +1282,9 @@ access. Headlamp settings are nested under `headlamp:` in the values editor.
 Login tokens must not be stored in Helm values. This is separate from Playbook's
 Kubernetes page and replaces the archived upstream Kubernetes Dashboard.
 
-Servarr is no longer managed here. Existing saved Servarr configurations remain
-visible but cannot be edited or deployed; removing this integration does not
-change cluster resources or data.
-
-For Dockerbot, save the target namespace and values, create that namespace,
-then use **Create / update Secret** to submit the token directly to the cluster.
-The dashboard does not store it in its configuration or Helm values; Kubernetes
-Secret access and encryption are governed by the cluster. Use HTTPS on a
-trusted connection, and restart an existing bot pod after rotation. Kubernetes
-server-side apply may reject the update if another field manager owns the token
-key; resolve ownership deliberately rather than forcing it.
-Leave **Tailscale workload exposure** set to **Off**: Dockerbot connects
-outbound to Discord and its chart does not render a Service.
+Servarr and Dockerbot are no longer managed here. Existing saved Servarr or
+Dockerbot configurations remain visible but cannot be edited or deployed;
+removing these integrations does not change cluster resources or data.
 
 An optional **Tailscale workload exposure** section uses an installed, ready
 operator. Save and preview with exposure Off to find a rendered Service name,

@@ -122,6 +122,14 @@ class TerminalFactsTests(BaseCallbackSiteTest):
         self.assertEqual(terminal_facts.record({**disks, "requested_host": "192.0.2.21"}, NODES), "node-b")
         self.assertEqual(sorted(terminal_facts.load()), ["node-b"])
 
+    def test_addresses_seen_on_a_node_identify_it_later(self) -> None:
+        terminal_facts.record({"check_id": "remote_inventory", "stdout": REMOTE_INVENTORY}, NODES)
+        disks = {"check_id": "block_devices", "stdout": '=== disks ===\nNAME="sdb" TYPE="disk" SIZE="1T" MODEL="X" SERIAL="Y" TRAN="usb"\n'}
+        # The tailnet address is not in Node Ops, but node-a reported it on tailscale0.
+        self.assertEqual(terminal_facts.record({**disks, "requested_host": "100.64.0.10"}, NODES), "node-a")
+        self.assertEqual(terminal_facts.for_node("node-a")["facts"]["disks"][0]["name"], "sdb")
+        self.assertEqual(terminal_facts.record({**disks, "requested_host": "100.64.0.10"}, NODES[1:]), "")
+
     def test_finished_terminal_job_records_facts_before_completing(self) -> None:
         module = services.terminal_checks
         job_id = "facts-terminal-test"

@@ -194,6 +194,21 @@ def _node_for(facts: Dict[str, Any], requested: str, resolved: str, nodes: list[
         for node in nodes
         if hosts & {str(node.get(k) or "").strip() for k in ("address", "callback_connect_ip", "callback_source_ip")}
     } - {""}
+    if matches:
+        return matches.pop() if len(matches) == 1 else ""
+    return _node_seen_at(hosts, {str(node.get("name") or "").strip() for node in nodes} - {""})
+
+
+def _node_seen_at(hosts: set[str], names: set[str]) -> str:
+    """The one node whose collected interfaces carry the address, e.g. a tailnet IP Node Ops does not list."""
+    matches = set()
+    for entry in load().values():
+        if not isinstance(entry, dict) or entry.get("node") not in names:
+            continue
+        facts = entry.get("facts") if isinstance(entry.get("facts"), dict) else {}
+        for iface in facts.get("interfaces") or []:
+            if isinstance(iface, dict) and hosts & {str(a).split("/")[0] for a in iface.get("addresses") or []}:
+                matches.add(entry["node"])
     return matches.pop() if len(matches) == 1 else ""
 
 

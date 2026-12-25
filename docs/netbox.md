@@ -396,8 +396,9 @@ but they are not exported. The hostname is only used to choose the node.
 
 - **Which node.** The facts go to the node whose name the machine reports,
   otherwise to the node you targeted by name, otherwise to the only node with
-  that address. A host that matches no node, or more than one, stores
-  nothing.
+  that address in Node Ops, otherwise to the only node that earlier reported
+  it on an interface (so a tailnet IP works once Remote inventory has run).
+  A host that matches no node, or more than one, stores nothing.
 - **What is skipped.** Loopback, Kubernetes, CNI, Docker and veth interfaces,
   link-local addresses, iSCSI volumes, and placeholder serials such as
   `Default string` are skipped. The K3s join token is redacted before the

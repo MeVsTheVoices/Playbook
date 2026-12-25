@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List
 
-from flask import Blueprint, redirect, render_template
+from flask import Blueprint, current_app, redirect, render_template
 
 from k3s_lightweight import INGRESS_CHOICES as K3S_INGRESS_CHOICES
 from k3s_lightweight import INGRESS_DEFAULT as K3S_INGRESS_DEFAULT
@@ -19,7 +19,8 @@ from services.k3s_config import _default_k3s_config, _local_k3s_version
 from services.network import _default_callback_url
 from services.sd_profiles import _load_sd_option_profiles
 from services.sd_prepare import _redact_sd_secret_options
-from services.settings import _load_app_settings, _tailscale_policy_defaults
+from services.racks import rack_registry
+from services.settings import _tailscale_policy_defaults
 from network_toolkit import BOOT_INPUT_SPECS as TOOLKIT_SPECS
 from playbook_server import BOOT_INPUT_SPECS as SERVER_SPECS
 
@@ -30,7 +31,12 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
     @pages.get("/")
     def index() -> str:
         events = active_nodes(_read_events(limit=200))
-        rack_name = _load_app_settings().get("rack_name", "homelab")
+        try:
+            racks = rack_registry()
+        except RuntimeError as exc:
+            current_app.logger.error("Rack registry unreadable: %s", exc)
+            racks = {"racks": [], "default": ""}
+        default_rack = next((rack for rack in racks["racks"] if rack["name"] == racks["default"]), None)
         option_profiles = _load_sd_option_profiles()
         option_profiles = {name: {**profile, "options": _redact_sd_secret_options(profile.get("options"))} for name, profile in option_profiles.items()}
         image_catalog = catalog_entries_for_ui()
@@ -39,7 +45,9 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
             events=events,
             image_history=_read_image_history(limit=150),
             image_summary=_image_state_summary(),
-            hostname_prefix=f"{rack_name}-",
+            hostname_prefix=default_rack["hostname_prefix"] if default_rack else "",
+            racks=racks["racks"],
+            default_rack=racks["default"],
             sd_option_profiles=option_profiles,
             devices=[],
             callback_url_default=_default_callback_url(),

@@ -343,8 +343,9 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   exists elsewhere is left alone and reported.
 - **Placement.** New nodes go into your only site, or `Home` when there is
   none (`--site NAME` to choose).
-  Names like `<prefix>-<word>-rack-<node>` go into a `<Word> rack`, created
-  19 inches wide unless you pass `--rack-width 10`. A device is only placed
+  A node goes into the NetBox rack named like its Playbook rack (Settings >
+  Racks), created 19 inches wide unless you pass `--rack-width 10`; name the
+  Playbook rack exactly as the NetBox rack to reuse it. A device is only placed
   in a rack when it is first created, so you can move or unrack it in NetBox.
 
 Imported devices are tagged `Playbook`. The import adds to NetBox only;

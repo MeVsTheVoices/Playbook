@@ -2,7 +2,7 @@
 
 Runs inside the portal container (read-only):
   docker exec -i playbook-callback-site-1 python - < scripts/netbox_export_nodes.py
-Only inventory facts are emitted: names, groups, models, serials, interfaces and addresses.
+Only inventory facts are emitted: names, groups, racks, models, serials, interfaces and addresses.
 """
 
 import glob
@@ -91,6 +91,7 @@ def main():
         nodes.append({
             "name": name,
             "group": entry.get("group") or "",
+            "rack": entry.get("rack") or "",
             "address": entry.get("address") or "",
             "model": str(lshw.get("product") or check.get("model") or "").strip().strip("\"'"),
             "vendor": str(lshw.get("vendor") or ""),

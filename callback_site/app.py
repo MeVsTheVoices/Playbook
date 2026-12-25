@@ -19,6 +19,7 @@ from routes.monitor import register_monitor_routes
 from routes.nodes import register_node_routes
 from routes.openwrt import register_openwrt_routes
 from routes.pages import register_page_routes
+from routes.racks import register_rack_routes
 from routes.sd import register_sd_routes
 from routes.settings import register_settings_routes
 from routes.ssh import register_ssh_routes
@@ -79,6 +80,7 @@ register_ssh_routes(app)
 register_test_terminal_routes(app)
 register_monitor_routes(app)
 register_node_routes(app)
+register_rack_routes(app)
 register_module_preset_routes(app)
 register_boot_log_routes(app)
 register_connection_profile_routes(app)

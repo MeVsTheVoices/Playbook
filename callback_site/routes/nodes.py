@@ -21,6 +21,7 @@ from services.node_storage import read_longhorn_disks
 from services.node_tailscale import read_node_tailscale
 from services.node_network import read_node_network
 from services.node_inventory import _node_group_options, _node_ops_inventory_view, _ping_status
+from services.racks import assign_node_rack, clear_node_racks, forget_node_rack, validate_rack_choice
 from services.node_runs import _apply_node_provisioning, _send_webhook, _telegraf_influx_dummy_check
 from services.node_state import (
     _effective_node_profiles,
@@ -215,6 +216,10 @@ def register_node_routes(app: Any) -> None:
         certificate = str(payload.get("certificate", "")).strip()
         if not certificate:
             return jsonify({"ok": False, "error": "certificate is required"}), 400
+        try:
+            rack = validate_rack_choice(payload.get("rack"))
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
 
         state = _load_node_provisioning()
         manual_nodes = state.setdefault("manual_nodes", {})
@@ -229,6 +234,8 @@ def register_node_routes(app: Any) -> None:
         }
         manual_nodes[node_name]["certificate"] = certificate
         _save_node_provisioning(state)
+        if "rack" in payload:
+            assign_node_rack(node_name, rack)
 
         redacted = dict(manual_nodes[node_name])
         redacted["password_set"] = bool(redacted.get("password"))
@@ -256,6 +263,7 @@ def register_node_routes(app: Any) -> None:
         node_inputs.pop(name, None)
         node_results.pop(name, None)
         _save_node_provisioning(state)
+        forget_node_rack(name)
         return jsonify({"ok": True, "node": name})
 
     @app.post("/api/nodes/node-configs")
@@ -512,4 +520,5 @@ def register_node_routes(app: Any) -> None:
             return jsonify({"ok": False, "error": "scope must be node_ops"}), 400
 
         reset_result = _reset_node_ops_settings()
+        reset_result["rack_assignments_cleared"] = clear_node_racks()
         return jsonify({"ok": True, "scope": scope, "reset": reset_result})

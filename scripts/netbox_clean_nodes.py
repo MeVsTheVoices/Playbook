@@ -12,7 +12,8 @@ Cleaning rules:
 - Replace reported Tailscale addresses with the tailnet's current ones, and set status:
   online in the tailnet -> active; offline, or gone from a tailnet it used to be in -> offline.
 - Choose the management address only from addresses on the node's interfaces.
-- Place "<prefix>-<word>-rack-<node>" names in a "<Word> rack".
+- Keep the rack the portal assigned (Settings > Racks). Exports from portals without racks
+  fall back to placing "<prefix>-<word>-rack-<node>" names in a "<Word> rack".
 """
 
 import ipaddress
@@ -106,8 +107,9 @@ def main():
         node["vendor"] = node.get("vendor") or vendor or ("Raspberry Pi" if model.startswith("Raspberry Pi") else "")
         node["os"] = clean_os(node.get("os") or "", node.get("group") or "")
         node["status"] = "active"
-        rack = re.search(r"(?:^|-)([a-z0-9]+)-rack-", name, re.I)
-        node["rack"] = f"{rack.group(1).capitalize()} rack" if rack else ""
+        if "rack" not in node:
+            rack = re.search(r"(?:^|-)([a-z0-9]+)-rack-", name, re.I)
+            node["rack"] = f"{rack.group(1).capitalize()} rack" if rack else ""
         for iface in node["interfaces"]:
             if not iface["mac"] and not iface["name"].startswith("tailscale"):
                 derived = next((m for m in map(eui64_mac, iface["addresses"]) if m), "")

@@ -114,17 +114,17 @@ async function clearImageCache(mode) {
 }
 
 async function loadRackSettings() {
-  rackStatus.textContent = "Loading rack settings...";
+  rackStatus.textContent = "Loading lab settings...";
   const res = await fetch("/api/settings");
   const data = await res.json();
   if (!res.ok || !data.ok) {
-    rackStatus.textContent = data.error || "Failed to load rack settings.";
+    rackStatus.textContent = data.error || "Failed to load lab settings.";
     return;
   }
   const rackName = (data.settings || {}).rack_name || "homelab";
   const verboseEnabled = Boolean(data.settings && data.settings.verbose_logging);
   rackNameInput.value = rackName;
-  rackStatus.textContent = `Current rack name: ${rackName}`;
+  rackStatus.textContent = `Current lab name: ${rackName}`;
   updateVerboseButtons(verboseEnabled);
   loggingStatus.textContent = verboseEnabled
     ? "Verbose logging is currently enabled."
@@ -347,9 +347,9 @@ async function refreshModuleSync() {
       events.length > 0 ? "ok" : "warn"
     ),
     renderModuleSyncCard(
-      "Rack Identity",
+      "Lab Identity",
       rackName,
-      "Used by ACL defaults and rack-aware presets",
+      "Names the lab in the Tailscale ACL planner",
       rackName ? "ok" : "warn"
     ),
   ];
@@ -365,11 +365,11 @@ async function refreshModuleSync() {
 async function saveRackSettings() {
   const rackName = rackNameInput.value.trim();
   if (!rackName) {
-    rackStatus.textContent = "Rack name cannot be empty.";
+    rackStatus.textContent = "Lab name cannot be empty.";
     return;
   }
 
-  rackStatus.textContent = "Saving rack name...";
+  rackStatus.textContent = "Saving lab name...";
   const res = await fetch("/api/settings", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -377,11 +377,11 @@ async function saveRackSettings() {
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
-    rackStatus.textContent = data.error || "Failed to save rack name.";
+    rackStatus.textContent = data.error || "Failed to save lab name.";
     return;
   }
   rackNameInput.value = (data.settings || {}).rack_name || rackName;
-  rackStatus.textContent = `Saved rack name: ${rackNameInput.value}`;
+  rackStatus.textContent = `Saved lab name: ${rackNameInput.value}`;
 }
 
 async function checkCatalogHealth() {

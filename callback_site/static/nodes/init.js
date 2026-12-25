@@ -53,6 +53,7 @@ refreshProfileSegments();
 refreshCertificates();
 
 refreshNodeGroups();
+refreshRacks();
 
 loadSummary().then(() => refreshMonitor(false));
 

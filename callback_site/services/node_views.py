@@ -17,6 +17,7 @@ from services.images import _read_image_history
 from services.node_inventory import _last_callback_by_host, _latest_hardware_by_host, _node_ops_inventory_view
 from services.provision_jobs import _start_node_provision_job
 from services.node_archive import active_nodes, active_node_mapping, archived_nodes, node_key
+from services.racks import with_racks
 from services.node_state import (
     _effective_node_profiles,
     _latest_node_cert,
@@ -265,6 +266,7 @@ def _single_source_of_truth_summary() -> Dict[str, Any]:
 
         normalized_nodes.append(node_record)
 
+    with_racks(normalized_nodes)
     hardware_nodes = sum(1 for node in monitor_nodes if isinstance(node, dict) and isinstance(node.get("hardware"), dict) and node.get("hardware", {}).get("received_at"))
     node_ops_nodes = sum(1 for node in normalized_nodes if bool(node.get("in_node_ops_view", False)))
     masked_config = {

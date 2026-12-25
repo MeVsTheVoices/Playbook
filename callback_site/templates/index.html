@@ -97,9 +97,19 @@
                 </select>
               </div>
               <div>
+                <label for="rack">Rack</label>
+                <select id="rack" name="rack">
+                  {% for rack in racks %}
+                  <option value="{{ rack.name }}" data-hostname-prefix="{{ rack.hostname_prefix }}"{% if rack.name == default_rack %} selected{% endif %}>{{ rack.name }}</option>
+                  {% endfor %}
+                  <option value="" data-hostname-prefix=""{% if not default_rack %} selected{% endif %}>Not racked</option>
+                </select>
+                <div class="hint">Where this node will be installed. Add racks under <a href="/settings#settings-utilities">Settings &gt; Racks</a>.</div>
+              </div>
+              <div>
                 <label for="hostname">Hostname</label>
                 <input id="hostname" name="hostname" placeholder="{{ hostname_prefix }}node01" required>
-                <div class="hint">Suggested prefix: <strong>{{ hostname_prefix }}</strong></div>
+                <div class="hint" id="hostname-prefix-hint"{% if not hostname_prefix %} hidden{% endif %}>Suggested prefix: <strong>{{ hostname_prefix }}</strong></div>
               </div>
               <div>
                 <label for="device">Target removable device (SD card or USB stick)</label>

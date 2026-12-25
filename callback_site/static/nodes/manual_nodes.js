@@ -30,9 +30,48 @@ async function refreshNodeGroups() {
   setManualNodeGroup(keep);
 }
 
+// A node's current rack stays selectable even after the rack is removed from the list.
+function setManualNodeRack(value) {
+  const rack = String(value ?? "");
+  if (rack && !Array.from(manualNodeRackEl.options).some((option) => option.value === rack)) {
+    const opt = document.createElement("option");
+    opt.value = rack;
+    opt.textContent = rack;
+    manualNodeRackEl.insertBefore(opt, manualNodeRackEl.lastElementChild);
+  }
+  manualNodeRackEl.value = rack;
+}
+
+async function refreshRacks() {
+  const keep = manualNodeRackEl.dataset.loaded ? manualNodeRackEl.value : null;
+  try {
+    const res = await fetch("/api/racks");
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Failed to load racks");
+    defaultRack = String(data.default || "");
+    manualNodeRackEl.innerHTML = "";
+    for (const rack of data.racks || []) {
+      const opt = document.createElement("option");
+      opt.value = rack.name;
+      opt.textContent = rack.name;
+      manualNodeRackEl.appendChild(opt);
+    }
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = "Not racked";
+    manualNodeRackEl.appendChild(none);
+    manualNodeRackEl.dataset.loaded = "1";
+  } catch (err) {
+    manualNodeStatus.textContent = `Rack list error: ${String(err.message || err)}`;
+    return;
+  }
+  setManualNodeRack(keep ?? defaultRack);
+}
+
 function resetManualNodeForm() {
   manualNodeNameEl.value = "";
   setManualNodeGroup("manual");
+  setManualNodeRack(defaultRack);
   manualNodeAddressEl.value = "";
   manualNodeUsernameEl.value = "";
   manualNodePasswordEl.value = "";
@@ -89,6 +128,7 @@ function fillManualNodeForm(nodeName) {
   }
   manualNodeNameEl.value = source.name || nodeName || "";
   setManualNodeGroup(source.group || entry?.group);
+  setManualNodeRack(node ? node.rack : defaultRack);
   manualNodeAddressEl.value = source.address || "";
   manualNodeUsernameEl.value = source.username || source.node_username || "";
   manualNodePasswordEl.value = "";
@@ -137,6 +177,7 @@ async function addManualNode() {
   const payload = {
     name: manualNodeNameEl.value.trim() || selectedNode,
     group: manualNodeGroupEl.value.trim() || "manual",
+    rack: manualNodeRackEl.value,
     address: manualNodeAddressEl.value.trim(),
     username: manualNodeUsernameEl.value.trim(),
     password: manualNodePasswordEl.value,

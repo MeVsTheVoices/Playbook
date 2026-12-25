@@ -40,6 +40,10 @@ const manualNodeNameEl = document.getElementById("manual-node-name");
 
 const manualNodeGroupEl = document.getElementById("manual-node-group");
 
+const manualNodeRackEl = document.getElementById("manual-node-rack");
+
+let defaultRack = "";
+
 const manualNodeAddressEl = document.getElementById("manual-node-address");
 
 const manualNodeUsernameEl = document.getElementById("manual-node-username");

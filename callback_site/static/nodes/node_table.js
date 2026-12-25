@@ -28,6 +28,13 @@ function nodeDetailSummary(node) {
   return parts.join(" | ");
 }
 
+function rackNote(node) {
+  const rack = String(node.rack || "").trim();
+  if (!rack) return "";
+  const inferred = node.rack_source === "hostname" ? ' title="Matched from the hostname prefix"' : "";
+  return `<div class="note"${inferred}>🗄️ ${escapeHtml(rack)}</div>`;
+}
+
 function formatTimestamp(raw) {
   const value = String(raw || "").trim();
   if (!value) return "-";
@@ -90,7 +97,7 @@ function renderRows() {
       ? `<button type="button" data-node="${escapeHtml(node.name)}" data-action="remove" class="secondary">Remove</button>`
       : "";
     tr.innerHTML = `
-      <td>${escapeHtml(node.name)}</td>
+      <td>${escapeHtml(node.name)}${rackNote(node)}</td>
       <td>${escapeHtml(node.group)}</td>
       <td class="mono"><span data-copy-label="address"${node.address ? " data-copy" : ""}>${escapeHtml(node.address || "")}</span>${via}</td>
       <td>${escapeHtml(node.address_source || "inventory")}</td>

@@ -38,7 +38,7 @@ from services.ssh_keys import (
     _seed_known_host,
     _ssh_private_key_preflight,
 )
-from services.storage import BASE_DIR, INVENTORY_FILE, KEYS_DIR
+from services.storage import BASE_DIR, DATA_DIR, INVENTORY_FILE, KEYS_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,18 @@ def _run_node_profile(
             "output": "Ansible execution disabled for this run (plan-only).",
         }
 
+    if not str(node_address or "").strip():
+        return {
+            "profile_id": profile_id,
+            "status": "failed",
+            "mode": mode,
+            "checked_at": checked_at,
+            "command": [],
+            "exit_code": None,
+            "inputs": _redact_profile_inputs(profile_id, profile_inputs),
+            "output": "No verified node address is configured. Add the node to inventory or Node Ops before connecting.",
+        }
+
     toolkit_errors = []
     if profile_id in {"package-manager", "linux-x64"}:
         try:
@@ -134,6 +146,7 @@ def _run_node_profile(
     inventory_path = str(INVENTORY_FILE)
     limit_target = node_name
     temporary_inventory_path = None
+    temporary_vars_path = None
     host_target = str(node_address or "").strip()
     if host_target:
         _seed_known_host(host_target)
@@ -207,7 +220,11 @@ def _run_node_profile(
         "provision_inputs": profile_inputs,
         "node_name": node_name,
     }
-    cmd.extend(["--extra-vars", json.dumps(extra_vars_payload)])
+    with tempfile.NamedTemporaryFile("w", suffix=".json", dir=str(DATA_DIR), delete=False, encoding="utf-8") as vars_file:
+        os.chmod(vars_file.name, 0o600)
+        json.dump(extra_vars_payload, vars_file)
+        temporary_vars_path = vars_file.name
+    cmd.extend(["--extra-vars", f"@{temporary_vars_path}"])
     cmd_for_log = cmd[:-1] + ["<redacted-provision-inputs>"]
 
     try:
@@ -318,6 +335,8 @@ def _run_node_profile(
     finally:
         if temporary_inventory_path:
             Path(temporary_inventory_path).unlink(missing_ok=True)
+        if temporary_vars_path:
+            Path(temporary_vars_path).unlink(missing_ok=True)
 
 
 def _run_hardware_check_callback(node_name: str, node_group: str | None = None, node_address: str | None = None) -> Dict[str, Any]:
@@ -331,8 +350,7 @@ def _run_hardware_check_callback(node_name: str, node_group: str | None = None, 
     node_config = _load_node_config()
     ssh_user = str(node_entry.get("node_username", "") or "").strip() or str(node_config.get("username", "") or "").strip() or "jdizzle"
     cert_name = str(node_entry.get("certificate", "") or "").strip()
-    callback_source_ip = str(node_entry.get("callback_connect_ip", "") or node_entry.get("callback_source_ip", "") or "").strip()
-    host_target, target_source = _preferred_node_connect_target(node_name, host_target, callback_source_ip)
+    host_target, target_source = _preferred_node_connect_target(node_name, host_target)
     if not host_target:
         return {
             "profile_id": "hardware_check_trigger",
@@ -576,8 +594,7 @@ def _apply_node_provisioning(
     if node_group == "unraid":
         raise ValueError("Linux provisioning is not supported on Unraid nodes.")
     node_address = str(node_entry.get("address", "") or "").strip()
-    callback_source_ip = str(node_entry.get("callback_connect_ip", "") or node_entry.get("callback_source_ip", "") or "").strip()
-    preferred_target, _preferred_source = _preferred_node_connect_target(node_name, node_address, callback_source_ip)
+    preferred_target, _preferred_source = _preferred_node_connect_target(node_name, node_address)
     if preferred_target:
         node_address = preferred_target
     node_username = str(node_entry.get("node_username", "") or "").strip()

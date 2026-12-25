@@ -440,8 +440,7 @@ def read_openwrt_uci(node_name: str, port: int = 22) -> Dict[str, Any]:
         raise ValueError("unknown node")
     if str(entry.get("group", "")).strip().lower() != "openwrt":
         raise ValueError("UCI info is only read from nodes in group openwrt")
-    callback_ip = str(entry.get("callback_connect_ip", "") or entry.get("callback_source_ip", "") or "").strip()
-    host, _source = _preferred_node_connect_target(node_name, str(entry.get("address", "") or "").strip(), callback_ip)
+    host, _source = _preferred_node_connect_target(node_name, str(entry.get("address", "") or "").strip())
     if not host:
         raise ValueError("no address known for this router yet")
     user = str(entry.get("node_username", "") or "").strip() or "root"

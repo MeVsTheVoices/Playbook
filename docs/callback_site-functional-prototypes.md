@@ -74,7 +74,6 @@ flowchart LR
   mon --> rmon
   mon --> rnodes
   k8s --> rmon
-  rcb -- "initial closer check" --> views
   rmon -- "_monitor_nodes_summary()" --> views
   rmon -- "_ping_status()" --> ninv
   rnodes -- "_node_ops_inventory_view()" --> ninv
@@ -226,7 +225,7 @@ Routes call helpers in `callback_site/services/` for state and business logic:
 | Route | Contract | Depends on |
 | --- | --- | --- |
 | `GET /api/monitor/summary` | Returns: monitor node summary envelope | `_monitor_nodes_summary()` |
-| `POST /api/cloud-init/callback` | Persists the event before queuing an initial closer check; **never waits for Ansible**. Returns: `ok`, `deduped`, `closer_job_id` (empty when no initial job was started). Initial checks share the Node Ops job runner and its status endpoint. | — |
+| `POST /api/cloud-init/callback` | Persists callback telemetry only; callback data never queues SSH or provisioning. Returns: `ok`, `deduped`, `closer_job_id` (always empty for compatibility). | — |
 | `GET /api/monitor/nodes/<node_name>/ping` | Returns: `ok`, `node`, `address`, `reachable`, `latency_ms`, `error`. 400 when the node has no address, 404 when it is not in the monitor summary. | `_ping_status()`, monitor node lookup |
 | `POST /api/nodes/provision` | Starts provisioning/check operation and returns a job id. Missing target nodes/profiles fail explicitly; completed per-node results remain available if a later target fails. | `_apply_node_provisioning()` job worker wrapper |
 

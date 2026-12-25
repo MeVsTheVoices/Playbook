@@ -1,7 +1,7 @@
-"""Connection profiles: every address a node can be reached at, and the replaceable strategy that picks one.
+"""Connection profiles: verified addresses a node can be reached at, and the strategy that picks one.
 
-A profile describes one way to reach a node (callback address, inventory address, tailnet peer, DNS, bare
-hostname). A strategy is a function that picks one profile from a node's list; swap it with
+A profile describes an inventory address, tailnet peer, Kubernetes address, or configured hostname. Callback
+addresses are unverified telemetry and are never connection targets. A strategy picks one usable profile from a node's list; swap it with
 `register_strategy` or `CALLBACK_CONNECTION_STRATEGY` without touching the callers.
 Profiles seen for each node are kept in `connection_profiles.json` so the history survives restarts.
 """
@@ -23,7 +23,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from services.network import (
     _is_tailscale_ip,
     _is_transit_hop_ip,
-    _is_usable_callback_ip,
     _resolve_lan_ip_from_names,
     _tailscale_peer_fqdn,
     _tailscale_peer_ip,
@@ -91,9 +90,9 @@ def describe_route(address: str) -> Dict[str, str]:
 @dataclass
 class ConnectionProfile:
     id: str
-    kind: str  # callback | inventory | kubernetes | tailnet | tailnet_fqdn | dns | hostname
+    kind: str  # inventory | kubernetes | tailnet | tailnet_fqdn | dns | hostname
     address: str
-    source: str  # label shown to the operator: callback, inventory, tailscale, tailscale_fqdn, callback_recent, ...
+    source: str  # label shown to the operator: inventory, tailscale, tailscale_fqdn, dns, hostname, ...
     tailnet: bool = False
     usable: bool = True
     port: int = 22
@@ -136,17 +135,18 @@ def _name_resolves(name: str) -> bool:
 def gather_profiles(node_name: str, inventory_address: str = "", callback_source_ip: str = "", user: str = "", key: str = "") -> List[ConnectionProfile]:
     node_name = str(node_name or "").strip()
     inventory_address = str(inventory_address or "").strip()
-    callback_source_ip = str(callback_source_ip or "").strip()
+    # Keep the parameter for existing callers, but never make unauthenticated callback data a route.
     extra = {"user": str(user or "").strip(), "key": str(key or "").strip()}
     profiles: List[ConnectionProfile] = []
 
-    if callback_source_ip:
-        usable = _is_usable_callback_ip(callback_source_ip)
-        profiles.append(ConnectionProfile("callback", "callback", callback_source_ip, "callback" if usable else "callback_recent", _is_tailscale_ip(callback_source_ip), usable, **extra))
-    if inventory_address:
-        tailnet = _is_tailscale_ip(inventory_address)
-        usable = tailnet or not _is_transit_hop_ip(inventory_address)
-        profiles.append(ConnectionProfile("inventory", "inventory", inventory_address, "inventory" if usable else "inventory_transit", tailnet, usable, **extra))
+    if not inventory_address:
+        if node_name:
+            profiles.append(ConnectionProfile("hostname", "hostname", node_name, "hostname", False, False, **extra))
+        return profiles
+
+    tailnet = _is_tailscale_ip(inventory_address)
+    usable = tailnet or not _is_transit_hop_ip(inventory_address)
+    profiles.append(ConnectionProfile("inventory", "inventory", inventory_address, "inventory" if usable else "inventory_transit", tailnet, usable, **extra))
     # A Ready cluster node is connected now, even when its callback/inventory address went stale.
     kube_ip = _kubernetes_node_ip(node_name)
     if kube_ip:
@@ -165,8 +165,8 @@ def gather_profiles(node_name: str, inventory_address: str = "", callback_source
         profiles.append(ConnectionProfile("tailnet_fqdn", "tailnet_fqdn", fqdn, "tailscale_fqdn", True, _name_resolves(fqdn), fqdn=fqdn, **extra))
 
     # DNS only matters when nothing better is known, and a lookup costs time on every poll.
-    if not any(p.kind == "callback" or p.tailnet or (p.kind in {"inventory", "kubernetes"} and p.usable) for p in profiles):
-        resolved, resolved_source = _resolve_lan_ip_from_names(node_name)
+    if inventory_address and not any(p.tailnet or (p.kind in {"inventory", "kubernetes"} and p.usable) for p in profiles):
+        resolved, resolved_source = _resolve_lan_ip_from_names(inventory_address)
         if resolved:
             profiles.append(ConnectionProfile("dns", "dns", resolved, resolved_source or "dns", False, True, **extra))
     if node_name:
@@ -225,7 +225,8 @@ def active_strategy_name() -> str:
 
 def select_profile(profiles: List[ConnectionProfile], strategy: str | None = None) -> Optional[ConnectionProfile]:
     chosen = _STRATEGIES.get(strategy or "") or _STRATEGIES[active_strategy_name()]
-    return chosen(profiles)
+    usable_profiles = [profile for profile in profiles if profile.usable and profile.kind != "callback"]
+    return chosen(usable_profiles)
 
 
 def select_connection_target(node_name: str, inventory_address: str = "", callback_source_ip: str = "") -> Tuple[str, str]:

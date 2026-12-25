@@ -145,11 +145,9 @@ def register_node_routes(app: Any) -> None:
         nodes = _node_ops_inventory_view()
         statuses: List[Dict[str, Any]] = []
         for node in nodes:
-            callback_ip = str(node.get("callback_connect_ip", "") or node.get("callback_source_ip", "") or "")
             profiles = gather_profiles(
                 node["name"],
                 node["address"],
-                callback_ip,
                 user=str(node.get("node_username", "") or ""),
                 key=str(node.get("certificate", "") or ""),
             )
@@ -157,7 +155,11 @@ def register_node_routes(app: Any) -> None:
             connect_target = chosen.address if chosen else ""
             connect_source = chosen.source if chosen else "none"
             connect_port = chosen.port if chosen else 22
-            status = _ping_status(connect_target or node["address"], connect_port)
+            status = (
+                _ping_status(connect_target, connect_port)
+                if connect_target
+                else {"reachable": None, "latency_ms": None, "probe": "", "error": "No verified node address is configured."}
+            )
             remember_profiles(node["name"], profiles, chosen.id if chosen else "", status["reachable"])
             statuses.append(
                 {

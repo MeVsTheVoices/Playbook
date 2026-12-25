@@ -25,9 +25,10 @@ from routes.settings import register_settings_routes
 from routes.ssh import register_ssh_routes
 from routes.test_terminal import register_test_terminal_routes
 from services import netbox_sync
-from services.storage import APPDATA_DIR
+from services.storage import APPDATA_DIR, _secure_appdata
 
 # Setup logs directory
+_secure_appdata()
 LOG_DIR = APPDATA_DIR / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG_FILE = LOG_DIR / "callback_site.log"

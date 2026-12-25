@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from test_support import BaseCallbackSiteTest
 from services import node_archive, node_state
-from services.boot_logs import _store_pushed_boot_log, _schedule_boot_log_fetch, _boot_log_auto_worker
+from services.boot_logs import _store_pushed_boot_log
 from services.events import _append_event, _read_events
 from services.storage import DATA_FILE
 
@@ -34,11 +34,11 @@ class NodeArchiveTests(BaseCallbackSiteTest):
         name = "archive-callback-proof"
         _append_event({"hostname": name, "received_at": "2020-01-01T00:00:00+00:00"})
         self.assertEqual(self.client.put(f"/api/nodes/{name}/archive", json={"archived": True}).status_code, 200)
-        with patch("services.node_views._start_node_provision_job") as job, patch("services.boot_logs.threading.Thread") as thread, patch.dict("os.environ", {"CALLBACK_AUTO_BOOT_LOGS": "1"}):
+        with patch("services.provision_jobs._start_node_provision_job") as job, patch("services.boot_logs._fetch_boot_logs") as fetch:
             response = self.client.post("/api/cloud-init/callback", json={"hostname": name, "profile": "pi5", "stage": "phone_home"})
             self.assertEqual(response.status_code, 200)
             job.assert_not_called()
-            thread.assert_not_called()
+            fetch.assert_not_called()
         events = self.client.get("/api/cloud-init/events").get_json()["events"]
         self.assertNotIn(name, {item.get("hostname") for item in events})
         self.assertGreaterEqual(sum(item.get("hostname") == name for item in _read_events(limit=2000)), 2)
@@ -59,11 +59,7 @@ class NodeArchiveTests(BaseCallbackSiteTest):
         self.assertIn({"name": name, "archived": True}, hosts)
         with patch("services.boot_logs._fetch_boot_logs") as fetch:
             self.assertEqual(self.client.post(f"/api/nodes/{name}/boot-logs/fetch").status_code, 409)
-            with patch("services.boot_logs.time.sleep"):
-                _boot_log_auto_worker(name, "192.0.2.1")
             fetch.assert_not_called()
-        with patch.dict("os.environ", {"CALLBACK_AUTO_BOOT_LOGS": "1"}):
-            self.assertFalse(_schedule_boot_log_fetch({"hostname": name}))
 
     def test_managed_node_without_callback_can_be_archived(self):
         name = "archive-managed-proof"

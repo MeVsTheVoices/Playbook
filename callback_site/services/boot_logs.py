@@ -9,8 +9,6 @@ import logging
 import os
 import re
 import subprocess
-import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
@@ -34,14 +32,6 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 KEEP_PER_NODE = 10
 MAX_LOG_CHARS = 1_000_000
 SSH_TIMEOUT_SECONDS = 90
-# Stages the site generates itself while probing a node; reacting to them would loop.
-SKIP_STAGES = {"hardware-check"}
-AUTO_DELAY_SECONDS = 20
-AUTO_COOLDOWN_SECONDS = 600
-
-_last_auto_fetch: Dict[str, float] = {}
-_auto_lock = threading.Lock()
-
 # Runs on the node: each source is best effort so one missing file never loses the rest.
 _REMOTE_SCRIPT = r"""
 S() { sudo -n "$@" 2>/dev/null || "$@" 2>/dev/null; }
@@ -76,10 +66,6 @@ def _pushed_log_write_lock(directory: Path) -> Iterator[None]:
     finally:
         fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)
-
-
-def _auto_fetch_enabled() -> bool:
-    return os.getenv("CALLBACK_AUTO_BOOT_LOGS", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _write_entry(node_name: str, meta: Dict[str, Any], text: str) -> Dict[str, Any]:
@@ -143,11 +129,10 @@ def _fetch_boot_logs(node_name: str, trigger: str = "manual", address: str | Non
         (item for item in _node_ops_inventory_view() if isinstance(item, dict) and str(item.get("name", "")).strip() == name),
         {},
     )
-    callback_ip = str(node_entry.get("callback_connect_ip", "") or node_entry.get("callback_source_ip", "") or "").strip()
     route: ConnectionProfile | None = None
     if route_id is not None:
         candidates = gather_profiles(
-            name, str(node_entry.get("address", "") or ""), callback_ip,
+            name, str(node_entry.get("address", "") or ""),
             user=str(node_entry.get("node_username", "") or ""),
             key=str(node_entry.get("certificate", "") or ""),
         )
@@ -157,7 +142,7 @@ def _fetch_boot_logs(node_name: str, trigger: str = "manual", address: str | Non
         host, source = route.address, route.source
         meta["route_id"] = route.id
     else:
-        host, source = _preferred_node_connect_target(name, str(address or node_entry.get("address", "") or "").strip(), callback_ip)
+        host, source = _preferred_node_connect_target(name, str(address or node_entry.get("address", "") or "").strip())
     if not host:
         meta["error"] = "No node address known yet."
         return _write_entry(name, meta, "")
@@ -263,47 +248,3 @@ def _store_pushed_boot_log(
             meta["delivery_id"] = delivery_id
         logger.info("Stored pushed boot log for node=%s stage=%s (%s bytes)", name, stage, meta["bytes"])
         return _write_entry(name, meta, text)
-
-
-def _pushed_recently(name: str) -> bool:
-    newest = next(iter(_list_boot_logs(name)), None)
-    if not newest or newest.get("trigger") != "pushed" or newest.get("status") != "ok":
-        return False
-    try:
-        fetched = datetime.fromisoformat(str(newest.get("fetched_at", "")))
-    except ValueError:
-        return False
-    return (datetime.now(timezone.utc) - fetched).total_seconds() < AUTO_COOLDOWN_SECONDS
-
-
-def _boot_log_auto_worker(name: str, address: str) -> None:
-    time.sleep(AUTO_DELAY_SECONDS)
-    from services.node_archive import archived_nodes, node_key
-    if node_key(name) in {node_key(item["name"]) for item in archived_nodes()}:
-        return
-    if _pushed_recently(name):
-        return
-    try:
-        _fetch_boot_logs(name, trigger="callback", address=address or None)
-    except Exception:  # noqa: BLE001 - a background pull must never take the site down
-        logger.exception("Automatic boot log fetch failed for node=%s", name)
-
-
-def _schedule_boot_log_fetch(event: Dict[str, Any]) -> bool:
-    """Queue a delayed pull after a callback; one per node per cooldown window."""
-    if not _auto_fetch_enabled():
-        return False
-    name = _safe_name(str(event.get("hostname", "") or ""))
-    from services.node_archive import archived_nodes, node_key
-    if node_key(name) in {node_key(item["name"]) for item in archived_nodes()}:
-        return False
-    if not name or str(event.get("stage", "") or "").strip().lower() in SKIP_STAGES:
-        return False
-    with _auto_lock:
-        now = time.monotonic()
-        if now - _last_auto_fetch.get(name, -AUTO_COOLDOWN_SECONDS) < AUTO_COOLDOWN_SECONDS:
-            return False
-        _last_auto_fetch[name] = now
-    address = str(event.get("source_ip", "") or "").strip()
-    threading.Thread(target=_boot_log_auto_worker, args=(name, address), daemon=True).start()
-    return True

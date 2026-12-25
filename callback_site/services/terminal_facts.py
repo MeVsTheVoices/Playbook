@@ -196,7 +196,7 @@ def _node_for(facts: Dict[str, Any], requested: str, resolved: str, nodes: list[
     matches = {
         str(node.get("name") or "").strip()
         for node in nodes
-        if hosts & {str(node.get(k) or "").strip() for k in ("address", "callback_connect_ip", "callback_source_ip")}
+        if hosts & {str(node.get("address") or "").strip()}
     } - {""}
     if matches:
         return matches.pop() if len(matches) == 1 else ""

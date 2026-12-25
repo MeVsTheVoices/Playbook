@@ -1,0 +1,15 @@
+ARG NETBOX_BASE_IMAGE=docker.io/netboxcommunity/netbox:v4.7.8-5.1.2
+FROM ${NETBOX_BASE_IMAGE}
+
+USER root
+RUN /usr/local/bin/uv pip install \
+      --python /opt/netbox/venv/bin/python \
+      netbox-qrcode==1.0.0 \
+      qrcode==8.2 \
+      netbox-topology-views==5.0.3 \
+    && mkdir -p /opt/netbox/netbox/static/netbox_topology_views/img \
+    && chown netbox:root /opt/netbox/netbox/static/netbox_topology_views/img
+
+COPY deployments/netbox/plugins.py /etc/netbox/config/plugins.py
+
+USER netbox:root

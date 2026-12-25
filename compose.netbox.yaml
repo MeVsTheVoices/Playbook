@@ -1,7 +1,12 @@
 # Optional NetBox inventory stack. Enable it by adding this file to COMPOSE_FILE;
 # scripts/netbox.sh init creates the local secret files first. See docs/netbox.md.
 x-netbox: &netbox
-  image: docker.io/netboxcommunity/netbox:${NETBOX_IMAGE_TAG:-v4.7-5.1.2}
+  image: ${NETBOX_IMAGE:-playbook-netbox-topology:v4.7.8-5.1.2}
+  build:
+    context: ../Playbook-deploy
+    dockerfile: deployments/netbox/topology.Dockerfile
+    args:
+      NETBOX_BASE_IMAGE: ${NETBOX_BASE_IMAGE:-docker.io/netboxcommunity/netbox:v4.7.8-5.1.2}
   user: "netbox:root"
   depends_on:
     netbox-postgres:

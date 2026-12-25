@@ -11,8 +11,34 @@ function setActivityCard(cardEl, stateEl, detailEl, tone, stateText, detailText)
   }
   cardEl.classList.remove("waiting", "ok", "warn", "bad");
   cardEl.classList.add(tone);
-  stateEl.textContent = stateText;
-  detailEl.textContent = detailText;
+  if (stateEl.textContent !== stateText) stateEl.textContent = stateText;
+  if (detailEl.textContent !== detailText) detailEl.textContent = detailText;
+}
+
+async function refreshIntegrationActivity(card) {
+  const stateEl = card.querySelector(".v");
+  const detailEl = card.querySelector(".d");
+  try {
+    const response = await fetch(card.dataset.activityStatusUrl, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error(`Status check returned HTTP ${response.status}`);
+    const { available, state, detail } = await response.json();
+    if (typeof available !== "boolean" || typeof state !== "string" || typeof detail !== "string") {
+      throw new Error("Unexpected integration status");
+    }
+    setActivityCard(card, stateEl, detailEl, available ? "ok" : "warn", state, detail);
+  } catch {
+    setActivityCard(card, stateEl, detailEl, "warn", "Status unknown", "Could not check the integration. Retrying shortly.");
+  }
+}
+
+function startIntegrationActivity() {
+  for (const card of document.querySelectorAll("[data-activity-status-url]")) {
+    async function poll() {
+      await refreshIntegrationActivity(card);
+      setTimeout(poll, 30000);
+    }
+    poll();
+  }
 }
 
 function refreshActivityBanner() {

@@ -30,12 +30,15 @@ def _token() -> str:
         return ""
 
 
+def enabled() -> bool:
+    return bool(os.environ.get("NETBOX_URL", "").strip())
+
+
 def configured() -> bool:
-    return bool(os.environ.get("NETBOX_URL", "").strip() and _token())
+    return bool(enabled() and _token())
 
 
-def _read_page(base: str, path: str, token: str, name: str) -> dict:
-    query = urlencode({"name__ie": name, "limit": 20})
+def _read_page(base: str, path: str, token: str, query: str) -> dict:
     scheme = "Bearer" if token.startswith("nbt_") else "Token"
     request = Request(f"{base}/api/{path}/?{query}", headers={
         "Accept": "application/json",
@@ -83,21 +86,38 @@ def _base_url(key: str, schemes: tuple[str, ...]) -> str:
     return base
 
 
-def lookup(name: str) -> dict:
+def _inventory_endpoint() -> tuple[str, tuple[str, ...]]:
     # Plain HTTP is only for the bundled NetBox on the private Compose network.
     allow_http = os.environ.get("NETBOX_ALLOW_HTTP", "").strip().lower() in {"1", "true", "yes", "on"}
     schemes = ("https", "http") if allow_http else ("https",)
-    base = _base_url("NETBOX_URL", schemes)
-    # NETBOX_URL may be a Docker-internal name; links must open in the operator's browser.
-    public = _base_url("NETBOX_PUBLIC_URL", schemes) if os.environ.get("NETBOX_PUBLIC_URL", "").strip() else base
+    return _base_url("NETBOX_URL", schemes), schemes
+
+
+def _inventory_token() -> str:
     token = _token()
+    if not token:
+        raise NetBoxError("Set NETBOX_API_TOKEN or provide a readable NETBOX_API_TOKEN_FILE.")
     if not re.fullmatch(r"[!-~]{1,512}", token):
         raise NetBoxError("NETBOX_API_TOKEN must contain only printable ASCII without spaces.")
+    return token
+
+
+def check_inventory() -> None:
+    base, _ = _inventory_endpoint()
+    _read_page(base, "dcim/devices", _inventory_token(), "limit=1")
+
+
+def lookup(name: str) -> dict:
+    base, schemes = _inventory_endpoint()
+    # NETBOX_URL may be a Docker-internal name; links must open in the operator's browser.
+    public = _base_url("NETBOX_PUBLIC_URL", schemes) if os.environ.get("NETBOX_PUBLIC_URL", "").strip() else base
+    token = _inventory_token()
 
     matches = []
     truncated = False
+    query = urlencode({"name__ie": name, "limit": 20})
     for path, kind in (("dcim/devices", "Device"), ("virtualization/virtual-machines", "VM")):
-        page = _read_page(base, path, token, name)
+        page = _read_page(base, path, token, query)
         truncated = truncated or bool(page.get("next"))
         for record in page["results"]:
             if not isinstance(record, dict):

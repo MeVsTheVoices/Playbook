@@ -318,6 +318,8 @@ updateCallbackActivity([]);
 
 updateDeviceActivity(0, false);
 
+startIntegrationActivity();
+
 updateSdOptionsConfiguredCount();
 
 sdBrowserSessionReady = loadSdOptionProfiles();

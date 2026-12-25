@@ -25,7 +25,7 @@
           <h1>Operator Activity Dock 🐣✨</h1>
           <span class="status-chip"><span class="status-dot"></span> Live operational status</span>
         </div>
-        <p class="small-note">Track active media, callback, and device activity from one place.</p>
+        <p class="small-note">Track media, callbacks, devices, and enabled integrations from one place.</p>
         <div class="activity-grid">
           <a class="activity-card waiting" id="activity-sd-card" href="#job-log">
             <p class="k">SD Imager 🧰</p>
@@ -42,6 +42,16 @@
             <p class="v" id="activity-device-state">🛰️ Connecting</p>
             <p class="d" id="activity-device-detail">Linking to SD/USB monitor stream.</p>
           </a>
+          {% for integration, label in activity_integrations.items() %}
+          <div class="activity-card waiting" id="activity-{{ integration }}-card"
+               data-activity-status-url="{{ url_for('pages.activity_integration', integration=integration) }}">
+            <p class="k">{{ label }}</p>
+            <div role="status">
+              <p class="v">Checking</p>
+              <p class="d">Waiting for the integration status check.</p>
+            </div>
+          </div>
+          {% endfor %}
         </div>
         <a class="activity-banner waiting" id="activity-banner" href="#sd-form">⏳ Queue vibe: all systems calm. Kick off a job and I will cheer every milestone.</a>
       </div>

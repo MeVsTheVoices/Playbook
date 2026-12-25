@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='connection_routes.css') }}">
     <script src="{{ url_for('static', filename='config_check.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='common.css') }}">
+    {% include "fragments/structured_output_assets.html" %}
   </head>
   <body>
     {% include "_sidebar.html" %}
@@ -192,6 +193,10 @@
               {% else %}
               <p class="module-hint">Not configured. Set NETBOX_URL and NETBOX_API_TOKEN in the portal's environment, or run scripts/netbox.sh bootstrap for the bundled NetBox.</p>
               {% endif %}
+              <h4>Collected for NetBox</h4>
+              <p class="module-hint">Facts gathered from Node Terminal inventory tasks (Remote Inventory, Block Devices, Identity, Service Baseline). <code>scripts/netbox.sh import-nodes</code> fills empty NetBox fields with them.</p>
+              <p id="node-facts-status" class="module-hint" role="status">Select a node to see its collected facts.</p>
+              <dl id="node-facts" class="node-facts"></dl>
             </details>
             <div id="node-network-slot" hidden>
               <details class="profile-specific" id="node-network">
@@ -356,7 +361,7 @@
           <p class="section-kicker">Run Log</p>
           <h2>Provisioning Output 🧾</h2>
           <p class="note">Latest check/apply output for profile runs.</p>
-          <div id="provision-log" class="log">No provisioning actions yet.</div>
+          <pre id="provision-log" class="log" data-format="terminal">No provisioning actions yet.</pre>
         </div>
 
         <div class="panel" id="boot-log-panel">
@@ -369,7 +374,7 @@
           </div>
           <p id="boot-log-route-note" class="note">Routes originate inside the dashboard container, not the remote node.</p>
           <p id="boot-log-status" class="note" role="status">Pick a node to see its stored boot logs.</p>
-          <pre id="boot-log-view" class="log">No boot log selected.</pre>
+          <pre id="boot-log-view" class="log" data-format="terminal">No boot log selected.</pre>
         </div>
       </div>
     </main>

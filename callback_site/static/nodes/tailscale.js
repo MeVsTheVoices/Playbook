@@ -63,6 +63,7 @@ window.NodeTailscale = (() => {
       summary.textContent = "Status details (filtered JSON)";
       const raw = document.createElement("pre");
       raw.className = "log";
+      raw.dataset.format = "json";
       raw.textContent = JSON.stringify(status, null, 2);
       details.append(summary, raw);
       content.append(details);

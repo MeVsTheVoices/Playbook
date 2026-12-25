@@ -1,9 +1,66 @@
 const netboxButton = document.getElementById("node-netbox-read");
 const netboxStatus = document.getElementById("node-netbox-status");
 const netboxMatches = document.getElementById("node-netbox-matches");
+const factsStatus = document.getElementById("node-facts-status");
+const factsList = document.getElementById("node-facts");
 let netboxRequestId = 0;
+let factsRequestId = 0;
+
+const FACT_LABELS = [
+  ["os", "OS"], ["kernel", "Kernel"], ["architecture", "Architecture"], ["vendor", "Vendor"],
+  ["model", "Model"], ["serial", "Serial"], ["memory_gib", "Memory (GiB)"], ["nvme", "NVMe"],
+];
+
+function addFact(label, value, observedAt) {
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const detail = document.createElement("dd");
+  detail.textContent = String(value);
+  if (observedAt) detail.title = `Observed ${observedAt}`;
+  factsList.append(term, detail);
+}
+
+async function loadNodeFacts() {
+  if (!factsList) return;
+  const requestId = ++factsRequestId;
+  factsList.replaceChildren();
+  const node = provisionNode.value;
+  if (!node) {
+    factsStatus.textContent = "Select a node to see its collected facts.";
+    return;
+  }
+  factsStatus.textContent = `Loading collected facts for ${node}...`;
+  try {
+    const response = await fetchJsonWithTimeout(`/api/nodes/facts?node=${encodeURIComponent(node)}`, {cache: "no-store"});
+    const data = await response.json();
+    if (requestId !== factsRequestId) return;
+    if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    const collected = data.collected;
+    if (!collected) {
+      factsStatus.textContent = `Nothing collected for ${node} yet. Run Remote Inventory or Block Devices on the Node Terminal page.`;
+      return;
+    }
+    const facts = collected.facts || {};
+    const observed = collected.observed_at || {};
+    for (const [key, label] of FACT_LABELS) {
+      if (facts[key] !== undefined && facts[key] !== "") addFact(label, facts[key], observed[key]);
+    }
+    for (const iface of facts.interfaces || []) {
+      const parts = [iface.up ? "up" : "down", iface.mac, ...(iface.addresses || [])].filter(Boolean);
+      addFact(`Interface ${iface.name}`, parts.join(" · "), observed.interfaces);
+    }
+    for (const disk of facts.disks || []) {
+      const parts = [disk.model, disk.size, disk.tran, disk.serial && `serial ${disk.serial}`].filter(Boolean);
+      addFact(`Disk ${disk.name}`, parts.join(" · "), observed.disks);
+    }
+    factsStatus.textContent = `Last updated ${collected.updated_at} by ${collected.last_check || "a terminal task"}.`;
+  } catch (error) {
+    if (requestId === factsRequestId) factsStatus.textContent = `Could not load collected facts: ${error.message || error}`;
+  }
+}
 
 function resetNodeNetBox() {
+  loadNodeFacts();
   if (!netboxButton) return;
   netboxRequestId += 1;
   netboxButton.disabled = false;

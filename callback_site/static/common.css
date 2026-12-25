@@ -676,6 +676,26 @@ pre.structured-output {
 .structured-output .hljs-punctuation {
   color: #d6deeb;
 }
+.structured-output .hljs-section {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+.structured-output .hljs-addition {
+  color: #86efac;
+}
+.structured-output .hljs-deletion {
+  color: #fca5a5;
+  font-weight: 700;
+}
+.structured-output .hljs-warning {
+  color: #fbbf24;
+}
+.structured-output .hljs-symbol {
+  color: #f9a8d4;
+}
+.structured-output .hljs-link {
+  color: #bfdbfe;
+}
 
 .status {
   margin-top: 0.8rem;

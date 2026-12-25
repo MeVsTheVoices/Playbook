@@ -3,10 +3,12 @@ import json from "highlight.js/lib/languages/json";
 import yaml from "highlight.js/lib/languages/yaml";
 import bash from "highlight.js/lib/languages/bash";
 import stringify from "json-stringify-pretty-compact";
+import terminal from "./terminal_language.js";
 
 hljs.registerLanguage("json", json);
 hljs.registerLanguage("yaml", yaml);
 hljs.registerLanguage("bash", bash);
+hljs.registerLanguage("terminal", terminal);
 
 const selector = "pre[data-format]";
 const rendered = new WeakMap();

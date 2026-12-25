@@ -127,3 +127,22 @@
 .node-monitor-actions button[data-action="check"] {
   grid-column: 1 / -1;
 }
+
+.node-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 0.9rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+}
+
+.node-facts dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.node-facts dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

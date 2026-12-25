@@ -841,6 +841,25 @@ tr.module-row-selected td:first-child {
   grid-column: 1/-1;
 }
 
+.node-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 0.9rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+}
+
+.node-facts dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.node-facts dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 .segment-card {
   border: 1px solid var(--line);
   border-radius: 10px;

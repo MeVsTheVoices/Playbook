@@ -3,6 +3,9 @@
 Runs inside the portal container (read-only):
   docker exec -i playbook-callback-site-1 python - < scripts/netbox_export_nodes.py
 Only inventory facts are emitted: names, groups, racks, models, serials, interfaces and addresses.
+Sources: node reports, hardware-check callbacks, and facts collected from Node Terminal
+inventory tasks (services/terminal_facts.py). A terminal fact is used when the report lacks
+the field or the fact was observed after the report.
 """
 
 import glob
@@ -10,6 +13,7 @@ import json
 import os
 import re
 
+from services import terminal_facts
 from services.node_inventory import _latest_hardware_by_host, _node_ops_inventory_view
 
 REPORTS = os.path.join(os.environ.get("CALLBACK_APPDATA_DIR", "/data"), "node_reports")
@@ -75,10 +79,33 @@ def os_name(report):
     return match.group(1) if match else ""
 
 
+def with_terminal_facts(node, observed):
+    facts = observed.get("facts") or {}
+    seen = observed.get("observed_at") or {}
+    reported = node["reported_at"]
+    for key in ("model", "vendor", "serial", "architecture", "memory_gib", "nvme", "os"):
+        value = facts.get(key)
+        if value not in (None, "") and (not node[key] or str(seen.get(key, "")) > reported):
+            node[key] = value
+    observed_ifaces = [dict(i) for i in facts.get("interfaces") or [] if INTERFACE.match(str(i.get("name", "")))]
+    if observed_ifaces and (not node["interfaces"] or str(seen.get("interfaces", "")) > reported):
+        older = {i["name"]: i for i in node["interfaces"]}
+        for iface in observed_ifaces:
+            iface["mac"] = iface.get("mac") or older.get(iface["name"], {}).get("mac", "")
+        node["interfaces"] = observed_ifaces
+    else:
+        macs = {i.get("name"): i.get("mac") for i in observed_ifaces}
+        for iface in node["interfaces"]:
+            iface["mac"] = iface["mac"] or macs.get(iface["name"]) or ""
+    node["reported_at"] = max(reported, str(observed.get("updated_at") or ""))
+    return node
+
+
 def main():
     reports = latest_reports()
     # Hardware-check callbacks fill gaps for nodes whose reports lack lshw.
     hardware = _latest_hardware_by_host()
+    observed = terminal_facts.load()
     nodes = []
     for entry in _node_ops_inventory_view():
         name = entry.get("name")
@@ -88,7 +115,7 @@ def main():
         check = hardware.get(name) or {}
         arch = re.search(r"Architecture:\s+(\S+)", str(report.get("cpu") or ""))
         ram_mb = check.get("ram_mb") or 0
-        nodes.append({
+        node = {
             "name": name,
             "group": entry.get("group") or "",
             "rack": entry.get("rack") or "",
@@ -102,8 +129,10 @@ def main():
             "os": os_name(report),
             "reported_at": str(data.get("received_at") or ""),
             "interfaces": interfaces(report),
-        })
+        }
+        nodes.append(with_terminal_facts(node, observed.get(str(name or "").lower()) or {}))
     print(json.dumps(nodes, indent=1))
 
 
-main()
+if __name__ == "__main__":
+    main()

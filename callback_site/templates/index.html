@@ -11,6 +11,7 @@
     <script src="{{ url_for('static', filename='config_check.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='home.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='common.css') }}">
+    {% include "fragments/structured_output_assets.html" %}
   </head>
   <body>
     {% include "_sidebar.html" %}
@@ -810,7 +811,7 @@ server: https://local-machine-ip:6443
           <button type="button" id="payload-inspect-clear" class="secondary" style="width:auto; padding:0.3rem 0.75rem; font-size:0.82rem;">Clear Selection</button>
         </div>
         <p class="note" id="payload-inspect-meta">Select a callback row to inspect its full payload here. This pane stays put during auto-refresh.</p>
-        <pre id="payload-inspect-json" class="payload-view">No payload selected yet.</pre>
+        <pre id="payload-inspect-json" class="payload-view" data-format="json">No payload selected yet.</pre>
       </details>
       </div>
     </div>

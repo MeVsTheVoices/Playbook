@@ -11,7 +11,7 @@ from flask import jsonify, request
 from domain_defaults import NODE_PROVISION_PROFILES
 from package_options import package_names
 
-from services import netbox
+from services import netbox, terminal_facts
 from services.k3s_config import LONGFORM_CHECKS, _check_longform, _longform_input_errors
 from services.module_presets import _record_save
 from services.network import _normalize_callback_sites
@@ -86,6 +86,13 @@ def register_node_routes(app: Any) -> None:
             return jsonify(ok=True, **netbox.lookup(name))
         except netbox.NetBoxError as exc:
             return jsonify(ok=False, error=str(exc)), 502
+
+    @app.get("/api/nodes/facts")
+    def nodes_facts() -> Any:
+        name = request.args.get("node", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,253}", name):
+            return jsonify(ok=False, error="A valid node name is required."), 400
+        return jsonify(ok=True, node=name, collected=terminal_facts.for_node(name))
 
     @app.get("/api/nodes/profile-segments")
     def nodes_profile_segments() -> Any:

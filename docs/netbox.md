@@ -371,3 +371,42 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
 
 Imported devices are tagged `Playbook`. The import adds to NetBox only;
 Playbook's own inventory is unchanged.
+
+### Facts collected from Terminal
+
+Node reports go stale (a node that switched from Ethernet to Wi-Fi still lists
+the old interface), and some never had what NetBox asks for. Terminal tasks
+fill the gaps as you use them. When one of these tasks completes, its output is
+parsed and the facts are stored for the node, field by field, with the time each
+was seen. They are kept in `terminal_facts.json` in the app data directory:
+
+| Terminal task | Facts | NetBox field |
+| --- | --- | --- |
+| Remote inventory | model | device type |
+| Remote inventory | vendor | manufacturer |
+| Remote inventory | serial | serial number |
+| Remote inventory | OS (`PRETTY_NAME`) | platform |
+| Remote inventory, Identity | architecture | device description |
+| Remote inventory | memory (`MemTotal`) | device description |
+| Remote inventory, Block devices | NVMe model and size | device description |
+| Remote inventory, Service baseline | interfaces, MACs, IPs | interfaces, MAC and IP addresses |
+
+Hostname, kernel and the full disk list are also stored and shown in Node Ops,
+but they are not exported. The hostname is only used to choose the node.
+
+- **Which node.** The facts go to the node whose name the machine reports,
+  otherwise to the node you targeted by name, otherwise to the only node with
+  that address. A host that matches no node, or more than one, stores
+  nothing.
+- **What is skipped.** Loopback, Kubernetes, CNI, Docker and veth interfaces,
+  link-local addresses, iSCSI volumes, and placeholder serials such as
+  `Default string` are skipped. The K3s join token is redacted before the
+  output reaches the browser and is never stored.
+- **Where to see them.** Node Ops > NetBox inventory > **Collected for
+  NetBox** shows what is stored for the selected node. The Terminal job status
+  shows which node the facts were saved to.
+- **How they reach NetBox.** The export uses a fact when the node report
+  lacks that field or when the fact is newer than the report. Older facts
+  only fill blanks, such as missing MACs. The import is still the manual,
+  fill-only step above, so rerun `import-nodes` to copy new facts. Values
+  already set in NetBox are never overwritten.

@@ -11,6 +11,7 @@ The portal itself never writes to NetBox.
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import json
 import logging
 import os
@@ -32,6 +33,8 @@ _WAKE = threading.Event()
 _STATE_LOCK = threading.Lock()
 _STATE: Dict[str, Any] = {"published_at": "", "checked_at": "", "error": ""}
 _THREAD: Optional[threading.Thread] = None
+
+TAILNET_RANGES = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
 
 def sync_dir() -> Optional[Path]:
@@ -67,7 +70,35 @@ def build_snapshot() -> list[Dict[str, Any]]:
                               note=lambda name, message: notes.append(f"{name}: {message}"))
     for line in notes:
         logger.debug("NetBox sync: %s", line)
+    for node in nodes:
+        if not node.get("dns_names"):
+            node["dns_names"] = tailnet_dns_names(node)
     return nodes
+
+
+def tailnet_dns_names(node: Dict[str, Any]) -> Dict[str, str]:
+    """MagicDNS names for a node's tailnet addresses, used when tailscale status is unavailable.
+
+    A candidate name (the node name, or it without leading site segments, as tailnet names may
+    drop them) counts only if it resolves to one of the node's own tailnet IPv4 addresses.
+    """
+    from services.network import _configured_tailnet_suffix, _magicdns_peer_ip
+
+    addresses = {str(ipaddress.ip_interface(a).ip) for i in node.get("interfaces") or [] for a in i.get("addresses") or []}
+    try:
+        addresses.add(str(ipaddress.ip_address(node.get("address") or "")))
+    except ValueError:
+        pass  # a hostname, or no address
+    tailnet = {a for a in addresses if any(ipaddress.ip_address(a) in r for r in TAILNET_RANGES)}
+    suffix = _configured_tailnet_suffix()
+    if not suffix or not any(":" not in a for a in tailnet):
+        return {}
+    parts = str(node.get("name") or "").lower().split("-")
+    for index in range(len(parts)):
+        candidate = "-".join(parts[index:])
+        if len(candidate) > 3 and _magicdns_peer_ip(candidate) in tailnet:
+            return {address: f"{candidate}.{suffix}" for address in sorted(tailnet)}
+    return {}
 
 
 def publish() -> bool:

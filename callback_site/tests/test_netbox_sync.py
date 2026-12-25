@@ -90,6 +90,21 @@ class NetBoxSyncTests(BaseCallbackSiteTest):
         self.assertEqual([node["name"] for node in nodes], ["node-a"])
         self.assertEqual(nodes[0]["primary"], "192.0.2.10/24")
 
+    def test_tailnet_dns_names_must_resolve_to_the_nodes_own_address(self) -> None:
+        node = {"name": "site-kit-echo", "address": "100.64.0.7", "interfaces": [
+            {"name": "eth0", "addresses": ["192.0.2.7/24"]},
+            {"name": "tailscale0", "addresses": ["100.64.0.7/32", "fd7a:115c:a1e0::7/128"]}]}
+        # The tailnet name drops the "site-" prefix; another device answers to "echo".
+        dns = {"site-kit-echo": "", "kit-echo": "100.64.0.7", "echo": "100.64.0.42"}
+        with patch("services.network._configured_tailnet_suffix", return_value="example.ts.net"), \
+                patch("services.network._magicdns_peer_ip", side_effect=lambda name: dns.get(name, "")):
+            self.assertEqual(netbox_sync.tailnet_dns_names(node), {
+                "100.64.0.7": "kit-echo.example.ts.net", "fd7a:115c:a1e0::7": "kit-echo.example.ts.net"})
+            dns["kit-echo"] = "100.64.0.99"
+            self.assertEqual(netbox_sync.tailnet_dns_names(node), {})
+            self.assertEqual(netbox_sync.tailnet_dns_names({"name": "lan-only", "address": "host.example",
+                                                            "interfaces": node["interfaces"][:1]}), {})
+
     def test_publish_errors_are_reported_and_the_loop_survives(self) -> None:
         self.enable()
         with patch.object(netbox_sync, "build_snapshot", side_effect=OSError("disk full")), \

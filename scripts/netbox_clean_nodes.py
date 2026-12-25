@@ -154,6 +154,9 @@ def clean_nodes(nodes, peers, note=note):
                 addresses = [f"{ip}/{32 if ':' not in ip else 128}" for ip in peer.get("TailscaleIPs") or []]
                 node["interfaces"].append({"name": "tailscale0", "up": bool(peer.get("Online")), "mac": "",
                                            "addresses": addresses})
+                dns_name = str(peer.get("DNSName") or "").rstrip(".").lower()
+                if dns_name:
+                    node["dns_names"] = {ip: dns_name for ip in peer.get("TailscaleIPs") or []}
                 if not peer.get("Online"):
                     node["status"] = "offline"
                     note(name, f"offline in the tailnet (last seen {str(peer.get('LastSeen'))[:10]})")

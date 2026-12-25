@@ -82,6 +82,12 @@ def role_for(group):
     return NODE_ROLE
 
 
+def ip_labels(device, interface, host, dns_names):
+    tailnet = any(ipaddress.ip_address(host) in t for t in TAILNET_RANGES)
+    return {"description": f"{device} {interface}" + (" (Tailscale)" if tailnet else ""),
+            "dns_name": dns_names.get(host, "")}
+
+
 def import_node(node, site, tag):
     name = node["name"]
     device = Device.objects.filter(name=name).first()
@@ -117,6 +123,7 @@ def import_node(node, site, tag):
         device.tags.add(tag)
 
     primary = None
+    dns_names = node.get("dns_names") or {}
     interface_type = ContentType.objects.get_for_model(Interface)
     for spec in node.get("interfaces") or []:
         iname = spec["name"]
@@ -150,7 +157,8 @@ def import_node(node, site, tag):
                 if getattr(existing.assigned_object, "device_id", None) != device.pk:
                     problems.append(f"{name}: {address} already exists elsewhere in NetBox; left as is")
                     continue
-            ip = existing or save(IPAddress(address=address, assigned_object=iface, status="active"), True)
+            ip = existing or save(IPAddress(address=address, assigned_object=iface, status="active",
+                                            **ip_labels(name, iface.name, host, dns_names)), True)
             if address == node.get("primary"):
                 primary = ip
             network = ipaddress.ip_interface(address).network
@@ -161,6 +169,9 @@ def import_node(node, site, tag):
             tailnet = next((t for t in TAILNET_RANGES if ipaddress.ip_interface(address).ip in t), None)
             if iname.startswith("tailscale") and tailnet:
                 upsert(Prefix, {"prefix": str(tailnet), "vrf": None}, status="active", description="Tailscale tailnet")
+    # Label every address on the device, including ones entered by hand or by earlier imports.
+    for ip in IPAddress.objects.filter(interface__device=device):
+        upsert(IPAddress, {"pk": ip.pk}, **ip_labels(name, ip.assigned_object.name, str(ip.address.ip), dns_names))
     if primary and primary.address.version == 4 and device.primary_ip4_id is None:
         device.snapshot()
         device.primary_ip4 = primary

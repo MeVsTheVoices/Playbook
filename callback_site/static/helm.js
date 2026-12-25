@@ -8,22 +8,25 @@
   let dirty = false;
   let busy = false;
   const tailscaleFields = ["mode", "service", "hostname", "port", "proxy-class", "proxy-group", "tags"];
+  const retiredCharts = {
+    servarr: "This Servarr configuration is retired; manage the deployment in its new repository. Existing cluster resources were not changed.",
+    dockerbot: "The Dockerbot chart was removed from Playbook; this configuration is kept for reference only. Existing cluster resources were not changed.",
+  };
+  const retiredMessage = (record) => retiredCharts[record?.bundled] || "";
 
   function buttons() {
-    const retired = current?.bundled === "servarr";
+    const retired = !!retiredMessage(current);
     element("save").disabled = busy || !current || retired;
     element("preview").disabled = busy || !current || dirty || retired;
     element("refresh-source").disabled = busy || !current || dirty || retired;
     element("release-status").disabled = busy || !current || dirty || retired;
     element("deploy").disabled = busy || !current || dirty || retired;
-    element("dockerbot-token-save").disabled = busy || !current || dirty || retired;
     element("import").disabled = busy || !!current;
   }
 
   function show(record) {
     current = record;
     dirty = false;
-    element("dockerbot-token").value = "";
     element("editor").hidden = !record;
     element("repository").value = record ? record.repository : "";
     element("chart-path").value = record ? record.chart_path : "";
@@ -39,11 +42,8 @@
       element("source").textContent = record.bundled
         ? `${record.chart_name} ${record.chart_version} · bundled snapshot ${record.commit}`
         : `${record.chart_name} ${record.chart_version} · ${record.chart_path} · pinned commit ${record.commit}`;
-      element("guide").value = record.bundled === "servarr"
-        ? "This Servarr configuration is retired. Manage the deployment in its new repository; existing cluster resources were not changed."
-        : record.guide || "No setup guide was included with this chart. Consult the chart's upstream documentation.";
-      element("dockerbot-token-panel").hidden = !(record.bundled === "dockerbot" ||
-        ((record.repository || "").toLowerCase() === "https://github.com/mevsthevoices/playbook" && record.chart_path === "charts/dockerbot"));
+      element("guide").value = retiredMessage(record)
+        || record.guide || "No setup guide was included with this chart. Consult the chart's upstream documentation.";
       element("release-status").hidden = record.deploy_method === "kubectl";
       const submission = record.last_submission;
       element("submission").textContent = submission
@@ -109,10 +109,9 @@
       element("repository").value = sample.repository;
       element("chart-path").value = sample.chart_path;
     }
-    element("status").textContent = current?.bundled === "servarr"
-      ? "This Servarr configuration is retired; manage the deployment in its new repository."
-      : element("selection").value.startsWith("bundled:")
-        ? "Select Import defaults to create a configuration from this bundled chart." : "";
+    element("status").textContent = retiredMessage(current)
+      || (element("selection").value.startsWith("bundled:")
+        ? "Select Import defaults to create a configuration from this bundled chart." : "");
   });
   element("new").addEventListener("click", () => {
     element("panel").open = true;
@@ -165,19 +164,6 @@
     element("release-status-text").textContent = `Live release: ${status.status} · ${status.namespace}/${status.release} · Helm revision ${status.helm_revision}${status.description ? ` · ${status.description}` : ""}`;
     element("status").textContent = "Live Helm release status checked. No cluster changes made.";
   }));
-  element("dockerbot-token-save").addEventListener("click", () => {
-    if (!window.confirm(`Create or update the Dockerbot Secret in ${current.namespace} on the configured cluster?`)) return;
-    operation("Writing the Secret to Kubernetes...", async () => {
-      try {
-        await request(`/${current.id}/dockerbot-token`, "POST", {
-          revision: current.revision, confirm: true, token: element("dockerbot-token").value,
-        });
-        element("status").textContent = "Secret updated. Restart an existing bot pod to use the new token.";
-      } finally {
-        element("dockerbot-token").value = "";
-      }
-    });
-  });
   element("deploy").addEventListener("click", () => {
     if (!window.confirm(`Deploy / upgrade the Helm release: ${current.release} in ${current.namespace} on the configured cluster? This may create or change resources and run chart hooks.`)) return;
     operation("Submitting saved configuration (may take up to two minutes)...", async () => {

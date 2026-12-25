@@ -71,7 +71,7 @@ reach everything.** Most of the items below narrow that.
    `privileged`, and they should be listed explicitly:
 
    ```bash
-   kubectl label ns servarr pod-security.kubernetes.io/enforce=baseline \
+   kubectl label ns example-app pod-security.kubernetes.io/enforce=baseline \
      pod-security.kubernetes.io/warn=restricted --overwrite
    ```
 7. **Default-deny NetworkPolicies per app namespace.** Add a namespace-wide

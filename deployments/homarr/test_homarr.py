@@ -73,6 +73,25 @@ class IntegrationTest(unittest.TestCase):
     def setUp(self):
         self.client = FakeHomarr()
 
+    def test_api_key_reads_existing_container_and_rejects_missing_value(self):
+        for app, config_path in (
+            ("sonarr", "/config/config/config.xml"),
+            ("bazarr", "/config/config/config.yaml"),
+        ):
+            result = subprocess.CompletedProcess([], 0, b"test-api-key\n", b"")
+            with self.subTest(app=app), patch.object(
+                setup.subprocess, "run", return_value=result
+            ) as run:
+                self.assertEqual(setup.api_key(app), "test-api-key")
+                command = run.call_args.args[0]
+                self.assertIn(f"deployment/servarr-{app}", command)
+                self.assertIn(config_path, command[-1])
+
+        result = subprocess.CompletedProcess([], 0, b"", b"")
+        with patch.object(setup.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(RuntimeError, "Could not read"):
+                setup.api_key("sonarr")
+
     def run_setup(self):
         with patch.object(setup, "credentials", return_value=[{"kind": "apiKey", "value": "test"}]):
             with contextlib.redirect_stdout(io.StringIO()):

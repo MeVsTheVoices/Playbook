@@ -4,7 +4,7 @@ title = "Playbook secret detection"
 useDefault = true
 
 [[allowlists]]
-description = "Public Python image signing-key fingerprint, not a private credential"
+description = "Historical public signing-key fingerprint; retained for all-history scans"
 condition = "AND"
 regexTarget = "secret"
 paths = ['''(?:^|/)tower-2-compose/(?:discord_bot|dockerbot)/docker-compose\.yml$''']

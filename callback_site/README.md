@@ -218,8 +218,6 @@ ensure every eligible node has the algorithm, and explicitly allow this unsafe
 sysctl on those kubelets. Pods cannot start on nodes where it is disallowed.
 See [Kubernetes sysctls](https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/).
 Userspace TCP stacks do not use the kernel's congestion-control setting.
-See the [Servarr guide](../deployments/servarr/README.md#jellyfin-and-bbr)
-for the Jellyfin ingress caveat.
 
 Verify the host after applying and after a reboot with
 `sysctl net.ipv4.tcp_available_congestion_control net.ipv4.tcp_congestion_control`;

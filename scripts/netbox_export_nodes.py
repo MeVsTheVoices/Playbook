@@ -2,6 +2,7 @@
 
 Runs inside the portal container (read-only):
   docker exec -i playbook-callback-site-1 python - < scripts/netbox_export_nodes.py
+The portal's automatic NetBox sync (services/netbox_sync.py) calls export_nodes() directly.
 Only inventory facts are emitted: names, groups, racks, models, serials, interfaces and addresses.
 Sources: node reports, hardware-check callbacks, and facts collected from Node Terminal
 inventory tasks (services/terminal_facts.py). A terminal fact is used when the report lacks
@@ -106,7 +107,7 @@ def with_terminal_facts(node, observed):
     return node
 
 
-def main():
+def export_nodes():
     reports = latest_reports()
     # Hardware-check callbacks fill gaps for nodes whose reports lack lshw.
     hardware = _latest_hardware_by_host()
@@ -136,7 +137,11 @@ def main():
             "interfaces": interfaces(report),
         }
         nodes.append(with_terminal_facts(node, observed.get(str(name or "").lower()) or {}))
-    print(json.dumps(nodes, indent=1))
+    return nodes
+
+
+def main():
+    print(json.dumps(export_nodes(), indent=1))
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ from routes.sd import register_sd_routes
 from routes.settings import register_settings_routes
 from routes.ssh import register_ssh_routes
 from routes.test_terminal import register_test_terminal_routes
+from services import netbox_sync
 from services.storage import APPDATA_DIR
 
 # Setup logs directory
@@ -89,6 +90,8 @@ if "kubernetes" in MODULES:
     from routes.kubernetes import register_kubernetes_routes
 
     register_kubernetes_routes(app)
+
+netbox_sync.start()
 
 
 if __name__ == "__main__":

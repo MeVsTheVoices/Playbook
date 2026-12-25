@@ -1,6 +1,7 @@
 # Import cleaned Playbook nodes into NetBox as a named NetBox user. See docs/netbox.md.
 # Run by scripts/netbox.sh import-nodes through `manage.py shell`. Inputs (environment):
-#   NODES_JSON     output of scripts/netbox_clean_nodes.py
+#   NODES_JSON     output of scripts/netbox_clean_nodes.py (or NODES_FILE, a path to it;
+#                  the netbox-sync service uses the file, which has no size limit)
 #   NETBOX_OWNER   existing NetBox username; changes are logged as this user, and objects
 #                  are assigned to the Owner of the same name
 #   NETBOX_SITE    site for new nodes (default: the only existing site, else "Home");
@@ -166,6 +167,13 @@ def import_node(node, site, tag):
         save(device, False)
 
 
+def load_nodes():
+    if os.environ.get("NODES_JSON"):
+        return json.loads(os.environ["NODES_JSON"])
+    with open(os.environ["NODES_FILE"], encoding="utf-8") as handle:
+        return json.load(handle)
+
+
 def run():
     site_name = os.environ.get("NETBOX_SITE")
     sites = list(Site.objects.all()[:2])
@@ -177,7 +185,7 @@ def run():
             Site, {"slug": slugify(site_name)}, name=site_name, status="active")
     tag = upsert(Tag, {"slug": "playbook"}, name="Playbook", color="607d8b",
                  description="Imported from Playbook Node Ops")
-    for node in json.loads(os.environ["NODES_JSON"]):
+    for node in load_nodes():
         try:
             with transaction.atomic():
                 import_node(node, site, tag)

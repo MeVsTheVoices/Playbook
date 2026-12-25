@@ -132,7 +132,7 @@ function renderJob(job) {
     `Started: ${escapeHtml(started)}`,
     `Finished: ${escapeHtml(finished)}`,
     `Exit code: ${codeText}`,
-    ...(job?.facts_node ? [`Inventory facts saved for ${escapeHtml(job.facts_node)} (Node Ops > NetBox inventory)`] : []),
+    ...(job?.facts_node ? [`Inventory facts saved for ${escapeHtml(job.facts_node)} (Node Ops > NetBox inventory)${job.netbox_sync_queued ? "; queued for NetBox" : ""}`] : []),
   ].join("\n");
   const out = `${job?.stdout || ""}${job?.stderr ? "\n[stderr]\n" + job.stderr : ""}`.trim();
   jobOutputEl.textContent = out || "No output yet.";

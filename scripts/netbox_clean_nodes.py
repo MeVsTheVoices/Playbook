@@ -100,7 +100,12 @@ def main():
     peers = tailnet_peers()
     if peers is None:
         print("tailscale CLI unavailable; keeping reported Tailscale addresses and status.", file=sys.stderr)
+    json.dump(clean_nodes(nodes, peers), sys.stdout, indent=1)
+    print(file=sys.stdout)
 
+
+def clean_nodes(nodes, peers, note=note):
+    """Return the cleaned nodes; peers is tailnet_peers() output, or None to keep reported tailnet data."""
     for node in nodes:
         name = node["name"]
         model, vendor = clean_model(node.get("model") or "", name)
@@ -178,8 +183,7 @@ def main():
             node["primary"] = wired[0] if wired else ""
             note(name, f"Node Ops address {address or 'none'} is not on the node; using {node['primary'] or 'none'}")
 
-    json.dump(kept, sys.stdout, indent=1)
-    print(file=sys.stdout)
+    return kept
 
 
 if __name__ == "__main__":

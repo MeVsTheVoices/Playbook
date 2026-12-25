@@ -14,7 +14,7 @@ from typing import Any, Dict
 from services.events import _read_events
 from services.network import _is_usable_callback_ip, _normalize_ip
 from services.connection_profiles import gather_profiles
-from services import terminal_facts
+from services import netbox_sync, terminal_facts
 from services.node_inventory import _node_ops_inventory_view
 from services.node_state import _node_aliases
 from services.node_archive import active_nodes
@@ -262,9 +262,11 @@ def _run_test_terminal_job(job_id: str, cmd: list[str]) -> None:
             facts_node = terminal_facts.record(finished)
         except Exception:
             logger.exception("Could not record inventory facts from terminal job %s", job_id)
+    netbox_queued = bool(facts_node) and netbox_sync.request()
     with TEST_TERMINAL_LOCK:
         TEST_TERMINAL_JOBS[job_id]["exit_code"] = proc.returncode
         TEST_TERMINAL_JOBS[job_id]["facts_node"] = facts_node
+        TEST_TERMINAL_JOBS[job_id]["netbox_sync_queued"] = netbox_queued
         TEST_TERMINAL_JOBS[job_id]["status"] = "completed" if completed else "failed"
         if stream_error:
             TEST_TERMINAL_JOBS[job_id]["stderr"] = stream_error

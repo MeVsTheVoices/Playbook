@@ -15,6 +15,9 @@ What you get when it is enabled:
 - **Change notifications**: an event rule notifies the *Playbook operators*
   notification group whenever a device, VM, or IP address is created, updated,
   or deleted, including changes Playbook makes.
+- **Automatic, fill-only inventory sync** (once you name an owner): facts
+  that nodes report and that Terminal tasks collect flow into NetBox on their
+  own, as you. See [Automatic sync](#automatic-sync).
 - **LDAP or SSO sign-in** for people (NetBox's built-in LDAP backend or
   python-social-auth, for example OIDC through Authentik or Keycloak).
 
@@ -28,6 +31,7 @@ Measured on this repository's Docker Desktop host (4 CPUs, 2.6 GiB VM):
 | `netbox-worker` (background jobs, event rules) | ~180–265 MiB | 384 MiB (`NETBOX_WORKER_MEMORY`) |
 | `netbox-postgres` | ~65–120 MiB | 256 MiB (`NETBOX_POSTGRES_MEMORY`) |
 | `netbox-valkey` (queue and cache) | ~16–20 MiB | 96 MiB (`NETBOX_VALKEY_MEMORY`) |
+| `netbox-sync` (automatic import) | a few MiB idle; ~150–250 MiB for the seconds an import runs | 384 MiB (`NETBOX_SYNC_MEMORY`) |
 
 Budget roughly **600–800 MiB** steady and **1.5 GiB** for the first start. The first
 start applies every database migration and took about 17 minutes on this host; later
@@ -118,13 +122,15 @@ When the Compose files come from a different checkout than the one holding
 tracks `main` and `/home/jdizzle/Playbook` is the project directory), pass the
 project directory and absolute file paths to both Compose and the helper.
 Compose resolves `.local/...` and build contexts against the project
-directory, so build the portal image in the deploy checkout first:
+directory, so build the portal and `netbox-sync` images in the deploy
+checkout first:
 
 ```sh
 D=/home/jdizzle/Playbook-deploy P=/home/jdizzle/Playbook
 export COMPOSE_FILE=$D/compose.yaml:$P/compose.kubernetes.yaml:$D/compose.netbox.yaml
 export PLAYBOOK_PROJECT_DIR=$P
 (cd "$D" && docker compose -f compose.yaml build callback-site)
+docker build -f "$D/deployments/netbox/sync.Dockerfile" -t playbook-netbox-sync "$D"
 "$D/scripts/netbox.sh" init
 docker compose --project-directory "$P" up -d --no-build --wait --wait-timeout 1800
 docker compose --project-directory "$P" exec netbox /opt/netbox/netbox/manage.py createsuperuser
@@ -146,12 +152,15 @@ To redeploy the portal after a pull request merges, with the same exports:
 ```sh
 git -C "$D" fetch origin && git -C "$D" checkout --detach origin/main
 (cd "$D" && docker compose -f compose.yaml build callback-site)
-docker compose --project-directory "$P" up -d --no-build --wait callback-site
+docker build -f "$D/deployments/netbox/sync.Dockerfile" -t playbook-netbox-sync "$D"
+docker compose --project-directory "$P" up -d --no-build --wait callback-site netbox-sync
 docker compose --project-directory "$P" exec callback-site \
   ls /app/callback_site/services   # spot-check that new modules are present
 ```
 
-Only the portal container is recreated; NetBox keeps running. Portal data
+The `netbox-sync` image carries the importer, so rebuild it whenever
+`scripts/netbox_import_nodes.py` changes; rebuilding it every time is cheap.
+Only the portal and `netbox-sync` are recreated; NetBox keeps running. Portal data
 lives in the `callback-site-data` volume and survives the rebuild.
 
 To rehearse next to a live portal, use another `COMPOSE_PROJECT_NAME`, other
@@ -174,12 +183,13 @@ skip major versions.
 
 ## Disable or remove
 
-- **Pause:** `docker compose stop netbox netbox-worker netbox-postgres netbox-valkey`.
+- **Pause:** `docker compose stop netbox-sync netbox netbox-worker netbox-postgres netbox-valkey`.
+- **Stop automatic imports only:** clear `NETBOX_SYNC_OWNER` (see [Automatic sync](#automatic-sync)).
 - **Disable:** remove `compose.netbox.yaml` from `COMPOSE_FILE` and run
   `docker compose up -d --remove-orphans`. NetBox's volumes are kept, so
   re-enabling later brings your data back.
 - **Delete data:** with the overlay still enabled, run
-  `docker compose rm -sf netbox netbox-worker netbox-postgres netbox-valkey`,
+  `docker compose rm -sf netbox-sync netbox netbox-worker netbox-postgres netbox-valkey`,
   then remove the volumes listed by `docker volume ls | grep netbox`. This is
   irreversible; back up first (below).
 
@@ -418,6 +428,56 @@ but they are not exported. The hostname is only used to choose the node.
   shows which node the facts were saved to.
 - **How they reach NetBox.** The export uses a fact when the node report
   lacks that field or when the fact is newer than the report. Older facts
-  only fill blanks, such as missing MACs. The import is still the manual,
-  fill-only step above, so rerun `import-nodes` to copy new facts. Values
-  already set in NetBox are never overwritten.
+  only fill blanks, such as missing MACs. With [automatic sync](#automatic-sync)
+  on, a completed task queues a sync and the Terminal job status says
+  *queued for NetBox*; otherwise rerun `import-nodes`. Values already set in
+  NetBox are never overwritten.
+
+### Automatic sync
+
+The manual import above is also run for you, so inventory accumulates in
+NetBox by default. Two parts share the work:
+
+- **The portal publishes.** With the overlay enabled, the portal writes the
+  same cleaned inventory that `import-nodes` builds to `netbox-sync/nodes.json`
+  in its data volume. It does this on start, every `NETBOX_SYNC_INTERVAL`
+  seconds (default 600, minimum 60), and about five seconds after a Terminal
+  task saves facts. The file is only rewritten when its content changes, and
+  the portal never writes to NetBox itself.
+- **`netbox-sync` imports.** This small service runs the NetBox image with
+  the importer added (`deployments/netbox/sync.Dockerfile`). It mounts only
+  that directory, read-only, checks it every 30 seconds, and imports each new
+  version, fill-only, as `NETBOX_SYNC_OWNER`. It sleeps while that is unset.
+
+Turn it on by naming your NetBox user in `.env`, then recreate both services:
+
+```sh
+NETBOX_SYNC_OWNER=<your NetBox username>
+# NETBOX_SYNC_DRY_RUN=1    # optional: import and roll back, to watch first
+```
+
+```sh
+docker compose up -d callback-site netbox-sync
+docker compose logs -f netbox-sync
+```
+
+Each import logs a line such as
+`IMPORT done as <user>: 0 created, 2 filled in`, followed by any notes. Node
+Ops > NetBox inventory > **Collected for NetBox** shows whether sync is on,
+who it imports as, and when the last snapshot was published.
+
+- **Same rules as the manual import.** Ownership, fill-only, hand-modeled
+  ports and placement all work as described above. The import runs as you, so
+  the changelog and notifications show you, and the `playbook` service
+  account still needs no write permission.
+- **Failures.** A failed import is logged with its last lines and retried
+  after 15 minutes, or sooner when a newer snapshot arrives. Playbook keeps
+  working either way.
+- **Tailscale data.** The portal container has no Tailscale CLI, so automatic
+  snapshots keep the Tailscale addresses that nodes report and mark every node
+  active. Those addresses are stable for a node's registration. Run
+  `import-nodes` from the host when you want `tailscale status` to correct
+  them; both write the same way.
+- **Turn it off.** Clear `NETBOX_SYNC_OWNER` and recreate `netbox-sync`. The
+  portal keeps publishing snapshots, which is harmless, and `import-nodes`
+  still works.

@@ -7,12 +7,16 @@
 #   NETBOX_SITE    site for new nodes (default: the only existing site, else "Home");
 #                  NETBOX_RACK_WIDTH (default 19)
 #   DRY_RUN=1      roll everything back at the end
+#   PRUNE_PLANNED=1  delete untouched planned devices that are no longer in the snapshot
+#                  (netbox-sync sets this; a partial NODES_JSON must not prune)
 # Existing objects are never overwritten: the import only creates what is missing and fills
-# empty fields, so edits made in NetBox win.
+# empty fields, so edits made in NetBox win. One exception: a device still "planned" takes the
+# node's status once the node reports in.
 import ipaddress
 import json
 import os
 import uuid
+from datetime import timedelta
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
@@ -32,7 +36,8 @@ ROLES = {
 }
 NODE_ROLE = ("Rack node", "2196f3")
 TAILNET_RANGES = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
-counts = {"created": 0, "filled": 0}
+PLANNED_NOTE = "Planned in Playbook: flashed {date}, not reported yet."
+counts = {"created": 0, "filled": 0, "promoted": 0, "removed": 0}
 problems = []
 
 
@@ -103,6 +108,16 @@ def import_node(node, site, tag):
         role = named(DeviceRole, role_name, color=color)
     else:
         device_type, role = device.device_type, device.role
+    placeholder = device_type.model == "Unknown" and device_type.manufacturer.name == "Unknown"
+    if not created and placeholder and node.get("model"):
+        # The import's own "Unknown" type (a planned or modelless node) counts as an empty field.
+        manufacturer = named(Manufacturer, node.get("vendor") or "Unknown")
+        device_type = named(DeviceType, node["model"], {"manufacturer": manufacturer}, field="model")
+        device.snapshot()
+        device.device_type = device_type
+        device.full_clean()
+        device.save()
+        counts["filled"] += 1
     platform = None
     if node.get("os") and (created or device.platform_id is None):
         platform = named(Platform, node["os"])
@@ -115,14 +130,25 @@ def import_node(node, site, tag):
         details.append(f"{node['memory_gib']} GiB RAM")
     if node.get("nvme"):
         details.append(f"NVMe {node['nvme']}")
+    status = node.get("status") or "active"
+    comments = (f"Imported from Playbook Node Ops (group `{node.get('group')}`); "
+                f"last node report {(node.get('reported_at') or 'none')[:10]}.")
+    if status == "planned":
+        comments = PLANNED_NOTE.format(date=(node.get("flashed_at") or "")[:10] or "recently")
     # Rack placement is only set on creation, so moving a device out of a rack in NetBox sticks.
     device = upsert(Device, {"name": name}, site=site, rack=rack, role=role, device_type=device_type,
-                    platform=platform, status=node.get("status") or "active", serial=node.get("serial") or "",
-                    description=", ".join(d for d in details if d)[:200],
-                    comments=f"Imported from Playbook Node Ops (group `{node.get('group')}`); "
-                             f"last node report {(node.get('reported_at') or 'none')[:10]}.")
+                    platform=platform, status=status, serial=node.get("serial") or "",
+                    description=", ".join(d for d in details if d)[:200], comments=comments)
     if created:
         device.tags.add(tag)
+    elif device.status == "planned" and status != "planned":
+        device.snapshot()
+        device.status = status
+        if device.comments.startswith(PLANNED_NOTE.split("{")[0]):
+            device.comments = comments
+        device.full_clean()
+        device.save()
+        counts["promoted"] += 1
 
     primary = None
     dns_names = node.get("dns_names") or {}
@@ -180,6 +206,22 @@ def import_node(node, site, tag):
         save(device, False)
 
 
+def prune_planned(names, tag):
+    """Delete planned devices Playbook created that left the snapshot, unless edited in NetBox."""
+    keep = {name.casefold() for name in names}
+    for device in Device.objects.filter(status="planned", tags=tag):
+        if device.name.casefold() in keep or not device.comments.startswith(PLANNED_NOTE.split("{")[0]):
+            continue
+        # A position, an interface or any later edit (last_updated moves) means someone took it over.
+        if device.position is not None or device.interfaces.exists() \
+                or device.last_updated - device.created > timedelta(minutes=1):
+            problems.append(f"{device.name}: planned device kept; it was edited in NetBox")
+            continue
+        device.snapshot()
+        device.delete()
+        counts["removed"] += 1
+
+
 def load_nodes():
     if os.environ.get("NODES_JSON"):
         return json.loads(os.environ["NODES_JSON"])
@@ -198,12 +240,16 @@ def run():
             Site, {"slug": slugify(site_name)}, name=site_name, status="active")
     tag = upsert(Tag, {"slug": "playbook"}, name="Playbook", color="607d8b",
                  description="Imported from Playbook Node Ops")
-    for node in load_nodes():
+    nodes = load_nodes()
+    for node in nodes:
         try:
             with transaction.atomic():
                 import_node(node, site, tag)
         except ValidationError as exc:
             problems.append(f"{node['name']}: not imported: {'; '.join(exc.messages)}")
+    # An empty snapshot means the export failed, not that every node went away.
+    if os.environ.get("PRUNE_PLANNED") == "1" and nodes:
+        prune_planned([node["name"] for node in nodes], tag)
 
 
 user = User.objects.get(username=os.environ["NETBOX_OWNER"])
@@ -226,6 +272,7 @@ with transaction.atomic():
         transaction.set_rollback(True)
 
 print(f"IMPORT {'dry run (rolled back)' if dry_run else 'done'} as {user.username}: "
-      f"{counts['created']} created, {counts['filled']} filled in")
+      f"{counts['created']} created, {counts['filled']} filled in, {counts['promoted']} promoted from planned, "
+      f"{counts['removed']} planned removed")
 for problem in problems:
     print(f"IMPORT note: {problem}")

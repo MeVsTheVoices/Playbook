@@ -165,6 +165,13 @@ Select a node under **Module Configuration**, expand **NetBox inventory**,
 and choose **Look up selected node**. The portal looks for exact,
 case-insensitive name matches among NetBox devices and virtual machines and
 links each result with its status, site, and primary IP when available.
+A racked device also shows its rack, units and face (for example
+`Lab rack U7 front`), or `no position set`, plus the rack's reservations
+(`U9-10 Switch`). Reservations are read-only here; create them in NetBox
+under the rack. Installs bootstrapped before rack reservations were added
+to the service account's permission show *not readable* until
+`scripts/netbox.sh bootstrap` is rerun. Flashed nodes appear in NetBox as
+[planned devices](../docs/netbox.md#planned-devices) before they first report.
 The lookup itself never writes to NetBox; the bundled stack's opt-in
 [automatic sync](../docs/netbox.md#automatic-sync) imports nodes as you. To run NetBox next to the
 portal instead of pointing at an existing one, use the optional

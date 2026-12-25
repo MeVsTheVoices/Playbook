@@ -90,6 +90,23 @@ class NetBoxSyncTests(BaseCallbackSiteTest):
         self.assertEqual([node["name"] for node in nodes], ["node-a"])
         self.assertEqual(nodes[0]["primary"], "192.0.2.10/24")
 
+    def test_flashed_nodes_are_planned_until_they_report(self) -> None:
+        from services import node_archive, planned_nodes
+        with patch.object(planned_nodes, "PLANNED_FILE", self.folder / "planned.json"), \
+                patch.object(node_archive, "ARCHIVE_FILE", self.folder / "archive.json"):
+            for name, profile in (("node-a", "pi5"), ("node-b", "pi5"), ("node-c", "pi5")):
+                planned_nodes.record(name, profile)
+            node_archive.set_archived("node-c", True)
+            export = netbox_sync._script("netbox_export_nodes")
+            nodes = export.planned([{"name": "NODE-A"}])
+            self.assertEqual([n["name"] for n in nodes], ["node-b"])
+            self.assertTrue(nodes[0]["planned"] and nodes[0]["flashed_at"])
+            self.assertEqual((nodes[0]["group"], nodes[0]["interfaces"]), ("rpi5_active", []))
+            # Once seen, node-a stays gone even if a later snapshot no longer lists it.
+            self.assertEqual([n["name"] for n in export.planned([])], ["node-b"])
+            node_archive.set_archived("node-c", False)
+            self.assertEqual([n["name"] for n in export.planned([])], ["node-b", "node-c"])
+
     def test_tailnet_dns_names_must_resolve_to_the_nodes_own_address(self) -> None:
         node = {"name": "site-kit-echo", "address": "100.64.0.7", "interfaces": [
             {"name": "eth0", "addresses": ["192.0.2.7/24"]},

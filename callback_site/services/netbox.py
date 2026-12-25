@@ -128,12 +128,59 @@ def lookup(name: str) -> dict:
             pk = record.get("id")
             if type(pk) is not int or pk < 1:
                 raise NetBoxError("NetBox returned a match without a valid ID.")
-            matches.append({
+            match = {
                 "name": label,
                 "kind": kind,
                 "url": f"{public}/{path}/{pk}/",
                 "status": _text(record, "status", "label"),
                 "site": _text(record, "site", "name"),
                 "primary_ip": _text(record, "primary_ip", "address"),
-            })
+                "rack": _text(record, "rack", "name"),
+                "position": _units(record.get("position")),
+                "face": _text(record, "face", "label"),
+            }
+            rack_id = record.get("rack", {}).get("id") if isinstance(record.get("rack"), dict) else None
+            if type(rack_id) is int and rack_id > 0:
+                match["reservations"] = _rack_reservations(base, token, rack_id)
+            matches.append(match)
     return {"matches": matches, "truncated": truncated}
+
+
+def _units(value) -> str:
+    # NetBox positions are decimals (7.0 or "7.0"); half units exist for some devices.
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return ""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return ""
+    return f"U{value:g}"
+
+
+def _unit_ranges(units) -> str:
+    if not isinstance(units, list):
+        return ""
+    numbers = sorted({u for u in units if type(u) is int})
+    ranges = []
+    for unit in numbers:
+        if ranges and unit == ranges[-1][1] + 1:
+            ranges[-1][1] = unit
+        else:
+            ranges.append([unit, unit])
+    return ", ".join(f"U{a}" if a == b else f"U{a}-{b}" for a, b in ranges)
+
+
+def _rack_reservations(base: str, token: str, rack_id: int) -> dict:
+    """Reserved units in the device's rack, read-only; reservations are managed in NetBox."""
+    try:
+        page = _read_page(base, "dcim/rack-reservations", token, urlencode({"rack_id": rack_id, "limit": 20}))
+    except NetBoxError:
+        return {"available": False, "items": []}
+    items = []
+    for record in page["results"]:
+        if isinstance(record, dict):
+            items.append({"units": _unit_ranges(record.get("units")),
+                          "description": record.get("description") if isinstance(record.get("description"), str) else "",
+                          "user": _text(record, "user", "username")})
+    return {"available": True, "items": items, "truncated": bool(page.get("next"))}

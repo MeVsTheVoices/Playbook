@@ -25,7 +25,7 @@ while true; do
     now=$(date +%s)
     if [[ "$hash" != "$imported" && ( "$hash" != "$failed" || $now -ge $retry_at ) ]]; then
       if output=$(NODES_FILE="$SNAPSHOT" NETBOX_OWNER="$NETBOX_SYNC_OWNER" DRY_RUN="${NETBOX_SYNC_DRY_RUN:+1}" \
-          "${MANAGE[@]}" </opt/playbook/netbox_import_nodes.py 2>&1) && grep -q '^IMPORT' <<<"$output"; then
+          PRUNE_PLANNED=1 "${MANAGE[@]}" </opt/playbook/netbox_import_nodes.py 2>&1) && grep -q '^IMPORT' <<<"$output"; then
         grep '^IMPORT' <<<"$output" | while IFS= read -r line; do log "$line"; done
         imported=$hash
         failed=""

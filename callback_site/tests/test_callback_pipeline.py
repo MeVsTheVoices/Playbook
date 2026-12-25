@@ -11,7 +11,7 @@ from werkzeug.serving import make_server
 
 from test_support import BaseCallbackSiteTest, app, patch_in
 import test_sd_cloud_init_render as render_tests
-from services import network, node_archive, node_inventory, node_state, sd_prepare
+from services import network, node_archive, node_inventory, node_state, planned_nodes, sd_prepare
 
 
 class CallbackPipelineTests(BaseCallbackSiteTest):
@@ -70,7 +70,7 @@ class CallbackPipelineTests(BaseCallbackSiteTest):
     def test_successful_redeployment_restores_archived_hostname_but_failed_flash_does_not(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             node_archive, "ARCHIVE_FILE", Path(tmp) / "archive.json",
-        ):
+        ), patch.object(planned_nodes, "PLANNED_FILE", Path(tmp) / "planned.json"):
             name = "pi5-redeploy-proof"
             self.client.post("/api/cloud-init/callback", json={"hostname": name, "profile": "pi5"})
             node_archive.set_archived(name, True)
@@ -79,8 +79,11 @@ class CallbackPipelineTests(BaseCallbackSiteTest):
             self.addCleanup(sd_prepare.JOBS.pop, job_id, None)
             sd_prepare._finish_job(job_id, "", "flash failed", 1, hostname=name)
             self.assertTrue(node_archive.archived_nodes())
+            self.assertEqual(planned_nodes.pending([]), [])
+            sd_prepare.JOBS[job_id]["request"] = {"profile": "pi5"}
             sd_prepare._finish_job(job_id, "card verified", "", 0, hostname=name)
             self.assertEqual(node_archive.archived_nodes(), [])
+            self.assertEqual([(n["name"], n["profile"]) for n in planned_nodes.pending([])], [(name, "pi5")])
             self.assertEqual(sd_prepare.JOBS[job_id]["status"], "completed")
             self.assertIn(name, {
                 event["hostname"] for event in self.client.get("/api/cloud-init/events").get_json()["events"]

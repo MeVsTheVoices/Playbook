@@ -356,6 +356,7 @@ function renderModuleSection() {
   const isRockyUefi = selectedNode.callback_profile === "uefi-x86_64" &&
     selectedNode.callback_installer_family === "rocky";
   const supportsNodeGroup = (profile) => {
+    if (nodeGroup === "unraid") return false;
     if (isRockyUefi) return Array.isArray(profile.groups) && profile.groups.includes("*");
     return Array.isArray(profile.groups) && (profile.groups.includes("*") || profile.groups.includes(nodeGroup));
   };

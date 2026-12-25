@@ -50,6 +50,35 @@ class NodeProvisioningTests(BaseCallbackSiteTest):
             expected = ["tailscale"] if group in {"rpi5_active", "manual"} else []
             self.assertEqual(services.node_state._profiles_to_run(node, state, None), expected)
 
+    def test_unraid_rejects_linux_provisioning_even_with_saved_or_explicit_profiles(self) -> None:
+        node = {"name": "nas", "group": "unraid"}
+        state = {"node_configs": {"nas": ["package-manager", "baseline"]}}
+        self.assertEqual(services.node_state._effective_node_profiles(node, state), [])
+        self.assertEqual(services.node_state._profiles_to_run(node, state, ["package-manager"]), [])
+        with patch("routes.nodes._node_ops_inventory_view", return_value=[node]), \
+             patch("routes.nodes._start_node_provision_job") as start:
+            response = self.client.post("/api/nodes/provision", json={
+                "node": "nas", "mode": "apply", "profile_ids": ["package-manager"],
+            })
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("Unraid", response.get_json()["error"])
+            start.assert_not_called()
+        with patch("services.node_runs._load_node_provisioning", return_value=state), \
+             patch("services.node_runs._node_ops_inventory_view", return_value=[node]), \
+             patch("services.node_runs._run_node_profile") as run:
+            with self.assertRaisesRegex(ValueError, "Unraid"):
+                services.node_runs._apply_node_provisioning("nas", ["package-manager"], "apply", True)
+            run.assert_not_called()
+
+    def test_bulk_provision_skips_unraid(self) -> None:
+        nodes = [{"name": "nas", "group": "unraid"}, {"name": "linux", "group": "manual"}]
+        with patch("routes.nodes._node_ops_inventory_view", return_value=nodes), \
+             patch("routes.nodes._load_node_provisioning", return_value={}), \
+             patch("routes.nodes._start_node_provision_job", return_value="job") as start:
+            response = self.client.post("/api/nodes/provision", json={"mode": "check"})
+            self.assertEqual(response.status_code, 202, response.get_json())
+            self.assertEqual(start.call_args.args[0], ["linux"])
+
     def test_module_picker_only_lists_profiles_supported_by_the_selected_group(self) -> None:
         from domain_defaults import NODE_PROVISION_PROFILES
         self.browser_probe("/nodes", ["nodes/state.js", "nodes/module_config.js"], """
@@ -60,6 +89,7 @@ nodes = [
   {name: "manual", group: "manual", selected_profiles: []},
   {name: "rocky", group: "manual", callback_profile: "uefi-x86_64", callback_installer_family: "rocky", selected_profiles: []},
   {name: "pi3", group: "rpi_3bplus_active", selected_profiles: []},
+  {name: "nas", group: "unraid", selected_profiles: []},
 ];
 profiles = PROFILE_LIST;
 renderNodeSelector();
@@ -82,6 +112,8 @@ check(rocky.length === 3 && rocky.includes("package-manager") && rocky.includes(
 const pi3 = visibleIds("pi3");
 check(pi3.includes("kubernetes") && pi3.includes("telegraf") && !pi3.includes("network-toolkit") && !pi3.includes("docker"), "Pi 3B+ modules follow its profile");
 check(pi3.includes("callback-sites"), "callback sites are available on supported Pi nodes");
+const nas = visibleIds("nas");
+check(!nas.includes("package-manager") && !nas.includes("tcp-congestion") && !nas.includes("baseline"), "Linux modules are hidden for Unraid");
 """.replace("PROFILE_LIST", json.dumps(NODE_PROVISION_PROFILES)))
 
     def test_unrecognized_node_groups_have_no_implicit_profiles(self) -> None:

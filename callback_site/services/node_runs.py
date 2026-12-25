@@ -573,6 +573,8 @@ def _apply_node_provisioning(
     node_view = {item.get("name"): item for item in _node_ops_inventory_view() if isinstance(item, dict) and item.get("name")}
     node_entry = node_view.get(node_name, {})
     node_group = str(node_entry.get("group", "") or "").strip()
+    if node_group == "unraid":
+        raise ValueError("Linux provisioning is not supported on Unraid nodes.")
     node_address = str(node_entry.get("address", "") or "").strip()
     callback_source_ip = str(node_entry.get("callback_connect_ip", "") or node_entry.get("callback_source_ip", "") or "").strip()
     preferred_target, _preferred_source = _preferred_node_connect_target(node_name, node_address, callback_source_ip)

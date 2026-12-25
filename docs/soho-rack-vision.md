@@ -91,9 +91,7 @@ was never given.
 - **Network:** Tailscale-related node setup and OpenWrt SSH onboarding.
 
 The operator remains responsible for host preparation, network design, access
-rules, and backups. For separately managed workloads, the approved deployment
-path and current authorization boundaries are in the
-[workload operations guide](./workload-operations.md).
+rules, and backups.
 
 ---
 

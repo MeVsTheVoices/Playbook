@@ -13,7 +13,7 @@ x-netbox: &netbox
     # Optional LDAP or SSO settings; see deployments/netbox/auth.env.example.
     - path: .local/netbox/auth.env
       required: false
-  environment:
+  environment: &netbox-env
     # NetBox follows the dashboard's exposure: it listens where CALLBACK_ADMIN_BIND does unless NETBOX_BIND is set.
     ALLOWED_HOSTS: ${NETBOX_ALLOWED_HOSTS:-netbox localhost 127.0.0.1 ${NETBOX_BIND:-${CALLBACK_ADMIN_BIND:-127.0.0.1}}}
     DB_HOST: netbox-postgres
@@ -42,6 +42,11 @@ services:
       NETBOX_ALLOW_HTTP: ${NETBOX_ALLOW_HTTP:-true}
       # scripts/netbox.sh bootstrap writes the token here; a NETBOX_API_TOKEN in .env still wins.
       NETBOX_API_TOKEN_FILE: /run/netbox/api-token
+      # Automatic sync: the portal publishes its cleaned node inventory here for netbox-sync.
+      NETBOX_SYNC_DIR: /data/netbox-sync
+      NETBOX_SYNC_INTERVAL: ${NETBOX_SYNC_INTERVAL:-600}
+      # Shown in Node Ops; netbox-sync does the importing as this NetBox user.
+      NETBOX_SYNC_OWNER: ${NETBOX_SYNC_OWNER:-}
     volumes:
       # Only the token directory: the portal never sees NetBox's database or Valkey secrets.
       # A directory (not a single-file) mount lets Docker Desktop pass a rotated token through.
@@ -77,6 +82,35 @@ services:
       timeout: 3s
       interval: 15s
     mem_limit: ${NETBOX_WORKER_MEMORY:-384m}
+
+  # Imports each new portal snapshot, fill-only, as NETBOX_SYNC_OWNER (idle while that is unset).
+  # The image is the NetBox image plus scripts/netbox_import_nodes.py; see docs/netbox.md.
+  netbox-sync:
+    <<: *netbox
+    image: playbook-netbox-sync
+    build:
+      context: .
+      dockerfile: deployments/netbox/sync.Dockerfile
+      args:
+        NETBOX_IMAGE: docker.io/netboxcommunity/netbox:${NETBOX_IMAGE_TAG:-v4.7-5.1.2}
+    depends_on:
+      netbox:
+        condition: service_healthy
+      callback-site:
+        condition: service_healthy
+    environment:
+      <<: *netbox-env
+      NETBOX_SYNC_OWNER: ${NETBOX_SYNC_OWNER:-}
+      NETBOX_SYNC_DRY_RUN: ${NETBOX_SYNC_DRY_RUN:-}
+    volumes:
+      # Read-only, and only the portal's snapshot directory (the portal creates it on start).
+      - type: volume
+        source: callback-site-data
+        target: /sync
+        read_only: true
+        volume:
+          subpath: netbox-sync
+    mem_limit: ${NETBOX_SYNC_MEMORY:-384m}
 
   netbox-postgres:
     image: docker.io/postgres:18-alpine

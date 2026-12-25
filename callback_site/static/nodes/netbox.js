@@ -53,10 +53,17 @@ async function loadNodeFacts() {
       const parts = [disk.model, disk.size, disk.tran, disk.serial && `serial ${disk.serial}`].filter(Boolean);
       addFact(`Disk ${disk.name}`, parts.join(" · "), observed.disks);
     }
-    factsStatus.textContent = `Last updated ${collected.updated_at} by ${collected.last_check || "a terminal task"}.`;
+    factsStatus.textContent = `Last updated ${collected.updated_at} by ${collected.last_check || "a terminal task"}. ${netboxSyncText(data.netbox_sync)}`;
   } catch (error) {
     if (requestId === factsRequestId) factsStatus.textContent = `Could not load collected facts: ${error.message || error}`;
   }
+}
+
+function netboxSyncText(sync) {
+  if (!sync?.enabled) return "Automatic NetBox sync is off; run scripts/netbox.sh import-nodes to copy these in.";
+  if (!sync.owner) return "Snapshots are published, but NETBOX_SYNC_OWNER is unset, so nothing is imported.";
+  if (sync.error) return `Could not publish the NetBox snapshot: ${sync.error}`;
+  return `Synced to NetBox automatically as ${sync.owner} (fill-only)${sync.published_at ? `; snapshot ${sync.published_at}` : ""}.`;
 }
 
 function resetNodeNetBox() {

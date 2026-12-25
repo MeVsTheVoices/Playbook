@@ -186,3 +186,14 @@ class TerminalFactsTests(BaseCallbackSiteTest):
         self.assertEqual(result["model"], "Old Model")
         self.assertEqual(result["interfaces"][0]["addresses"], ["192.0.2.10/24"])
         self.assertEqual(result["interfaces"][0]["mac"], "02:00:00:00:00:10")
+
+        # A router's switch port shares br-lan's MAC; the bridge (not exported) stands for it.
+        router = {"facts": {"interfaces": [
+            {"name": "eth0", "up": True, "mac": "02:00:00:00:00:20", "addresses": []},
+            {"name": "eth1", "up": True, "mac": "02:00:00:00:00:21", "addresses": ["192.0.2.30/24"]},
+            {"name": "br-lan", "up": True, "mac": "02:00:00:00:00:20", "addresses": ["198.51.100.1/24"]},
+            {"name": "wlan0", "up": True, "mac": "02:00:00:00:00:22", "addresses": []}]},
+            "observed_at": {"interfaces": "2026-12-01T00:00:00+00:00"}, "updated_at": "2026-12-01T00:00:00+00:00"}
+        node = {k: "" for k in ("model", "vendor", "serial", "architecture", "nvme", "os")}
+        node.update(memory_gib=None, reported_at="", interfaces=[])
+        self.assertEqual([i["name"] for i in export.with_terminal_facts(node, router)["interfaces"]], ["eth1", "wlan0"])

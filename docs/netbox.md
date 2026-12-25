@@ -362,7 +362,14 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   a different slug. Only missing objects
   are created and only empty fields are filled, so edits made in NetBox win,
   and rerunning reports `0 created, 0 filled in`. An IP address that already
-  exists elsewhere is left alone and reported.
+  exists elsewhere is left alone and reported. An existing device keeps its
+  type, role, platform and rack, so nothing new is created just to look
+  them up.
+- **Hand-modeled ports win.** An interface whose address is already on
+  another port of the device is that port under your name: a router's
+  `eth1` fills the MAC of your `wan` port instead of adding `eth1`. A port
+  with no address that shares its MAC with an addressed bridge (a switch
+  port behind `br-lan`) is skipped.
 - **Placement.** New nodes go into your only site, or `Home` when there is
   none (`--site NAME` to choose).
   A node goes into the NetBox rack named like its Playbook rack (Settings >

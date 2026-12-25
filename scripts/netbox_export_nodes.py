@@ -87,7 +87,12 @@ def with_terminal_facts(node, observed):
         value = facts.get(key)
         if value not in (None, "") and (not node[key] or str(seen.get(key, "")) > reported):
             node[key] = value
-    observed_ifaces = [dict(i) for i in facts.get("interfaces") or [] if INTERFACE.match(str(i.get("name", "")))]
+    every = [i for i in facts.get("interfaces") or [] if isinstance(i, dict)]
+    # A port without addresses that shares its MAC with an addressed interface (br-lan) is a
+    # bridge or switch member, represented by that interface.
+    bridged = {i.get("mac") for i in every if i.get("mac") and i.get("addresses")}
+    observed_ifaces = [dict(i) for i in every if INTERFACE.match(str(i.get("name", "")))
+                       and (i.get("addresses") or i.get("mac") not in bridged)]
     if observed_ifaces and (not node["interfaces"] or str(seen.get("interfaces", "")) > reported):
         older = {i["name"]: i for i in node["interfaces"]}
         for iface in observed_ifaces:

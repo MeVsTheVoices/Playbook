@@ -83,15 +83,22 @@ def role_for(group):
 
 def import_node(node, site, tag):
     name = node["name"]
-    vendor = node.get("vendor") or "Unknown"
-    model = node.get("model") or "Unknown"
-    manufacturer = named(Manufacturer, vendor)
-    device_type = named(DeviceType, model, {"manufacturer": manufacturer}, field="model")
-    role_name, color = role_for(node.get("group") or "")
-    role = named(DeviceRole, role_name, color=color)
-    platform = named(Platform, node["os"]) if node.get("os") else None
+    device = Device.objects.filter(name=name).first()
+    created = device is None
+    # An existing device keeps its type, role, rack and platform, so only look those up
+    # (and create them) when the device needs them.
+    if created:
+        manufacturer = named(Manufacturer, node.get("vendor") or "Unknown")
+        device_type = named(DeviceType, node.get("model") or "Unknown", {"manufacturer": manufacturer}, field="model")
+        role_name, color = role_for(node.get("group") or "")
+        role = named(DeviceRole, role_name, color=color)
+    else:
+        device_type, role = device.device_type, device.role
+    platform = None
+    if node.get("os") and (created or device.platform_id is None):
+        platform = named(Platform, node["os"])
     rack = None
-    if node.get("rack"):
+    if node.get("rack") and created:
         rack = upsert(Rack, {"site": site, "name": node["rack"]},
                       width=int(os.environ.get("NETBOX_RACK_WIDTH") or 19), status="active")
     details = [node.get("architecture") or ""]
@@ -99,10 +106,8 @@ def import_node(node, site, tag):
         details.append(f"{node['memory_gib']} GiB RAM")
     if node.get("nvme"):
         details.append(f"NVMe {node['nvme']}")
-    device = Device.objects.filter(name=name).first()
-    created = device is None
     # Rack placement is only set on creation, so moving a device out of a rack in NetBox sticks.
-    device = upsert(Device, {"name": name}, site=site, rack=rack if created else None, role=role, device_type=device_type,
+    device = upsert(Device, {"name": name}, site=site, rack=rack, role=role, device_type=device_type,
                     platform=platform, status=node.get("status") or "active", serial=node.get("serial") or "",
                     description=", ".join(d for d in details if d)[:200],
                     comments=f"Imported from Playbook Node Ops (group `{node.get('group')}`); "
@@ -123,7 +128,11 @@ def import_node(node, site, tag):
             continue
         kind = "virtual" if spec.get("virtual") or iname.startswith("tailscale") else \
             "other-wireless" if iname.startswith(("wlan", "wl")) else "1000base-t"
-        iface = upsert(Interface, {"device": device, "name": iname}, type=kind)
+        iface = Interface.objects.filter(device=device, name=iname).first()
+        if iface is None:
+            # Ports modeled by hand under other names (a router's eth1 as "wan") keep those names.
+            iface = next((ip.assigned_object for ip in on_device if ip), None)
+        iface = upsert(Interface, {"pk": iface.pk} if iface else {"device": device, "name": iname}, type=kind)
         if spec.get("mac"):
             mac = MACAddress.objects.filter(mac_address=spec["mac"], assigned_object_type=interface_type,
                                             assigned_object_id=iface.pk).first()

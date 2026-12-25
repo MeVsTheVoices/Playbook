@@ -63,16 +63,30 @@
 
         <div class="panel settings-utilities" id="settings-utilities">
           <p class="section-kicker">Utilities</p>
-          <h2>Rack, Catalog &amp; Diagnostics 🧭</h2>
+          <h2>Racks, Catalog &amp; Diagnostics 🧭</h2>
+          <details class="settings-utility" id="racks">
+          <summary>🗄️ Racks</summary>
+          <p class="note">The racks nodes can be installed in. New nodes pick one when they are created; the default rack is preselected. A node without an assigned rack is placed in the rack whose hostname prefix its name starts with. Renaming a rack keeps its nodes; removing one leaves them to prefix matching.</p>
+          <table class="racks-table">
+            <thead><tr><th>Name</th><th>Hostname prefix</th><th>Default</th><th></th></tr></thead>
+            <tbody id="rack-rows"></tbody>
+          </table>
+          <div class="button-row">
+            <button id="add-rack" type="button">Add Rack</button>
+            <button id="save-racks" class="primary" type="button">Save Racks</button>
+          </div>
+          <div id="racks-status" class="status">Loading racks...</div>
+          </details>
+
           <details class="settings-utility">
-          <summary>🏷️ Rack Identity</summary>
-          <p class="note">Set the main rack name used for rack-aware defaults (for example in Tailscale ACL planner tags).</p>
-          <label for="rack-name">Rack Name</label>
+          <summary>🏷️ Lab Identity</summary>
+          <p class="note">Names the lab in the Tailscale ACL planner. Racks are managed separately above.</p>
+          <label for="rack-name">Lab Name</label>
           <input id="rack-name" placeholder="homelab">
           <div class="button-row">
-            <button id="save-rack-name" class="primary">Save Rack Name</button>
+            <button id="save-rack-name" class="primary">Save Lab Name</button>
           </div>
-          <div id="rack-status" class="status">Loading rack settings...</div>
+          <div id="rack-status" class="status">Loading lab settings...</div>
           </details>
 
           <details class="settings-utility">
@@ -153,5 +167,6 @@ Parser mode: PyYAML if installed, fallback parser otherwise.</div>
     </main>
 
     <script src="{{ url_for('static', filename='settings.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='settings_racks.js') }}" defer></script>
   </body>
 </html>

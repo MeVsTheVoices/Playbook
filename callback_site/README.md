@@ -77,7 +77,18 @@ owners/mixins; avoid page-specific copies of the shell or controls.
   Access. Target Settings starts open; opening another step closes the previous
   one without clearing inputs. Cloud-Init Settings expands independently.
 
-- Settings groups Rack Identity, Image Catalog Health and Logging into compact,
+- **Racks.** Nodes are no longer assumed to share one rack. Define racks under
+  **Settings > Racks**: each has a name and an optional hostname prefix, and one
+  can be the default. Creating a node (the SD/USB form, or **Add / Edit Node
+  Manually** in Node Ops) asks which rack it goes in, preselecting the default,
+  and choosing a rack swaps in its hostname prefix. Node Ops shows each node's
+  rack under its name. A node without an assigned rack is placed in the rack
+  whose prefix its name starts with. `PUT /api/nodes/<name>/rack` with
+  `{"rack": "<name>"}`, `""` (not racked) or `null` (match by prefix) changes
+  one later. Assignments live in `racks.json` in the data directory; the first
+  rack is seeded from the old single rack name.
+
+- Settings groups Racks, Lab Identity, Image Catalog Health and Logging into compact,
   independently expandable controls. Under Node State & Maintenance, destructive
   maintenance can clear cached images or only partial downloads after confirmation.
   Active image jobs block cleanup; catalog definitions and image history remain.

@@ -18,6 +18,7 @@ import services.network
 import services.node_inventory
 import services.node_state
 import services.node_archive
+import services.racks
 
 
 class NodeInventoryTests(BaseCallbackSiteTest):
@@ -25,6 +26,8 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         super().setUp()
         services.node_archive.ARCHIVE_FILE.unlink(missing_ok=True)
         self.addCleanup(lambda: services.node_archive.ARCHIVE_FILE.unlink(missing_ok=True))
+        services.racks.RACKS_FILE.unlink(missing_ok=True)
+        self.addCleanup(lambda: services.racks.RACKS_FILE.unlink(missing_ok=True))
 
     def test_latest_node_check_preserves_saved_step_results(self) -> None:
         state = {
@@ -141,6 +144,24 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         delete = self.client.delete("/api/nodes/manual-nodes/manual-node-01")
         self.assertEqual(delete.status_code, 200)
         self.assertTrue(delete.get_json()["ok"])
+
+    def test_manual_node_rack_choice_is_validated_shown_and_forgotten_on_delete(self) -> None:
+        self.client.put("/api/racks", json={"default": "", "racks": [{"name": "Desk", "hostname_prefix": "desk-"}]})
+        base = {"group": "manual", "address": "192.0.2.5", "certificate": "rack-bootstrap-ed25519"}
+        rejected = self.client.post("/api/nodes/manual-nodes", json={**base, "name": "bench-1", "rack": "Nowhere"})
+        self.assertEqual(rejected.status_code, 400)
+        self.assertNotIn("bench-1", services.node_state._load_node_provisioning().get("manual_nodes", {}))
+
+        self.client.post("/api/nodes/manual-nodes", json={**base, "name": "bench-1", "rack": "Desk"})
+        self.client.post("/api/nodes/manual-nodes", json={**base, "name": "desk-2", "rack": ""})
+        self.client.post("/api/nodes/manual-nodes", json={**base, "name": "desk-3"})
+        nodes = {n["name"]: n for n in self.client.get("/api/nodes/summary").get_json()["nodes"]}
+        self.assertEqual((nodes["bench-1"]["rack"], nodes["bench-1"]["rack_source"]), ("Desk", "assigned"))
+        self.assertEqual((nodes["desk-2"]["rack"], nodes["desk-2"]["rack_source"]), ("", "assigned"))
+        self.assertEqual((nodes["desk-3"]["rack"], nodes["desk-3"]["rack_source"]), ("Desk", "hostname"))
+
+        self.client.delete("/api/nodes/manual-nodes/desk-2")
+        self.assertEqual(services.racks.node_rack("desk-2"), ("Desk", "hostname"))
 
     def test_manual_node_password_persists_to_provisioning_state(self) -> None:
         response = self.client.post(

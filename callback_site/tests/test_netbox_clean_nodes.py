@@ -26,6 +26,15 @@ class NetBoxCleanNodesTests(unittest.TestCase):
             clean.main()
         return {n["name"]: n for n in json.loads(out.getvalue())}
 
+    def test_portal_rack_assignment_wins_over_the_hostname_pattern(self):
+        assigned = dict(node("lab-shelf-rack-a", "2026-01-01", []), rack="Workbench")
+        unracked = dict(node("lab-shelf-rack-b", "2026-01-01", []), rack="")
+        legacy = node("lab-shelf-rack-c", "2026-01-01", [])
+        cleaned = self.run_clean([assigned, unracked, legacy], {})
+        self.assertEqual(cleaned["lab-shelf-rack-a"]["rack"], "Workbench")
+        self.assertEqual(cleaned["lab-shelf-rack-b"]["rack"], "")
+        self.assertEqual(cleaned["lab-shelf-rack-c"]["rack"], "Shelf rack")
+
     def test_normalizes_names(self):
         self.assertEqual(clean.clean_model("NucBox_G3 Pro (G3 Pro-001)", "x"), ("NucBox G3 Pro", ""))
         self.assertEqual(clean.clean_model("Raspberry Pi 5 Model B Rev 1.1", "x")[0], "Raspberry Pi 5 Model B")

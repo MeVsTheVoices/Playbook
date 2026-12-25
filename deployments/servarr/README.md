@@ -197,6 +197,19 @@ qBittorrent settings remain on its config PVC.
 
 ## Application connections
 
+```mermaid
+flowchart LR
+    Prowlarr["Prowlarr<br/>indexers"] --> Sonarr["Sonarr"]
+    Prowlarr --> Radarr["Radarr"]
+    Prowlarr --> Lidarr["Lidarr"]
+    Sonarr --> QB["qBittorrent<br/>bound to tailscale0"]
+    Radarr --> QB
+    Lidarr --> QB
+    Bazarr["Bazarr<br/>subtitles"] --> Sonarr
+    Bazarr --> Radarr
+    QB --> Media[("Shared media volume<br/>/media/downloads")]
+```
+
 After the applications and runner are ready, run:
 
 ```sh

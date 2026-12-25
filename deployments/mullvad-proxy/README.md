@@ -28,6 +28,20 @@ is retained across sidecar restarts within the same pod, but not pod replacement
 Replacement pods register new ephemeral devices and may take time to receive
 Mullvad exit nodes or may be blocked by the subscription's device limit.
 
+```mermaid
+flowchart LR
+    Client["Cluster client<br/>with credentials"] -->|"HTTP 3128<br/>SOCKS 1080"| Svc["Service mullvad-proxy"]
+    subgraph pool["Namespace mullvad-proxy"]
+        Svc -->|"one backend per<br/>TCP connection"| P1["Pod: 3proxy +<br/>Tailscale sidecar"]
+        Svc --> P2["Pod: 3proxy +<br/>Tailscale sidecar"]
+    end
+    P1 -->|"tailscale0 only"| Exit1["Mullvad exit node"]
+    P2 -->|"tailscale0 only"| Exit2["Mullvad exit node"]
+    Exit1 --> Internet["Internet"]
+    Exit2 --> Internet
+    P1 -.-x Private["Private, loopback and<br/>Tailscale addresses"]
+```
+
 ## Deployment and credentials
 
 The namespace-local Secrets are managed separately from the workload.

@@ -36,6 +36,16 @@ unreadable. Never commit or disclose the key or application credentials.
 Do not delete the PVC or use `--prune`. This single-instance SQLite setup
 is not an HA or queue-mode deployment.
 
+```mermaid
+flowchart LR
+    Tailnet["Tailnet clients<br/>editor, webhooks, OAuth"] -->|"HTTPS"| Ingress["Tailscale ingress n8n"]
+    subgraph ns["Namespace n8n"]
+        Ingress --> Svc["Service n8n"] --> Pod["n8n, single instance"]
+        Pod --> PVC[("2Gi Longhorn PVC<br/>SQLite + encryption key")]
+    end
+    Public["Public SaaS callbacks"] -.-x|"not reachable"| Ingress
+```
+
 ## Optional Assistant web search
 
 Deploy [SearXNG](../searxng/README.md) first. For an existing n8n deployment,

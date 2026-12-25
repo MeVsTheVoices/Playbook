@@ -16,6 +16,16 @@ yet; those can come later, or from [NetBox](netbox.md).
 
 ### Which rack is a node in?
 
+```mermaid
+flowchart TD
+    Node["Node"] --> Assigned{"Has an<br/>assignment?"}
+    Assigned -->|"a rack"| Rack["That rack"]
+    Assigned -->|"Not racked"| None["Not racked"]
+    Assigned -->|no| Prefix{"Name starts with a<br/>rack's hostname prefix?"}
+    Prefix -->|"yes; longest wins"| PrefixRack["The rack with<br/>that prefix"]
+    Prefix -->|no| None
+```
+
 1. If the node has an **assignment**, that wins. *Not racked* is an assignment
    too, so it overrides prefix matching.
 2. Otherwise the node is in the rack whose **hostname prefix** its name starts

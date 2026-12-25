@@ -8,6 +8,16 @@ domain, not itself a backup: make independent backups and test restores.
 
 ## Network and identity
 
+```mermaid
+flowchart LR
+    subgraph cluster["K3s cluster"]
+        Pod["Workload pod"] -->|"PVC"| Class["NFS StorageClass"]
+        Class --> CSI["NFS CSI driver<br/>controller and node"]
+    end
+    CSI -->|"NFSv4.1 on TCP 2049<br/>over Tailscale"| NAS["External NAS<br/>tag:external-storage"]
+    Policy["Tailscale ACL planner"] -.->|"rack tags may reach<br/>the NAS on 2049"| NAS
+```
+
 1. In **Tailscale ACL**, opt in to external NFS storage and choose a dedicated
    tag (default `tag:external-storage`). Merge and save the generated policy.
    Apply that tag to the external NAS using an appropriately authorized key or

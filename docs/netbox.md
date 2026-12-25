@@ -21,6 +21,25 @@ What you get when it is enabled:
 - **LDAP or SSO sign-in** for people (NetBox's built-in LDAP backend or
   python-social-auth, for example OIDC through Authentik or Keycloak).
 
+```mermaid
+flowchart LR
+    subgraph playbook["Playbook portal"]
+        NodeOps["Node Ops"]
+        Snapshot["netbox-sync/nodes.json<br/>cleaned inventory"]
+    end
+    subgraph netbox["Optional NetBox stack"]
+        NB["NetBox"]
+        Sync["netbox-sync<br/>importer"]
+        Events["Event rule"]
+    end
+    People["People"] -->|"LDAP or SSO"| NB
+    NodeOps -->|"lookup as playbook<br/>service account"| NB
+    Reports["Node reports and<br/>Terminal facts"] --> Snapshot
+    Snapshot -->|"read-only mount"| Sync
+    Sync -->|"fill-only, as you"| NB
+    NB --> Events -->|"device, VM, IP changes"| Ops["Playbook operators<br/>notification group"]
+```
+
 ## What it costs
 
 Measured on this repository's Docker Desktop host (4 CPUs, 2.6 GiB VM):
@@ -447,6 +466,15 @@ but they are not exported. The hostname is only used to choose the node.
 
 The manual import above is also run for you, so inventory accumulates in
 NetBox by default. Two parts share the work:
+
+```mermaid
+flowchart LR
+    Reports["Node reports and<br/>hardware callbacks"] --> Portal
+    Terminal["Terminal inventory tasks"] -->|"facts, then sync<br/>about 5 s later"| Portal
+    Portal["Portal<br/>export and clean"] -->|"only when changed;<br/>start and every 600 s"| File["netbox-sync/nodes.json"]
+    File -->|"checked every 30 s"| Sync["netbox-sync"]
+    Sync -->|"import as<br/>NETBOX_SYNC_OWNER"| NB["NetBox"]
+```
 
 - **The portal publishes.** With the overlay enabled, the portal writes the
   same cleaned inventory that `import-nodes` builds to `netbox-sync/nodes.json`

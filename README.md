@@ -91,8 +91,6 @@ from the [Playbook Helm chart](charts/playbook/).
 
 **Operational scope:** Playbook automates documented host and cluster
 workflows; it is not a turnkey router installer or a production HA platform.
-Workload changes use the ownership and review controls documented in the
-[workload operations guide](docs/workload-operations.md).
 
 ## Start the portal
 
@@ -120,8 +118,6 @@ For host setup, Kubernetes connectivity, credentials, and device-access limits,
 follow the [operator deployment guide](callback_site/README.md#deployment-notes).
 For a Pi deployment preflight and callback troubleshooting, see the
 [callback checklist](callback_site/README.md#pi-deployment-and-callback-checklist).
-For workload ownership, deployment controls, and current authorization status,
-see the [workload operations guide](docs/workload-operations.md).
 For the generic x86_64 host baseline and its separately authorized UEFI USB
 installer workflow, see the [Generic Linux x86_64 profile](docs/generic-linux-x64.md).
 For the Linux K3s cluster connection, see
@@ -135,7 +131,6 @@ Before committing deployment changes, install the
 | I want to... | Read |
 | --- | --- |
 | **Understand the purpose and intended architecture** | [SOHO rack vision](docs/soho-rack-vision.md) |
-| **Understand workload ownership and deployment controls** | [Workload operations](docs/workload-operations.md) |
 | **Run the portal with Docker Desktop** | [Docker Compose setup](callback_site/README.md#docker-compose) |
 | **Connect the local Kubernetes cluster** | [Linux K3s](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard) · [Docker Desktop Kubernetes and Helm](callback_site/README.md#docker-desktop-kubernetes-and-helm) |
 | **Track which rack each node is in** | [Racks](docs/racks.md) |

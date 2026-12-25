@@ -4,15 +4,8 @@ This is upstream Headlamp, not Playbook's Kubernetes page. Kubernetes does not
 include a web UI by default. Headlamp is the maintained replacement recommended
 by Kubernetes for the archived Kubernetes Dashboard.
 
-The existing release is managed by deploy/remove Actions in the private
-deployment repository; do not install a second release from Playbook's Helm
-page or with ad-hoc Helm commands. The Actions target the existing Helm release
-but are not yet authorized to run: administrator review and application of
-their role are pending. Administrator-only local previews passed; GitHub
-previews were blocked by the unapplied role. The Helm role can read and modify
-every Secret in `playbook-helm`. See the
-[workload operations guide](../../docs/workload-operations.md) before making
-deployment changes.
+Install one release per cluster; if Headlamp is already installed, update that
+release instead of adding a second one.
 
 For access to the running release:
 
@@ -38,11 +31,8 @@ For access to the running release:
    automatic cluster-admin binding. Tokens are credentials: never paste them
    into Playbook's values or configuration names. Renew expired tokens using
    kubectl. The chart does not create login tokens or privileged user bindings.
-3. Keep tailnet exposure disabled until the Headlamp Action's role is approved
-   and its GitHub preview succeeds. Do not change the managed release through
-   Playbook's Helm page or ad-hoc commands. After authorization, make exposure
-   changes only through the private deployment repository's reviewed Action;
-   keep Headlamp authentication enabled because tailnet access does not replace
+3. Keep tailnet exposure disabled until you need it. When you enable it, keep
+   Headlamp authentication enabled because tailnet access does not replace
    Kubernetes RBAC.
 
 The existing release has no persistent storage, public ingress, NodePort,

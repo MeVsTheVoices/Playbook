@@ -30,7 +30,7 @@ Vault or protected host/group vars.
 
 ## USB bootstrap workflow
 
-In the provisioning dashboard, select **Generic Linux x86_64 (UEFI USB
+In **Imager**, select **Generic Linux x86_64 (UEFI USB
 installer)**, choose the pinned Ubuntu Server ISO and a verified removable USB
 stick discovered by the configured flash-helper service, then create the
 installer. The USB is erased during creation. Booting

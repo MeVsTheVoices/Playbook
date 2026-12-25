@@ -2,7 +2,7 @@ window.NodeRoutes = (() => {
   const dialog = document.createElement("dialog");
   dialog.className = "node-routes-dialog";
   dialog.setAttribute("aria-labelledby", "node-routes-title");
-  dialog.innerHTML = '<div class="route-dialog-head"><div><p class="route-kicker">Connection paths</p><h2 id="node-routes-title">Node routes</h2></div><form method="dialog"><button aria-label="Close node routes">Close</button></form></div><p class="route-context">Local interface means the dashboard host (the container in Docker). Known paths are not live SSH reachability tests.</p><div class="route-dialog-body" role="status" aria-live="polite"></div>';
+  dialog.innerHTML = '<div class="route-dialog-head"><div><p class="route-kicker">Connection paths</p><h2 id="node-routes-title">Node routes</h2></div><form method="dialog"><button aria-label="Close node routes">Close</button></form></div><p class="route-context">Local interface means the Playbook host (the container in Docker). Known paths are not live SSH reachability tests.</p><div class="route-dialog-body" role="status" aria-live="polite"></div>';
   document.body.append(dialog);
   const content = dialog.querySelector(".route-dialog-body");
   let requestId = 0;
@@ -67,7 +67,7 @@ window.NodeRoutes = (() => {
       if (data.candidates.some((candidate) => candidate.tailnet) && !data.candidates.some((candidate) => candidate.kind === "tailnet_fqdn" || (candidate.sources || []).includes("tailscale_fqdn"))) {
         const notice = document.createElement("p");
         notice.className = "route-context";
-        notice.textContent = "Tailscale FQDN not discovered. The dashboard needs Tailscale peer status or DNS that resolves the node's Tailscale IP to its MagicDNS name.";
+        notice.textContent = "Tailscale FQDN not discovered. Playbook needs Tailscale peer status or DNS that resolves the node's Tailscale IP to its MagicDNS name.";
         content.append(notice);
       }
       if (!data.candidates.length) content.append("No connection paths recorded for this node yet.");

@@ -376,7 +376,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
     {
         "id": "playbook-server",
         "label": "Playbook Server (Ubuntu)",
-        "description": "Plain Ubuntu Server running this dashboard under Docker from a git ref, with the host SD/USB flasher. Re-run to update.",
+        "description": "Plain Ubuntu Server running the Playbook portal under Docker from a git ref, with the host SD/USB flasher. Re-run to update.",
         "tags": ["playbook-server"],
         "groups": [SERVER_GROUP],
         "input_specs": SERVER_INPUT_SPECS,

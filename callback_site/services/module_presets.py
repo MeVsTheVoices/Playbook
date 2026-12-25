@@ -255,7 +255,7 @@ def _sd_profile_inputs(module_id: str, profile: Dict[str, Any]) -> Dict[str, str
 
 
 def _sources(module_id: str, exclude_node: str = "") -> List[Dict[str, Any]]:
-    """Settings already in use elsewhere: other nodes in Node Ops and SD profiles from the provisioning dashboard."""
+    """Settings already in use elsewhere: other nodes in Node Ops and SD profiles from Imager."""
     found: List[Dict[str, Any]] = []
     latest_save: Dict[str, str] = {}
     for preset in _load_presets():
@@ -307,7 +307,7 @@ def _resolve_source(module_id: str, source: str) -> Tuple[str, Dict[str, str]]:
         values = _sd_profile_inputs(module_id, profile) if profile else {}
         if not values:
             raise KeyError(source)
-        return f"Provisioning dashboard: {ref}", values
+        return f"Imager: {ref}", values
     raise KeyError(source)
 
 

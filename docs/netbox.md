@@ -116,20 +116,20 @@ NetBox is down, only the lookup reports that it cannot reach it. A
 
 ### Where NetBox listens
 
-NetBox follows the dashboard's exposure. It binds to `CALLBACK_ADMIN_BIND`
+NetBox follows the portal's exposure. It binds to `CALLBACK_ADMIN_BIND`
 (default `127.0.0.1`) on port `8000`, and derives its browser URL and allowed
-host names from that address. With `CALLBACK_ADMIN_BIND=100.65.24.76` it is
-reachable at `http://100.65.24.76:8000/` from the tailnet with no extra
+host names from that address. With `CALLBACK_ADMIN_BIND=100.64.0.10` it is
+reachable at `http://100.64.0.10:8000/` from the tailnet with no extra
 settings. Override any piece in `.env`:
 
 ```sh
-NETBOX_BIND=127.0.0.1                     # listen somewhere other than the dashboard
+NETBOX_BIND=127.0.0.1                     # listen somewhere other than the portal
 NETBOX_PORT=8000
-NETBOX_PUBLIC_URL=https://netbox.tail00c2ce.ts.net   # e.g. behind tailscale serve
-NETBOX_ALLOWED_HOSTS=netbox localhost netbox.tail00c2ce.ts.net
+NETBOX_PUBLIC_URL=https://netbox.example.ts.net   # e.g. behind tailscale serve
+NETBOX_ALLOWED_HOSTS=netbox localhost netbox.example.ts.net
 ```
 
-If the dashboard binds `0.0.0.0`, set `NETBOX_BIND`, `NETBOX_PUBLIC_URL`, and
+If the portal binds `0.0.0.0`, set `NETBOX_BIND`, `NETBOX_PUBLIC_URL`, and
 `NETBOX_ALLOWED_HOSTS` explicitly; `0.0.0.0` is not a usable browser address,
 and NetBox rejects requests for host names it was not told about. Keep it off
 the LAN and never port-forward it.
@@ -287,7 +287,7 @@ docker compose up -d netbox netbox-worker
   [authentication docs](https://netboxlabs.com/docs/netbox/features/authentication-permissions/).
 
 Local NetBox accounts, including the administrator you created, keep working.
-Playbook's own dashboard login is separate and unchanged.
+Playbook's own portal login is separate and unchanged.
 
 ## Backups
 

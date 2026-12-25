@@ -85,7 +85,7 @@ The rendered file is ignored and can be removed after review. Do not use
 `--prune`. `kubectl apply` does **not** create a Helm release even though
 Helm renders the chart. Do not install a second Helm release over these
 resources; plan ownership and removal before switching deployment methods.
-The Playbook dashboard's existing Alloy example imports the upstream chart
+The Playbook portal's existing Alloy example imports the upstream chart
 independently: it does not automatically use these values, and saved chart
 snapshots do not update when this overlay changes.
 

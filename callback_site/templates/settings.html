@@ -32,6 +32,41 @@
           </div>
         </div>
 
+        <section class="panel activity-dock" id="activity-dock" aria-labelledby="activity-dock-heading">
+          <div class="section-head">
+            <h2 id="activity-dock-heading">Operator Activity Dock 🐣✨</h2>
+          </div>
+          <p class="note">Live imaging, callback, removable-device, and enabled integration status. Select an imaging card to open its section in Imager.</p>
+          <div class="activity-grid">
+            <a class="activity-card waiting" id="activity-sd-card" href="/#job-log">
+              <p class="k">SD Imager 🧰</p>
+              <p class="v" id="activity-sd-state">Checking…</p>
+              <p class="d" id="activity-sd-detail">Looking for active writes.</p>
+            </a>
+            <a class="activity-card waiting" id="activity-callback-card" href="/#callback-dashboard">
+              <p class="k">Callback Radar 📡</p>
+              <p class="v" id="activity-callback-state">Checking…</p>
+              <p class="d" id="activity-callback-detail">Looking for the latest callback.</p>
+            </a>
+            <a class="activity-card waiting" id="activity-device-card" href="/#sd-form">
+              <p class="k">Device Watcher 🔌</p>
+              <p class="v" id="activity-device-state">Checking…</p>
+              <p class="d" id="activity-device-detail">Looking for removable SD/USB devices.</p>
+            </a>
+            {% for integration, label in activity_integrations.items() %}
+            <div class="activity-card waiting" id="activity-{{ integration }}-card"
+                 data-activity-status-url="{{ url_for('pages.activity_integration', integration=integration) }}">
+              <p class="k">{{ label }}</p>
+              <div role="status">
+                <p class="v">Checking</p>
+                <p class="d">Waiting for the integration status check.</p>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          <a class="activity-banner waiting" id="activity-banner" href="/#sd-form">Checking Imager activity…</a>
+        </section>
+
         <div class="panel">
           <p class="section-kicker">Module health</p>
           <h2>Module Alignment Snapshot 🧩</h2>
@@ -96,7 +131,7 @@
           <div id="catalog-health-status" class="status">Idle.</div>
           <details>
           <summary>📚 Catalog Source Of Truth</summary>
-          <p class="note">Catalog entries are maintained in a YAML file for easier human edits and separation from code. Image Library and Dashboard preset availability both read from this source.</p>
+          <p class="note">Catalog entries are maintained in a YAML file for easier human edits and separation from code. Image Library and Imager use the same catalog to check preset availability.</p>
           <div class="status">File: callback_site/catalogs/image_catalog.yml
 Loaded at runtime by: callback_site/domain_defaults.py
 Parser mode: PyYAML if installed, fallback parser otherwise.</div>
@@ -120,13 +155,13 @@ Parser mode: PyYAML if installed, fallback parser otherwise.</div>
           <h2>Node State &amp; Maintenance 🗂️</h2>
           <h3 id="archived-nodes">Archived Nodes 📥</h3>
           <p class="note">
-            Retire dead or unused nodes from the callback dashboard without deleting their history.
+            Retire dead or unused nodes from the Imager callback feed without deleting their history.
             Archived nodes stay hidden even if new callbacks arrive. Restore them here when needed.
             Boot logs remain available in Node Ops; repository inventory and cluster resources are untouched.
           </p>
           <div class="button-row" style="margin-top: 0.7rem;">
             <button id="refresh-archived-nodes" class="primary">Refresh archive</button>
-            <a href="/#callback-dashboard">Manage active nodes on the callback dashboard</a>
+            <a href="/#callback-dashboard">Manage active nodes in Imager</a>
           </div>
           <div id="archive-status" class="status" role="status">Loading archived nodes...</div>
           <div id="archived-node-list" class="module-grid"></div>
@@ -147,7 +182,7 @@ Parser mode: PyYAML if installed, fallback parser otherwise.</div>
               </section>
               <section aria-labelledby="callback-clear-heading">
                 <h3 id="callback-clear-heading">Clear Callback Backlog 📭</h3>
-                <p class="note">Deletes all stored callback events, including archived nodes' events, so the dashboard event table starts fresh. This does not restore archived nodes.</p>
+                <p class="note">Deletes all stored callback events, including archived nodes' events, so the Imager event table starts fresh. This does not restore archived nodes.</p>
                 <button id="clear-callback-backlog" type="button" class="danger-alt">Clear Callback Events</button>
                 <div id="callback-clear-status" class="status" role="status">Idle.</div>
               </section>
@@ -168,5 +203,7 @@ Parser mode: PyYAML if installed, fallback parser otherwise.</div>
 
     <script src="{{ url_for('static', filename='settings.js') }}" defer></script>
     <script src="{{ url_for('static', filename='settings_racks.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='sd_job_phase.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='settings_activity.js') }}" defer></script>
   </body>
 </html>

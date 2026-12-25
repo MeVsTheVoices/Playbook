@@ -52,7 +52,6 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
         image_catalog = catalog_entries_for_ui()
         return render_template(
             "index.html",
-            activity_integrations=_activity_integrations(),
             events=events,
             image_history=_read_image_history(limit=150),
             image_summary=_image_state_summary(),
@@ -154,7 +153,7 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
 
     @pages.get("/settings")
     def settings_page() -> str:
-        return render_template("settings.html")
+        return render_template("settings.html", activity_integrations=_activity_integrations())
 
     @pages.get("/fragments/cloud-init/event-rows")
     def cloud_init_event_rows() -> str:

@@ -49,7 +49,7 @@ class ValidateCallbackSiteTests(unittest.TestCase):
         self.assertIn("sign-in required", output.getvalue())
 
     def test_node_only_port_404_points_at_the_dashboard_port(self) -> None:
-        body = b"This port only serves node callbacks. Open the dashboard on port 8089."
+        body = b"This port only serves node callbacks. Open the Playbook portal on port 8089."
         error = HTTPError("http://localhost", 404, "Not Found", {}, BytesIO(body))
         output = StringIO()
         with patch.object(validate_callback_site, "urlopen", side_effect=error) as urlopen:

@@ -21,7 +21,6 @@ async function pollJob() {
   const data = await res.json();
   if (!data.ok) {
     statusEl.textContent = data.error || "Failed to load job status";
-    updateSdActivityFromJob({ status: "failed", exit_code: 1, stdout: "", stderr: data.error || "poll failed" });
     return;
   }
   renderJob(data.job);

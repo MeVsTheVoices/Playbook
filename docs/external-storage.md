@@ -40,7 +40,7 @@ flowchart LR
 
 In **Kubernetes > Helm**, select **NFS CSI driver (external storage)**, import
 the upstream chart, set its namespace to `kube-system`, save, preview and
-review the rendered resources before confirming deployment. The dashboard
+review the rendered resources before confirming deployment. The Playbook portal
 snapshots the selected upstream Git commit; review the release directory and
 its compatibility with your cluster. Do not select `charts/latest`, which
 uses canary images. Install only one copy

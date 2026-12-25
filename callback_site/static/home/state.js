@@ -65,26 +65,6 @@ const stat24hEl = document.getElementById("stat-24h");
 
 const statHostsEl = document.getElementById("stat-hosts");
 
-const activitySdCardEl = document.getElementById("activity-sd-card");
-
-const activitySdStateEl = document.getElementById("activity-sd-state");
-
-const activitySdDetailEl = document.getElementById("activity-sd-detail");
-
-const activityCallbackCardEl = document.getElementById("activity-callback-card");
-
-const activityCallbackStateEl = document.getElementById("activity-callback-state");
-
-const activityCallbackDetailEl = document.getElementById("activity-callback-detail");
-
-const activityDeviceCardEl = document.getElementById("activity-device-card");
-
-const activityDeviceStateEl = document.getElementById("activity-device-state");
-
-const activityDeviceDetailEl = document.getElementById("activity-device-detail");
-
-const activityBannerEl = document.getElementById("activity-banner");
-
 const SD_ACTIVE_JOB_KEY = "sd-active-job-id";
 
 const SD_HOSTNAME_INCREMENTED_JOB_KEY = "sd-hostname-incremented-job-id";
@@ -116,9 +96,3 @@ let allEvents = [];
 let sdOptionProfiles = initialSdOptionProfiles || {};
 
 let sdOptionProfileOrder = Object.keys(sdOptionProfiles || {});
-
-let activityMood = {
-  sd: "idle",
-  callback: "quiet",
-  device: "connecting",
-};

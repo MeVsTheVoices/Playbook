@@ -109,8 +109,8 @@ revoke the old credential in Tailscale. Restarting briefly interrupts service.
 
 ## Deployment methods
 
-The Playbook dashboard's old Servarr preset was retired. Use the reviewed
-upstream overlay below rather than an older dashboard snapshot, which may omit
+The Playbook portal's old Servarr preset was retired. Use the reviewed
+upstream overlay below rather than an older portal snapshot, which may omit
 VPN protection or later changes. The firewall blocks the configured
 unprivileged LinuxServer PUID, not arbitrary privileged or root processes.
 

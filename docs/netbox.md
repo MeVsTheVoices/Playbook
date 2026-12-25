@@ -474,8 +474,9 @@ who it imports as, and when the last snapshot was published.
   after 15 minutes, or sooner when a newer snapshot arrives. Playbook keeps
   working either way.
 - **Tailscale data.** The portal container has no Tailscale CLI, so automatic
-  snapshots keep the Tailscale addresses that nodes report and mark every node
-  active. Those addresses are stable for a node's registration. Run
+  snapshots keep the Tailscale addresses that nodes report, drop a
+  `tailscale0` that has no address (the node never joined), and mark every
+  node active. Those addresses are stable for a node's registration. Run
   `import-nodes` from the host when you want `tailscale status` to correct
   them; both write the same way.
 - **Turn it off.** Clear `NETBOX_SYNC_OWNER` and recreate `netbox-sync`. The

@@ -745,15 +745,21 @@ The profile-specific form requires:
   **`tag:network-toolkit`**. This class uses only that tag, not the rack tags.
 - A non-root administrative user and SSH public key for private management.
 
-**Optional Pi 3B+ case display (SD imaging only).** Select *Add a rotating
-display login on the SPI OLED* or set `CLOUD_INIT_TOOLKIT_OLED=true` for CLI
-imaging. Keep the configured `operator` password as usual. Both logins use
+**Optional Pi 3B+ case display (SD imaging only).** Select one OLED option
+and keep the configured `operator` password as usual. Both logins use
 the same restricted terminal and shared session limit.
 Funnel remains a separate opt-in. Use only in a physically controlled location:
 anyone who can see the panel can read the current web login.
 
-With power disconnected, connect the 128x64 SSD1306 configured for four-wire
-SPI (not I2C): VCC to 3V3 (pin 1), GND to pin 6, DIN to BCM10 (19), CLK to
+Disconnect power and remove UPS cells before wiring. For the **four-pin
+Hosyond B09T6SJBV5**, select I2C (`CLOUD_INIT_TOOLKIT_OLED_I2C=true` for CLI).
+Wire by label: VCC to 3V3 (pin 1), GND to pin 6, SDA to BCM2 (3), SCL to
+BCM3 (5). The image enables I2C1 and loads i2c-dev. Confirm the 128x64 SSD1306
+uses address `0x3C` and the UPS does not use that address. The service does
+not scan the bus. If display initialization fails, `operator` still works.
+
+For the **seven-pin SPI** option (`CLOUD_INIT_TOOLKIT_OLED=true` for CLI),
+connect VCC to 3V3 (pin 1), GND to pin 6, DIN to BCM10 (19), CLK to
 BCM11 (23), CS to BCM8 (24), DC to BCM25 (22), RES to BCM24 (18). Check the
 UPS header, pin conflicts and module voltage before connecting. The SD writer
 enables SPI0. SPI has no presence detection: check the display locally.

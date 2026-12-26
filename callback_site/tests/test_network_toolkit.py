@@ -65,6 +65,35 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
                       files["/etc/nginx/sites-enabled/network-toolkit"]["content"])
         self.assertIn("python3-spidev", data["packages"])
 
+    def test_i2c_oled_image_selects_one_bus_and_keeps_operator(self):
+        options = {**OPTIONS, "toolkit_oled_i2c": True}
+        self.assertTrue(toolkit.validate_options({**options, "toolkit_oled": True}, boot=True))
+        env = {}
+        _map_cloud_init_options_to_env(env, "standard", options)
+        code, data, err = sd_render.SdCloudInitRenderTests().render(
+            R_PROFILE=toolkit.PROFILE, R_DIST="standard", CLOUD_INIT_TAILSCALE_AUTH_KEY=AUTH_KEY, **env,
+        )
+        self.assertEqual(code, 0, err)
+        files = sd_render.SdCloudInitRenderTests.files(data)
+        self.assertIn("python3-smbus", data["packages"])
+        self.assertNotIn("python3-spidev", data["packages"])
+        self.assertIn("TOOLKIT_OLED_BUS=i2c", files["/etc/systemd/system/rack-toolkit-oled.service"]["content"])
+        self.assertEqual(files["/etc/nginx/network-toolkit.htpasswd"]["content"].strip(), "operator:" + HASH)
+        self.assertIn("/run/rack-toolkit-oled/display", files["/etc/nginx/sites-enabled/network-toolkit"]["content"])
+
+    def test_i2c_frame_uses_ssd1306_control_bytes_and_smbus_block_limit(self):
+        panel = runpy.run_path(str(toolkit.ROLE_DIR / "files/rack-toolkit-oled"))
+        bus = unittest.mock.Mock()
+        write = panel["i2c_writer"](bus)
+        write([0xAE, 0xAF])
+        pixels = list(range(256)) * 4
+        write(pixels, pixels=True)
+        calls = bus.write_i2c_block_data.call_args_list
+        self.assertEqual(calls[0].args, (0x3C, 0, [0xAE, 0xAF]))
+        self.assertEqual(len(calls), 33)
+        self.assertTrue(all(c.args[:2] == (0x3C, 0x40) and len(c.args[2]) == 32 for c in calls[1:]))
+        self.assertEqual([b for c in calls[1:] for b in c.args[2]], pixels)
+
     def test_oled_reports_only_the_toolkit_funnel_and_live_shells(self):
         panel = runpy.run_path(str(toolkit.ROLE_DIR / "files/rack-toolkit-oled"))
         host = "pi.example.ts.net:443"
@@ -527,9 +556,11 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
             ["openssl", "passwd", "-6", "-stdin"], input=password,
             text=True, capture_output=True, check=True,
         ).stdout.strip()
-        for oled in (False, True):
+        for oled in (None, "toolkit_oled", "toolkit_oled_i2c"):
             with self.subTest(oled=oled):
-                options = {**OPTIONS, "toolkit_oled": oled, "toolkit_terminal_password_hash": password_hash}
+                options = {**OPTIONS, "toolkit_terminal_password_hash": password_hash}
+                if oled:
+                    options[oled] = True
                 files = {f["path"]: f for f in toolkit.render_files(options)}
                 self.check_nginx_login(files, password, oled)
 

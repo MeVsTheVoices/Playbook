@@ -9,13 +9,17 @@ if [[ -f "$TMP_DIR/network-config" ]]; then
   install -m 0600 "$TMP_DIR/network-config" "$TMP_DIR/boot/network-config"
 fi
 
-if [[ "$PROFILE" == "network-toolkit" && "${CLOUD_INIT_TOOLKIT_OLED:-false}" == "true" ]]; then
+if [[ "$PROFILE" == "network-toolkit" && ( "${CLOUD_INIT_TOOLKIT_OLED:-false}" == "true" || "${CLOUD_INIT_TOOLKIT_OLED_I2C:-false}" == "true" ) ]]; then
   config_target="$TMP_DIR/boot/config.txt"
   if [[ ! -f "$config_target" ]]; then
     echo "OLED setup requires Pi firmware config.txt" >&2
     exit 1
   fi
-  printf '\n[all]\ndtparam=spi=on\n' >> "$config_target"
+  if [[ "${CLOUD_INIT_TOOLKIT_OLED_I2C:-false}" == "true" ]]; then
+    printf '\n[all]\ndtparam=i2c_arm=on\n' >> "$config_target"
+  else
+    printf '\n[all]\ndtparam=spi=on\n' >> "$config_target"
+  fi
 fi
 
 if [[ "$PROFILE" == "pi5" && "${CLOUD_INIT_USB_MAX_CURRENT_ENABLE:-false}" == "true" ]]; then

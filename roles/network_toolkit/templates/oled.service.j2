@@ -1,9 +1,13 @@
 [Unit]
-Description=Network Toolkit SPI display and per-start browser login
+Description=Network Toolkit SSD1306 display and per-start browser login
 After=local-fs.target
 StartLimitIntervalSec=0
 
 [Service]
+{% if toolkit_oled_i2c %}
+ExecStartPre=/usr/sbin/modprobe i2c-dev
+Environment=TOOLKIT_OLED_BUS=i2c
+{% endif %}
 ExecStart=/usr/local/bin/rack-toolkit-oled
 RuntimeDirectory=rack-toolkit-oled
 RuntimeDirectoryMode=0750

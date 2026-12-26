@@ -238,7 +238,7 @@
               <details id="network-toolkit-section" data-cloud-init-section="toolkit" class="segment" hidden>
                 <summary>🧰 Network Toolkit (Pi 3B+)</summary>
                 <p class="segment-hint">Pi OS Lite 64-bit, Wi-Fi uplink, dedicated Ethernet and USB serial console. Browser login: operator. Enter a strong, unique password; Playbook hashes it before saving. Saving retains credentials privately for this browser session; restored fields are masked. Expired or single-use Tailscale keys still need replacement.</p>
-                <p class="segment-hint">Optional SPI OLED: the Pi also creates a display login with the same terminal access. Anyone nearby can read its password. Restarting the display service rotates only that password.</p>
+                <p class="segment-hint">Optional OLED: select I2C for the four-pin Hosyond or SPI for the seven-pin module, not both. The Pi creates a display login with the same terminal access. Anyone nearby can read its password. Restarting the display service rotates only that password.</p>
                 <p class="segment-hint">SSH stays private on Tailscale. Funnel publishes the authenticated browser terminal only when explicitly enabled, and requires tag:network-toolkit permission in your tailnet policy. No Docker, Kubernetes or Telegraf is installed.</p>
                 <div class="form-grid">
                   {% for spec in toolkit_specs %}

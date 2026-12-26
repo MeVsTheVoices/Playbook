@@ -81,7 +81,15 @@ def frame(rows):
             for y in range(0, 64, 8) for x in range(128)]
 
 
-def main():
+def i2c_writer(bus):
+    def write(data, *, pixels=False):
+        # SSD1306 control byte precedes each block; SMBus permits 32 payload bytes.
+        for start in range(0, len(data), 32):
+            bus.write_i2c_block_data(0x3C, 0x40 if pixels else 0, data[start:start + 32])
+    return write
+
+
+def spi_writer():
     import RPi.GPIO as gpio
     import spidev
 
@@ -94,17 +102,30 @@ def main():
     time.sleep(.05)
     gpio.output(reset, gpio.HIGH)
     time.sleep(.05)
-    spi.writebytes([0xae, 0xd5, 0x80, 0xa8, 63, 0xd3, 0, 0x40, 0x8d, 0x14,
+    def write(data, *, pixels=False):
+        gpio.output(dc, gpio.HIGH if pixels else gpio.LOW)
+        spi.writebytes(data)
+    return write
+
+
+def main():
+    bus = os.environ.get("TOOLKIT_OLED_BUS", "spi")
+    if bus == "i2c":
+        from smbus import SMBus
+        write = i2c_writer(SMBus(1))
+    elif bus == "spi":
+        write = spi_writer()
+    else:
+        raise ValueError("Expected i2c or spi display bus")
+    write([0xae, 0xd5, 0x80, 0xa8, 63, 0xd3, 0, 0x40, 0x8d, 0x14,
                     0x20, 0, 0xa1, 0xc8, 0xda, 0x12, 0x81, 0x7f, 0xd9, 0xf1,
                     0xdb, 0x40, 0xa4, 0xa6, 0xaf])
     password = issue_login(Path("/run/rack-toolkit-oled"))
     tick = 0
     while True:
         pixels = frame(lines(password, status(wifi), status(funnel), status(sessions), tick))
-        gpio.output(dc, gpio.LOW)
-        spi.writebytes([0x21, 0, 127, 0x22, 0, 7])
-        gpio.output(dc, gpio.HIGH)
-        spi.writebytes(pixels)
+        write([0x21, 0, 127, 0x22, 0, 7])
+        write(pixels, pixels=True)
         tick += 1
         time.sleep(4)
 

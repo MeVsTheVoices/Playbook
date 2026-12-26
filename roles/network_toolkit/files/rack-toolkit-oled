@@ -1,0 +1,113 @@
+#!/usr/bin/python3
+"""Local SSD1306 status panel for the restricted toolkit browser login."""
+
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import time
+
+
+def issue_login(directory):
+    password = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(20))
+    digest = subprocess.run(
+        ["openssl", "passwd", "-6", "-stdin"], input=password + "\n",
+        capture_output=True, text=True, check=True, timeout=10,
+    ).stdout.strip()
+    if not re.fullmatch(r"\$6\$[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}", digest):
+        raise ValueError("Unexpected browser password hash format")
+    tmp = directory / "display.new"
+    with tmp.open("x") as stream:
+        os.fchmod(stream.fileno(), 0o640)
+        stream.write("display:" + digest + "\n")
+    tmp.replace(directory / "display")
+    return password
+
+
+def read(*args):
+    return subprocess.check_output(args, text=True, timeout=3, stderr=subprocess.DEVNULL)
+
+
+def wifi():
+    device = json.loads(read("ip", "-j", "-4", "addr", "show", "dev", "wlan0"))
+    if not device or device[0]["operstate"] != "UP":
+        return "off"
+    return next((addr["local"] for addr in device[0]["addr_info"]
+                 if addr["scope"] == "global"), "on, no IP")
+
+
+def funnel():
+    config = json.loads(read("tailscale", "funnel", "status", "--json"))
+    for host, enabled in config.get("AllowFunnel", {}).items():
+        if enabled and host.endswith(":443"):
+            proxy = config["Web"][host]["Handlers"]["/"].get("Proxy", "")
+            if proxy.rstrip("/") == "http://127.0.0.1:7681":
+                return host.removesuffix(":443")
+    return "off"
+
+
+def sessions():
+    pid = int(read("systemctl", "show", "-p", "MainPID", "--value", "rack-toolkit-terminal"))
+    if not pid:
+        return "offline"
+    return str(len(Path(f"/proc/{pid}/task/{pid}/children").read_text().split()))
+
+
+def status(probe):
+    try:
+        return probe()
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return "unavailable"
+
+
+def lines(password, address, host, count, tick):
+    # Two 21-character rows; page long DNS names without losing the suffix.
+    offset = (tick % max(1, (len(host) + 41) // 42)) * 42
+    return [f"WiFi {address}", f"Sessions {count}", "Funnel (HTTPS)",
+            host[offset:offset + 21], host[offset + 21:offset + 42], "display", password]
+
+
+def frame(rows):
+    from PIL import Image, ImageDraw, ImageFont
+
+    image = Image.new("1", (128, 64))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", 9)
+    for i, text in enumerate(rows):
+        draw.text((0, i * 9 - 1), text, font=font, fill=1)
+    return [sum(image.getpixel((x, y + bit)) << bit for bit in range(8))
+            for y in range(0, 64, 8) for x in range(128)]
+
+
+def main():
+    import RPi.GPIO as gpio
+    import spidev
+
+    dc, reset = 25, 24
+    gpio.setmode(gpio.BCM)
+    gpio.setup([dc, reset], gpio.OUT, initial=gpio.LOW)
+    spi = spidev.SpiDev()
+    spi.open(0, 0)
+    spi.max_speed_hz = 4000000
+    time.sleep(.05)
+    gpio.output(reset, gpio.HIGH)
+    time.sleep(.05)
+    spi.writebytes([0xae, 0xd5, 0x80, 0xa8, 63, 0xd3, 0, 0x40, 0x8d, 0x14,
+                    0x20, 0, 0xa1, 0xc8, 0xda, 0x12, 0x81, 0x7f, 0xd9, 0xf1,
+                    0xdb, 0x40, 0xa4, 0xa6, 0xaf])
+    password = issue_login(Path("/run/rack-toolkit-oled"))
+    tick = 0
+    while True:
+        pixels = frame(lines(password, status(wifi), status(funnel), status(sessions), tick))
+        gpio.output(dc, gpio.LOW)
+        spi.writebytes([0x21, 0, 127, 0x22, 0, 7])
+        gpio.output(dc, gpio.HIGH)
+        spi.writebytes(pixels)
+        tick += 1
+        time.sleep(4)
+
+
+if __name__ == "__main__":
+    main()

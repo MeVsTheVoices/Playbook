@@ -48,6 +48,57 @@ OPTIONS = {
 
 
 class NetworkToolkitTests(BaseCallbackSiteTest):
+    def test_oled_image_keeps_operator_and_adds_runtime_login(self):
+        options = {**OPTIONS, "toolkit_oled": True}
+        self.assertTrue(toolkit.validate_options({**options, "toolkit_terminal_password_hash": ""}, boot=True))
+        self.assertTrue(toolkit.validate_options(options))
+        env = {}
+        _map_cloud_init_options_to_env(env, "standard", options)
+        code, data, err = sd_render.SdCloudInitRenderTests().render(
+            R_PROFILE=toolkit.PROFILE, R_DIST="standard", CLOUD_INIT_TAILSCALE_AUTH_KEY=AUTH_KEY, **env,
+        )
+        self.assertEqual(code, 0, err)
+        files = sd_render.SdCloudInitRenderTests.files(data)
+        self.assertEqual(files["/etc/nginx/network-toolkit.htpasswd"]["content"].strip(), "operator:" + HASH)
+        self.assertIn("/etc/systemd/system/rack-toolkit-oled.service", files)
+        self.assertIn("/run/rack-toolkit-oled/display",
+                      files["/etc/nginx/sites-enabled/network-toolkit"]["content"])
+        self.assertIn("python3-spidev", data["packages"])
+
+    def test_oled_reports_only_the_toolkit_funnel_and_live_shells(self):
+        panel = runpy.run_path(str(toolkit.ROLE_DIR / "files/rack-toolkit-oled"))
+        host = "pi.example.ts.net:443"
+        config = {"AllowFunnel": {host: True},
+                  "Web": {host: {"Handlers": {"/": {"Proxy": "http://127.0.0.1:7681"}}}}}
+        with patch.object(subprocess, "check_output", return_value=json.dumps(config)):
+            self.assertEqual(panel["funnel"](), "pi.example.ts.net")
+        config["AllowFunnel"][host] = False
+        with patch.object(subprocess, "check_output", return_value=json.dumps(config)):
+            self.assertEqual(panel["funnel"](), "off")
+        with patch.object(subprocess, "check_output", return_value="123\n"), \
+                patch.object(Path, "read_text", return_value="101 102 "):
+            self.assertEqual(panel["sessions"](), "2")
+        with patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("ip", 3)):
+            self.assertEqual(panel["status"](panel["wifi"]), "unavailable")
+
+    def test_oled_login_rotation_and_long_hostname(self):
+        panel = runpy.run_path(str(toolkit.ROLE_DIR / "files/rack-toolkit-oled"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "display"
+            old = panel["issue_login"](path.parent)
+            password = panel["issue_login"](path.parent)
+            self.assertNotEqual(old, password)
+            self.assertNotIn(password, path.read_text())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+            salt = path.read_text().split("$")[2]
+            digest = subprocess.check_output(["openssl", "passwd", "-6", "-salt", salt, "-stdin"],
+                                             input=password + "\n", text=True)
+            self.assertEqual(path.read_text(), "display:" + digest)
+        host = "long-toolkit-hostname-on-the-network.example.ts.net"
+        pages = [panel["lines"](password, "192.168.100.100", host, "10", i) for i in range(2)]
+        self.assertEqual("".join("".join(page[3:5]) for page in pages), host)
+        self.assertTrue(all(len(line) <= 21 for page in pages for line in page))
+
     def render(self, funnel: bool = False, packages: list[str] | None = None):
         env: dict[str, str] = {}
         _map_cloud_init_options_to_env(env, "standard", {
@@ -471,13 +522,19 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
 
     @unittest.skipUnless(os.environ.get("TOOLKIT_TEST_NGINX") or shutil.which("nginx"), "nginx executable is needed for the HTTP integration test")
     def test_nginx_requires_login_before_proxying_http_or_websocket(self) -> None:
-        nginx_binary = os.environ.get("TOOLKIT_TEST_NGINX") or shutil.which("nginx")
         password = "integration-test-password-not-used-in-production"
         password_hash = subprocess.run(
             ["openssl", "passwd", "-6", "-stdin"], input=password,
             text=True, capture_output=True, check=True,
         ).stdout.strip()
-        files = {f["path"]: f for f in toolkit.render_files({**OPTIONS, "toolkit_terminal_password_hash": password_hash})}
+        for oled in (False, True):
+            with self.subTest(oled=oled):
+                options = {**OPTIONS, "toolkit_oled": oled, "toolkit_terminal_password_hash": password_hash}
+                files = {f["path"]: f for f in toolkit.render_files(options)}
+                self.check_nginx_login(files, password, oled)
+
+    def check_nginx_login(self, files, password, oled):
+        nginx_binary = os.environ.get("TOOLKIT_TEST_NGINX") or shutil.which("nginx")
 
         class Backend(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -500,6 +557,7 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
             server = server.replace("127.0.0.1:7681", f"127.0.0.1:{port}")
             server = server.replace("127.0.0.1:7682", f"127.0.0.1:{backend.server_port}")
             server = server.replace("/etc/nginx/network-toolkit.htpasswd", str(auth_file))
+            server = server.replace("/run/rack-toolkit-oled/display", str(Path(tmp) / "display"))
             config = Path(tmp) / "nginx.conf"
             config.write_text(
                 f"daemon off; master_process off; pid {tmp}/nginx.pid; error_log {tmp}/error.log;\n"
@@ -530,8 +588,8 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
                                 urlopen(Request(url + path.lstrip("/"), headers={"Upgrade": "websocket", "Connection": "Upgrade"}), timeout=2)
                             self.assertEqual(failure.exception.code, 401)
                             failure.exception.close()
-                        for secret, expected in (("wrong-password", 401), (password, 200)):
-                            token = base64.b64encode(f"operator:{secret}".encode()).decode()
+                        def check(user, secret, expected):
+                            token = base64.b64encode(f"{user}:{secret}".encode()).decode()
                             request = Request(url, headers={"Authorization": "Basic " + token})
                             if expected == 401:
                                 with self.assertRaises(HTTPError) as failure:
@@ -542,6 +600,19 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
                                 with urlopen(request, timeout=2) as response:
                                     self.assertEqual(response.status, expected)
                                     self.assertEqual(response.read(), b"authenticated backend")
+                        check("operator", "wrong-password", 401)
+                        check("operator", password, 200)
+                        if oled:
+                            panel = runpy.run_path(str(toolkit.ROLE_DIR / "files/rack-toolkit-oled"))
+                            first = panel["issue_login"](Path(tmp))
+                            check("display", first, 200)
+                            check("display", password, 401)
+                            check("operator", first, 401)
+                            second = panel["issue_login"](Path(tmp))
+                            check("display", first, 401)
+                            check("display", second, 200)
+                            (Path(tmp) / "display").unlink()
+                            check("operator", password, 200)
                     finally:
                         process.terminate()
                         process.communicate(timeout=5)

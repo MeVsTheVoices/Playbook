@@ -745,6 +745,32 @@ The profile-specific form requires:
   **`tag:network-toolkit`**. This class uses only that tag, not the rack tags.
 - A non-root administrative user and SSH public key for private management.
 
+**Optional Pi 3B+ case display (SD imaging only).** Select *Add a rotating
+display login on the SPI OLED* or set `CLOUD_INIT_TOOLKIT_OLED=true` for CLI
+imaging. Keep the configured `operator` password as usual. Both logins use
+the same restricted terminal and shared session limit.
+Funnel remains a separate opt-in. Use only in a physically controlled location:
+anyone who can see the panel can read the current web login.
+
+With power disconnected, connect the 128x64 SSD1306 configured for four-wire
+SPI (not I2C): VCC to 3V3 (pin 1), GND to pin 6, DIN to BCM10 (19), CLK to
+BCM11 (23), CS to BCM8 (24), DC to BCM25 (22), RES to BCM24 (18). Check the
+UPS header, pin conflicts and module voltage before connecting. The SD writer
+enables SPI0. SPI has no presence detection: check the display locally.
+
+`rack-toolkit-oled.service` starts alongside the toolkit, generates a new
+20-character password on every service start (including reboot), and keeps
+only the SHA-512 crypt login file in `/run/rack-toolkit-oled/display`.
+No generated password is sent back to Playbook. The panel continuously shows `display`,
+the password, wlan0 IPv4/status, ttyd child count (open terminal shells) and
+configured HTTPS Funnel hostname (long names page every four seconds). This is
+not an external reachability test. `off` means no matching Funnel rule;
+`unavailable` means a status query failed. Use private SSH to inspect
+`systemctl status rack-toolkit-oled` or restart it to rotate the password.
+Stopping the service removes the temporary hash and blocks new `display`
+logins without affecting `operator`; existing terminal
+connections are not revoked. This is not a Linux user password.
+
 If Delta loses Tailscale registration and cannot be reached over SSH, attach
 its SD card to a Linux host. From the repository root, run
 `sudo bash scripts/network_toolkit_reauth_sd.sh /dev/sdd2`, replacing `/dev/sdd2`

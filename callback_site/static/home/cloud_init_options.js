@@ -35,7 +35,7 @@ const CLOUD_INIT_PROFILE_MATRIX = {
   "network-toolkit": {
     sections: ["toolkit", "toolkit-tools", "identity", "access", "tailscale", "telemetry", "nfs"],
     optionKeys: [
-      "toolkit_terminal_password_hash", "toolkit_enable_funnel", "toolkit_max_clients",
+      "toolkit_terminal_password_hash", "toolkit_enable_funnel", "toolkit_max_clients", "toolkit_oled",
       "toolkit_wifi_ssid", "toolkit_wifi_password", "toolkit_wifi_country", "wifi_networks",
       "toolkit_extra_packages",
       "full_name", "timezone", "locale", "username", "shell", "extra_ssh_keys",

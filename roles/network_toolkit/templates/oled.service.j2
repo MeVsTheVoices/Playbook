@@ -1,0 +1,21 @@
+[Unit]
+Description=Network Toolkit SPI display and per-start browser login
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/rack-toolkit-oled
+RuntimeDirectory=rack-toolkit-oled
+RuntimeDirectoryMode=0750
+Group=www-data
+UMask=0027
+Restart=on-failure
+RestartSec=10
+LimitCORE=0
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

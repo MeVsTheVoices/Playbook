@@ -4,8 +4,14 @@
     - network-toolkit
   when: rack_manage_with_ansible | bool
   block:
+    - name: Detect boot-managed OLED authentication
+      ansible.builtin.stat:
+        path: /etc/systemd/system/rack-toolkit-oled.service
+      register: toolkit_oled_unit
+
     - name: Resolve toolkit inputs
       ansible.builtin.set_fact:
+        toolkit_oled: "{{ toolkit_oled_unit.stat.exists }}"
         toolkit_terminal_password_hash: "{{ (provision_inputs | default({})).toolkit_terminal_password_hash | default(toolkit_terminal_password_hash) }}"
         toolkit_enable_funnel: "{{ (provision_inputs | default({})).toolkit_enable_funnel | default(toolkit_enable_funnel) | bool }}"
         toolkit_max_clients: "{{ ((provision_inputs | default({})).toolkit_max_clients | default('', true) | string | trim) or toolkit_max_clients }}"

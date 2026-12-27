@@ -8,6 +8,8 @@ RUN /usr/local/bin/uv pip install \
       qrcode==8.2 \
       netbox-topology-views==5.0.3 \
     && mkdir -p /opt/netbox/netbox/static/netbox_topology_views/img \
+    && cp -a /opt/netbox/venv/lib/python*/site-packages/netbox_topology_views/static/netbox_topology_views/. \
+      /opt/netbox/netbox/static/netbox_topology_views/ \
     && chown netbox:root /opt/netbox/netbox/static/netbox_topology_views/img
 
 COPY deployments/netbox/plugins.py /etc/netbox/config/plugins.py

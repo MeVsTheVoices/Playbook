@@ -116,7 +116,10 @@ NetBox is down, only the lookup reports that it cannot reach it. A
 
 The bundled NetBox image includes **Topology Views** (Plugins → Topology) and
 the existing QR-code plugin. Topology Views 5.0.3 is pinned for NetBox 4.7.8;
-it displays connections modeled with cables in NetBox.
+it displays connections modeled with cables in NetBox. Its static images,
+JavaScript and styles are included in the image. In Topology's individual
+options, enable **Show Cables** and select **Device Name** under node labels
+to make the connections and device names visible.
 
 ### Where NetBox listens
 

@@ -1,8 +1,14 @@
+{% if toolkit_oled | default(false) %}
+map $remote_user $toolkit_auth_file {
+    default /etc/nginx/network-toolkit.htpasswd;
+    display /run/rack-toolkit-oled/display;
+}
+{% endif %}
 server {
     listen 127.0.0.1:7681;
     server_name _;
     auth_basic "Network Toolkit";
-    auth_basic_user_file /etc/nginx/network-toolkit.htpasswd;
+    auth_basic_user_file {{ '$toolkit_auth_file' if toolkit_oled | default(false) else '/etc/nginx/network-toolkit.htpasswd' }};
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
     location / {

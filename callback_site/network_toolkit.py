@@ -43,6 +43,10 @@ INPUT_SPECS = [
     },
 ]
 BOOT_INPUT_SPECS = INPUT_SPECS + [
+    {"id": "toolkit_oled_i2c", "label": "Add a rotating display login on the Hosyond I2C OLED (0x3C)",
+     "input_type": "checkbox", "default": False, "required": False},
+    {"id": "toolkit_oled", "label": "Add a rotating display login on the SPI OLED",
+     "input_type": "checkbox", "default": False, "required": False},
     {"id": "toolkit_wifi_ssid", "label": "Wi-Fi uplink SSID", "input_type": "text", "required": True},
     {"id": "toolkit_wifi_password", "label": "Wi-Fi password", "input_type": "text", "required": True, "sensitive": True},
     {"id": "toolkit_wifi_country", "label": "Wi-Fi country (two letters)", "input_type": "text", "default": "US", "required": True},
@@ -93,6 +97,12 @@ def validate_options(options: dict[str, Any], *, boot: bool = False) -> list[str
     except ValueError as exc:
         errors.append(str(exc))
     password_hash = str(options.get("toolkit_terminal_password_hash") or "")
+    oled = str(options.get("toolkit_oled", False)).lower()
+    i2c = str(options.get("toolkit_oled_i2c", False)).lower()
+    if not {oled, i2c} <= {"false", "true"} or (not boot and "true" in (oled, i2c)):
+        errors.append("OLED login is a true/false SD imaging option only.")
+    if oled == i2c == "true":
+        errors.append("Select either the I2C or SPI OLED, not both.")
     if not TERMINAL_PASSWORD_HASH.fullmatch(password_hash):
         errors.append("Browser password hash must be SHA-512 crypt, generated with openssl passwd -6 -stdin.")
     funnel = options.get("toolkit_enable_funnel")
@@ -127,9 +137,18 @@ def render_files(options: dict[str, Any]) -> list[dict[str, str]]:
     if errors:
         raise ValueError("; ".join(errors))
     env = Environment(loader=FileSystemLoader(ROLE_DIR / "templates"), undefined=StrictUndefined, keep_trailing_newline=True)
-    options = {**options, "toolkit_max_clients": max_clients(options)}
+    i2c = str(options.get("toolkit_oled_i2c", False)).lower() == "true"
+    oled = i2c or str(options.get("toolkit_oled", False)).lower() == "true"
+    options = {**options, "toolkit_max_clients": max_clients(options), "toolkit_oled": oled,
+               "toolkit_oled_i2c": i2c}
     files = []
-    for path, (template, mode) in TEMPLATES.items():
+    templates = TEMPLATES.copy()
+    if oled:
+        templates["/etc/systemd/system/rack-toolkit-oled.service"] = ("oled.service.j2", "0644")
+    if i2c:
+        files.append({"path": "/etc/modules-load.d/rack-toolkit-oled.conf",
+                      "permissions": "0644", "content": "i2c-dev\n"})
+    for path, (template, mode) in templates.items():
         entry = {"path": path, "permissions": mode, "content": env.get_template(template).render(**options)}
         files.append(entry)
     for source in sorted((ROLE_DIR / "files").iterdir()):
@@ -168,6 +187,10 @@ def main() -> None:
     action = sys.argv[1]
     if action == "packages":
         packages = yaml.safe_load((ROLE_DIR / "defaults" / "main.yml").read_text())["toolkit_packages"]
+        i2c = str(options["toolkit_oled_i2c"]).lower() == "true"
+        if i2c or str(options["toolkit_oled"]).lower() == "true":
+            packages.extend(["openssl", "python3-pil", "fonts-dejavu-core"])
+            packages.extend(["python3-smbus"] if i2c else ["python3-spidev", "python3-rpi.gpio"])
         print(" ".join(dict.fromkeys(packages + extra_packages(options))))
     elif action == "files":
         text = yaml.safe_dump(render_files(options), sort_keys=False, allow_unicode=False)

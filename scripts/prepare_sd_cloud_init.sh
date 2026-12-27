@@ -142,6 +142,14 @@ case "$DISTRIBUTION" in
 esac
 
 if [[ "$PROFILE" == "network-toolkit" ]]; then
+  if [[ ! "${CLOUD_INIT_TOOLKIT_OLED_I2C:-false}" =~ ^(true|false)$ ]]; then
+    echo "CLOUD_INIT_TOOLKIT_OLED_I2C must be true or false." >&2
+    exit 1
+  fi
+  if [[ ! "${CLOUD_INIT_TOOLKIT_OLED:-false}" =~ ^(true|false)$ ]]; then
+    echo "CLOUD_INIT_TOOLKIT_OLED must be true or false." >&2
+    exit 1
+  fi
   if [[ "$DISTRIBUTION" != "standard" ]]; then
     echo "network-toolkit requires the standard distribution, not K3s." >&2
     exit 1

@@ -91,7 +91,7 @@ fi
 
 if [[ "$CLOUD_INIT_DISABLE_ROOT_SSH" == "true" || "$CLOUD_INIT_DISABLE_SSH_PASSWORD_AUTH" == "true" || -n "$CLOUD_INIT_SSH_PORT" || -n "$CLOUD_INIT_SSH_ALLOW_GROUPS" ]]; then
   cat >> "$USER_DATA_OUT" <<SSH_HARDEN_FILE
-  - path: /etc/ssh/sshd_config.d/99-rack-hardening.conf
+  - path: /etc/ssh/sshd_config.d/00-rack-hardening.conf
     permissions: "0644"
     content: |
       # Managed by rack cloud-init option defaults.

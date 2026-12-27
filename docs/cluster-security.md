@@ -39,7 +39,9 @@ reach everything.** Most of the items below narrow that.
    `KbdInteractiveAuthentication no` on every host, including the control desk.
    Use `PermitRootLogin no` unless automation needs root. Where Tailscale SSH is
    used, make the SSH grants name specific users and tags, with `check` mode for
-   humans.
+   humans. Tailscale SSH handles tailnet port 22 separately from OpenSSH, so
+   an OpenSSH key-only or forwarding setting does not establish Tailscale SSH
+   behavior. Verify both paths separately before relying on either restriction.
 3. **Replace wildcard tailnet access with grants.** An `autogroup:admin → *:*`
    rule makes every admin device a key to every port. Grant by purpose instead:
    - the K3s API (`6443`) only to operator devices,
@@ -54,6 +56,12 @@ reach everything.** Most of the items below narrow that.
    and dev servers often open firewall rules to `Anywhere`. Audit with
    `sudo ss -tulpn` and `sudo ufw status numbered`, and keep the K3s ports
    (`6443`, `2379-2380`, `8472/udp`, `10250`) scoped to the node networks.
+   For new nodes using Playbook's optional UFW baseline with Tailscale enabled,
+   K3s ports are permitted through `tailscale0` rather than opened on every
+   interface; LAN-only clients need an explicit, source-restricted rule. Without
+   Tailscale, the existing broadly accessible K3s rules remain and should be
+   narrowed to trusted node networks. These settings do not update existing
+   hosts and do not describe the separate firewalld baseline.
 
 <a id="priority-2"></a>
 ## 🟠 Priority 2: shrink the blast radius inside Kubernetes

@@ -5,6 +5,9 @@ and treat it as the source of truth for inventory. NetBox stays **optional**:
 without it Playbook behaves exactly as before, and you can add or remove the
 stack at any time without touching Playbook's own data.
 
+For verified hardware, cabling, modules and device photographs, see
+[Curating NetBox inventory](netbox-inventory.md).
+
 What you get when it is enabled:
 
 - **Node Ops → NetBox inventory** looks up the selected node among NetBox
@@ -39,6 +42,28 @@ flowchart LR
     Sync -->|"fill-only, as you"| NB
     NB --> Events -->|"device, VM, IP changes"| Ops["Playbook operators<br/>notification group"]
 ```
+
+## Documenting changes
+
+NetBox's changelog records object edits, and journal entries can explain their
+context. They are useful companions to Git, not a replacement for commits or
+pull requests: Git remains the record for repository changes, while NetBox
+documents the affected infrastructure and inventory.
+
+Only create a NetBox change note when the user explicitly asks for one or
+authorizes that workflow. An available NetBox connection, token, or automatic
+inventory sync is not permission to write an extra note. When authorized, use
+a journal entry on the existing affected object rather than changing inventory
+fields just to create a history record. Include the date, what changed and why,
+scope, and a commit or pull request reference when available. Mark work as
+planned or applied and verified; include validation and rollback notes when
+useful. Preserve the intended operator's attribution and existing manual
+fields, and keep secrets out of the entry.
+
+If there is no suitable object or the available NetBox access is read-only,
+report that the note could not be recorded instead of pretending otherwise.
+The rack has a memory; it does not need a fictional asset to pin a sticky note
+to.
 
 ## What it costs
 
@@ -116,7 +141,10 @@ NetBox is down, only the lookup reports that it cannot reach it. A
 
 The bundled NetBox image includes **Topology Views** (Plugins → Topology) and
 the existing QR-code plugin. Topology Views 5.0.3 is pinned for NetBox 4.7.8;
-it displays connections modeled with cables in NetBox.
+it displays connections modeled with cables in NetBox. Its static images,
+JavaScript and styles are included in the image. In Topology's individual
+options, enable **Show Cables** and select **Device Name** under node labels
+to make the connections and device names visible.
 
 ### Where NetBox listens
 
@@ -379,6 +407,16 @@ scripts/netbox.sh import-nodes --owner <your NetBox username> --dry-run
 scripts/netbox.sh import-nodes --owner <your NetBox username>
 ```
 
+- **Raspberry Pi ports by default.** Pi 3B+, Pi 4, and Pi 5 devices get
+  templates and actual NetBox components for their known USB, display, power,
+  GPIO, camera/display, storage, and board-specific expansion connectors.
+  Onboard Ethernet and Wi-Fi interfaces are also created when missing, including
+  for a reported Pi with no interface data. The installed P33 HAT's M.2 socket
+  is listed when that HAT is recorded as an inventory item. Planned,
+  not-yet-reported nodes wait until they are active so their generated
+  components are not mistaken for manual edits. Existing port names and
+  settings are preserved. The automatic sync uses the same board profile even
+  before the portal image is rebuilt.
 - **Yours, not Playbook's.** The import runs as `--owner`. The changelog
   shows that user, and every object is assigned to the Owner of the same
   name. The `playbook` service account is not used, so read-only bootstrap is
@@ -432,6 +470,13 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
 
 Imported devices are tagged `Playbook`. The import adds to NetBox only;
 Playbook's own inventory is unchanged.
+
+For reported Network Toolkit nodes, the importer also records the profile's
+default SSH service (TCP 22) and its loopback-only authenticated nginx proxy
+(TCP 7681) and ttyd terminal (TCP 7682). These describe expected configuration,
+not observed runtime state; SSH ports can be customized. Public Funnel HTTPS
+(TCP 443) is optional and is not assumed to be enabled. Planned devices get
+no services until reported. Existing NetBox service settings are preserved.
 
 ### Planned devices
 

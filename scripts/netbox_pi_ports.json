@@ -1,0 +1,66 @@
+{
+  "pi3bplus": {
+    "ports": [
+      {"name": "USB 2.0 Type-A 1", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "USB 2.0 Type-A 2", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "USB 2.0 Type-A 3", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "USB 2.0 Type-A 4", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "HDMI", "type": "other", "description": "Full-size HDMI display output"},
+      {"name": "Micro-USB Power", "type": "usb-micro-b", "description": "5V DC power input"},
+      {"name": "4-pole A/V Jack", "type": "other", "description": "Stereo audio and composite video output"},
+      {"name": "GPIO Header (40-pin)", "type": "other", "description": "40-pin bidirectional GPIO header"},
+      {"name": "CSI Camera", "type": "other", "description": "Camera ribbon connector"},
+      {"name": "DSI Display", "type": "other", "description": "Display ribbon connector"},
+      {"name": "microSD Card", "type": "other", "description": "Removable storage slot"},
+      {"name": "PoE HAT Header", "type": "other", "description": "Power input for an optional PoE HAT"}
+    ],
+    "interfaces": [
+      {"name": "eth0", "type": "1000base-t", "description": "Onboard Gigabit Ethernet"},
+      {"name": "wlan0", "type": "other-wireless", "description": "Onboard wireless LAN"}
+    ]
+  },
+  "pi4": {
+    "ports": [
+      {"name": "USB 3.0 Type-A 1", "type": "usb-a", "description": "USB 3.0 host port"},
+      {"name": "USB 3.0 Type-A 2", "type": "usb-a", "description": "USB 3.0 host port"},
+      {"name": "USB 2.0 Type-A 1", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "USB 2.0 Type-A 2", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "micro-HDMI 1", "type": "other", "description": "Micro-HDMI display output"},
+      {"name": "micro-HDMI 2", "type": "other", "description": "Micro-HDMI display output"},
+      {"name": "USB-C Power", "type": "usb-c", "description": "5V DC power input"},
+      {"name": "4-pole A/V Jack", "type": "other", "description": "Stereo audio and composite video output"},
+      {"name": "GPIO Header (40-pin)", "type": "other", "description": "40-pin bidirectional GPIO header"},
+      {"name": "CSI Camera", "type": "other", "description": "Camera ribbon connector"},
+      {"name": "DSI Display", "type": "other", "description": "Display ribbon connector"},
+      {"name": "microSD Card", "type": "other", "description": "Removable storage slot"},
+      {"name": "PoE HAT Header", "type": "other", "description": "Power input for an optional PoE HAT"}
+    ],
+    "interfaces": [
+      {"name": "eth0", "type": "1000base-t", "description": "Onboard Gigabit Ethernet"},
+      {"name": "wlan0", "type": "other-wireless", "description": "Onboard wireless LAN"}
+    ]
+  },
+  "pi5": {
+    "ports": [
+      {"name": "USB 3.0 Type-A 1", "type": "usb-a", "description": "USB 3.0 host port"},
+      {"name": "USB 3.0 Type-A 2", "type": "usb-a", "description": "USB 3.0 host port"},
+      {"name": "USB 2.0 Type-A 1", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "USB 2.0 Type-A 2", "type": "usb-a", "description": "USB 2.0 host port"},
+      {"name": "micro-HDMI 1", "type": "other", "description": "Micro-HDMI display output"},
+      {"name": "micro-HDMI 2", "type": "other", "description": "Micro-HDMI display output"},
+      {"name": "USB-C Power", "type": "usb-c", "description": "5V DC power input"},
+      {"name": "GPIO Header (40-pin)", "type": "other", "description": "40-pin bidirectional GPIO header"},
+      {"name": "MIPI Camera/Display 1", "type": "other", "description": "Four-lane camera/display transceiver"},
+      {"name": "MIPI Camera/Display 2", "type": "other", "description": "Four-lane camera/display transceiver"},
+      {"name": "PCIe FPC", "type": "other", "description": "PCI Express expansion connector"},
+      {"name": "Fan Header (4-pin)", "type": "other", "description": "Four-pin fan connector"},
+      {"name": "RTC Battery", "type": "other", "description": "External real-time-clock battery connector"},
+      {"name": "microSD Card", "type": "other", "description": "Removable storage slot"},
+      {"name": "PoE HAT Header", "type": "other", "description": "Power input for an optional PoE+ HAT"}
+    ],
+    "interfaces": [
+      {"name": "eth0", "type": "1000base-t", "description": "Onboard Gigabit Ethernet"},
+      {"name": "wlan0", "type": "other-wireless", "description": "Onboard wireless LAN"}
+    ]
+  }
+}

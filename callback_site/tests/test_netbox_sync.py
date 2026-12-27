@@ -102,6 +102,7 @@ class NetBoxSyncTests(BaseCallbackSiteTest):
             self.assertEqual([n["name"] for n in nodes], ["node-b"])
             self.assertTrue(nodes[0]["planned"] and nodes[0]["flashed_at"])
             self.assertEqual((nodes[0]["group"], nodes[0]["interfaces"]), ("rpi5_active", []))
+            self.assertEqual(len(nodes[0]["pi_port_profile"]["ports"]), 15)
             # Once seen, node-a stays gone even if a later snapshot no longer lists it.
             self.assertEqual([n["name"] for n in export.planned([])], ["node-b"])
             node_archive.set_archived("node-c", False)

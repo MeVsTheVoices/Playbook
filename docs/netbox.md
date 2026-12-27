@@ -580,7 +580,8 @@ flowchart LR
 - **`netbox-sync` imports.** This small service runs the NetBox image with
   the importer added (`deployments/netbox/sync.Dockerfile`). It mounts only
   that directory, read-only, checks it every 30 seconds, and imports each new
-  version, fill-only, as `NETBOX_SYNC_OWNER`. It sleeps while that is unset.
+  version as `NETBOX_SYNC_OWNER`. Inventory is fill-only; Playbook-managed
+  configuration is updated separately. It sleeps while the owner is unset.
 
 Turn it on by naming your NetBox user in `.env`, then recreate both services:
 
@@ -601,7 +602,8 @@ Ops > NetBox inventory > **Collected for NetBox** shows whether sync is on,
 who it imports as, and when the last snapshot was published.
 
 - **Same rules as the manual import.** Ownership, fill-only, hand-modeled
-  ports and placement all work as described above. The import runs as you, so
+  ports and placement all work as described above. Applied configuration is
+  updated separately in Playbook's own context section (below). The import runs as you, so
   the changelog and notifications show you, and the `playbook` service
   account still needs no write permission.
 - **Failures.** A failed import is logged with its last lines and retried
@@ -616,3 +618,26 @@ who it imports as, and when the last snapshot was published.
 - **Turn it off.** Clear `NETBOX_SYNC_OWNER` and recreate `netbox-sync`. The
   portal keeps publishing snapshots, which is harmless, and `import-nodes`
   still works.
+
+### Applied node configuration
+
+When automatic sync is enabled, successful Node Ops **Apply** runs also queue
+the applied module settings for the matching NetBox device's **Local Config
+Context**, under `playbook_applied`. Playbook owns only that section; other
+local context is left alone. If that section already exists without Playbook's
+ownership marker, sync leaves it unchanged and reports an error instead.
+
+The context records the module and time of the successful Ansible run, plus a
+conservative selection of validated, non-secret inputs. Passwords, keys,
+tokens, arbitrary configuration blobs and most free-form fields are excluded.
+This is a record of what Playbook sent, not a complete or independently verified
+live configuration. Checks, plans and failed applies are not recorded. Recent
+successful apply results still retained by Node Ops are included; older results
+that have been replaced cannot be reconstructed.
+
+Each successful module is saved separately, even if a later module fails.
+Updates are published and retried using the same snapshot worker described
+above. A failure to save the record is shown in the provisioning output;
+NetBox validation or ownership conflicts appear in `netbox-sync` logs and are
+retried. Removing a module in Playbook does not delete its last recorded
+configuration from NetBox.

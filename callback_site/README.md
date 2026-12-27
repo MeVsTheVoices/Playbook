@@ -921,7 +921,7 @@ is not replaced with an unauthenticated fallback.
 - `POST /api/nodes/<name>/boot-logs/fetch` — optional `{"route_id": "callback"}` selects a current connection-profile ID, not an arbitrary client-supplied address. No payload keeps the existing automatic strategy. Archived nodes reject collection.
 - `POST /api/nodes/provision`
 - `POST /api/openwrt/uci` — `{"node": "<openwrt node>", "port": 22}` returns allowlisted, read-only UCI `facts` and display-ready `sections` over key-based SSH
-- `GET /api/nodes/live-config?node=<name>&module=<id>` — reads that module's current settings off the node over SSH (never secrets); a failed read is `ok: false` with the reason, not an HTTP error?module=<id>&node=<name>` — saved configurations plus settings drawn from other nodes and SD profiles
+- `GET /api/nodes/live-config?node=<name>&module=<id>` — reads that module's current settings off the node over SSH (never secrets); a failed read is `ok: false` with the reason, not an HTTP error. With optional NetBox sync, successful applies also record a limited, non-secret subset of submitted inputs in the device's local config context; see [NetBox sync](../docs/netbox.md#applied-node-configuration).
 - `POST /api/nodes/module-presets` — name a saved configuration (`id`, `name`) or save a node's current inputs under a name (`node`, `module`, `name`)
 - `POST /api/nodes/module-presets/load` — fill a node's module inputs from a source (`preset:<id>`, `node:<name>`, `sd:<profile>`)
 - `DELETE /api/nodes/module-presets/<id>`

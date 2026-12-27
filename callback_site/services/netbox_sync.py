@@ -4,24 +4,28 @@ When NETBOX_SYNC_DIR is set (compose.netbox.yaml sets it), a background thread w
 same cleaned inventory that `scripts/netbox.sh import-nodes` builds to <dir>/nodes.json: on
 start, every NETBOX_SYNC_INTERVAL seconds, and shortly after a Terminal task stores new
 facts. The file is only rewritten when its content changes. The netbox-sync service
-(deployments/netbox/sync.sh) imports each new version, fill-only, as NETBOX_SYNC_OWNER.
-The portal itself never writes to NetBox.
+(deployments/netbox/sync.sh) imports inventory fill-only as NETBOX_SYNC_OWNER and
+updates the Playbook-managed configuration context. The portal never writes to NetBox.
 """
 
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import ipaddress
 import json
 import logging
 import os
+import re
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Dict, Optional
 
+from package_options import package_names
 from services.storage import BASE_DIR, _atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -33,8 +37,25 @@ _WAKE = threading.Event()
 _STATE_LOCK = threading.Lock()
 _STATE: Dict[str, Any] = {"published_at": "", "checked_at": "", "error": ""}
 _THREAD: Optional[threading.Thread] = None
+_APPLIED_LOCK = threading.Lock()
 
 TAILNET_RANGES = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
+
+# Only these free-form fields are exported; arbitrary text, credentials and
+# custom configuration blobs stay in Playbook.
+_TEXT_FIELDS = {
+    "callback-sites": {"sites"},
+    "linux-x64": {"timezone", "packages"},
+    "package-manager": {"packages"},
+    "tcp-congestion": {"algorithm"},
+    "systemd": {"service_name"},
+    "network-toolkit": {"toolkit_max_clients"},
+    "baseline": {"timezone", "ntp_servers", "packages"},
+    "tailscale": {"node_ip"},
+    "kubernetes": {"node_ip", "k3s_max_pods", "etcd_snapshot_retention"},
+    "longhorn": {"default_replica_count"},
+}
+_NUMBER_FIELDS = {"toolkit_max_clients", "k3s_max_pods", "etcd_snapshot_retention", "default_replica_count"}
 
 
 def sync_dir() -> Optional[Path]:
@@ -62,6 +83,139 @@ def _script(name: str) -> ModuleType:
     return module
 
 
+def _safe_inputs(profile_id: str, inputs: Dict[str, Any]) -> Dict[str, Any]:
+    from services.node_state import _profile_input_specs
+
+    safe: Dict[str, Any] = {}
+    for spec in _profile_input_specs(profile_id):
+        key = str(spec.get("id") or "")
+        value = inputs.get(key)
+        if spec.get("sensitive") or not isinstance(value, str):
+            continue
+        kind = spec.get("input_type")
+        if kind == "checkbox":
+            if value.lower() in {"true", "false"}:
+                safe[key] = value.lower() == "true"
+        elif kind == "select":
+            options = list(spec.get("options") or [])
+            for group_options in (spec.get("options_by_group") or {}).values():
+                options.extend(group_options)
+            if value in options:
+                safe[key] = value
+        elif key in _TEXT_FIELDS.get(profile_id, set()):
+            if key == "sites":
+                from services.network import _normalize_callback_sites
+
+                try:
+                    safe[key] = _normalize_callback_sites(value)
+                except ValueError:
+                    continue
+            elif key == "packages":
+                try:
+                    safe[key] = package_names(value, debian_only=profile_id != "package-manager")
+                except ValueError:
+                    continue
+            elif not value:
+                safe[key] = ""
+            elif key in _NUMBER_FIELDS and re.fullmatch(r"[0-9]{1,6}", value):
+                safe[key] = int(value)
+            elif key == "node_ip":
+                try:
+                    safe[key] = str(ipaddress.ip_address(value))
+                except ValueError:
+                    continue
+            elif key not in _NUMBER_FIELDS and re.fullmatch(r"[A-Za-z0-9_./,+ -]{1,256}", value):
+                safe[key] = value
+    return safe
+
+
+def _load_applied(directory: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads((directory / "applied-configs.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("Invalid NetBox applied configuration state.")
+    return data
+
+
+@contextmanager
+def _applied_write_lock(directory: Path):
+    directory.mkdir(parents=True, exist_ok=True)
+    with _APPLIED_LOCK, (directory / ".applied-configs.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def record_apply(node: str, profile_id: str, inputs: Dict[str, Any]) -> bool:
+    """Persist a successful apply before requesting an asynchronous NetBox sync."""
+    directory = sync_dir()
+    if directory is None:
+        return False
+    with _applied_write_lock(directory):
+        records = _load_applied(directory)
+        modules = records.setdefault(node, {})
+        if not isinstance(modules, dict):
+            raise ValueError(f"Invalid NetBox applied configuration state for {node}.")
+        modules[profile_id] = {
+            "applied_at": datetime.now(timezone.utc).isoformat(),
+            "inputs": _safe_inputs(profile_id, inputs),
+        }
+        _atomic_write_text(directory / "applied-configs.json", json.dumps(records, indent=1, sort_keys=True) + "\n")
+    request()
+    return True
+
+
+def _applied_configs(directory: Path) -> Dict[str, Any]:
+    """Include the latest retained successful applies when no newer record exists."""
+    from services.node_state import _load_node_provisioning
+
+    records: Dict[str, Any] = {}
+    for node, results in _load_node_provisioning().get("results", {}).items():
+        if not isinstance(results, dict):
+            continue
+        for profile_id, result in results.items():
+            if not isinstance(result, dict) or result.get("status") != "ok" or result.get("mode") != "apply":
+                continue
+            inputs = result.get("inputs")
+            timestamp = result.get("checked_at")
+            if not isinstance(inputs, dict) or not isinstance(timestamp, str) or not timestamp:
+                continue
+            try:
+                if datetime.fromisoformat(timestamp).utcoffset() is None:
+                    raise ValueError("Missing timezone")
+            except ValueError:
+                logger.warning("NetBox sync: ignoring apply result with invalid timestamp for %s/%s", node, profile_id)
+                continue
+            records.setdefault(node, {})[profile_id] = {
+                "applied_at": timestamp, "inputs": _safe_inputs(profile_id, inputs),
+            }
+    with _applied_write_lock(directory):
+        stored = _load_applied(directory)
+        for node, modules in stored.items():
+            if not isinstance(modules, dict):
+                raise ValueError(f"Invalid NetBox applied configuration state for {node}.")
+            saved = records.setdefault(node, {})
+            for profile_id, record in modules.items():
+                if not isinstance(record, dict) or not isinstance(record.get("inputs"), dict):
+                    raise ValueError(f"Invalid NetBox applied configuration for {node}/{profile_id}.")
+                try:
+                    stamp = datetime.fromisoformat(record["applied_at"])
+                    if stamp.utcoffset() is None:
+                        raise ValueError("Missing timezone")
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError(f"Invalid NetBox applied configuration timestamp for {node}/{profile_id}.") from exc
+                previous = saved.get(profile_id)
+                if previous is None or stamp >= datetime.fromisoformat(previous["applied_at"]):
+                    saved[profile_id] = record
+        if records and records != stored:
+            _atomic_write_text(directory / "applied-configs.json", json.dumps(records, indent=1, sort_keys=True) + "\n")
+    return records
+
+
 def build_snapshot() -> list[Dict[str, Any]]:
     export = _script("netbox_export_nodes")
     clean = _script("netbox_clean_nodes")
@@ -70,9 +224,13 @@ def build_snapshot() -> list[Dict[str, Any]]:
                               note=lambda name, message: notes.append(f"{name}: {message}"))
     for line in notes:
         logger.debug("NetBox sync: %s", line)
+    directory = sync_dir()
+    applied = _applied_configs(directory) if directory is not None else {}
     for node in nodes:
         if not node.get("dns_names"):
             node["dns_names"] = tailnet_dns_names(node)
+        if node["name"] in applied:
+            node["playbook_applied"] = applied[node["name"]]
     return nodes
 
 

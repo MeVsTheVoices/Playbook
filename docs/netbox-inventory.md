@@ -67,6 +67,27 @@ attachment description.
   database record and the saved image, and keep NetBox's media directory on
   persistent storage. Include media alongside the database in backups.
 
+## Document running services
+
+For each reachable host, record a dated snapshot of running and failed systemd
+services and container states in its NetBox journal. Include relevant operational
+failures, distinguish stopped from restarting containers, and leave an offline
+host unassessed. A snapshot is not continuous monitoring.
+
+Create NetBox Service records for stable, observed endpoints, identifying their
+TCP or UDP ports and whether they bind to loopback, a specific network or all
+interfaces. Keep expected configuration separate from observed runtime state,
+and preserve existing manually maintained records. Exclude transient client
+ports. A listening socket alone does not establish firewall reachability,
+authentication or public exposure.
+
+For Docker, distinguish host-published ports from container-only ports. Check
+Tailscale Serve and Funnel status separately: a configured proxy, including its
+backend, is not proof that the backend is listening or that a route works.
+When using Tailscale SSH, verify its access policy separately from OpenSSH
+settings. Record observations and unresolved findings without changing services
+or firewall rules during an inventory-only review.
+
 ## Ownership and private operational data
 
 Make changes as the intended NetBox operator, preserving changelog attribution.

@@ -5,6 +5,9 @@ and treat it as the source of truth for inventory. NetBox stays **optional**:
 without it Playbook behaves exactly as before, and you can add or remove the
 stack at any time without touching Playbook's own data.
 
+For verified hardware, cabling, modules and device photographs, see
+[Curating NetBox inventory](netbox-inventory.md).
+
 What you get when it is enabled:
 
 - **Node Ops → NetBox inventory** looks up the selected node among NetBox

@@ -9,14 +9,13 @@
 #   DRY_RUN=1      roll everything back at the end
 #   PRUNE_PLANNED=1  delete untouched planned devices that are no longer in the snapshot
 #                  (netbox-sync sets this; a partial NODES_JSON must not prune)
-# Existing objects are never overwritten: the import only creates what is missing and fills
-# empty fields, so edits made in NetBox win. One exception: a device still "planned" takes the
-# node's status once the node reports in.
+# Inventory fields are fill-only, except that a planned device is promoted when it reports.
+# The separate Playbook-managed local config context tracks successful module applies.
 import ipaddress
 import json
 import os
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
@@ -42,6 +41,7 @@ TAILNET_RANGES = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("f
 PLANNED_NOTE = "Planned in Playbook: flashed {date}, not reported yet."
 counts = {"created": 0, "filled": 0, "promoted": 0, "removed": 0}
 problems = []
+config_problems = []
 
 
 class Rollback(Exception):
@@ -152,6 +152,54 @@ def provision_toolkit_services(device, node):
                port_mappings=[mapping], description=description)
 
 
+def provision_config_context(device, node):
+    """Update only Playbook's own part of the device's local configuration context."""
+    incoming = node.get("playbook_applied")
+    if not incoming:
+        return device
+    device = Device.objects.select_for_update().get(pk=device.pk)
+    context = device.local_context_data
+    if context is None:
+        context = {}
+    if not isinstance(context, dict) or not isinstance(incoming, dict):
+        raise ValidationError("Local configuration context or Playbook configuration is not an object.")
+    context = dict(context)
+    existing = context.get("playbook_applied")
+    if existing is not None and (not isinstance(existing, dict) or existing.get("managed_by") != "Playbook"):
+        raise ValidationError("The playbook_applied context is not managed by Playbook; it was left unchanged.")
+    managed = dict(existing or {"managed_by": "Playbook"})
+    modules = managed.get("modules", {})
+    if not isinstance(modules, dict):
+        raise ValidationError("The Playbook configuration modules are not an object.")
+    modules = dict(modules)
+    for profile, record in incoming.items():
+        if not isinstance(record, dict) or not isinstance(record.get("inputs"), dict):
+            raise ValidationError(f"Invalid applied configuration for {profile}.")
+        try:
+            stamp = datetime.fromisoformat(record["applied_at"])
+            if stamp.utcoffset() is None:
+                raise ValueError("Missing timezone")
+            previous = modules.get(profile)
+            if previous:
+                prior_stamp = datetime.fromisoformat(previous["applied_at"])
+                if prior_stamp.utcoffset() is None:
+                    raise ValueError("Missing timezone")
+                if stamp < prior_stamp:
+                    continue
+        except (KeyError, TypeError, ValueError):
+            raise ValidationError(f"Invalid applied configuration timestamp for {profile}.")
+        modules[profile] = record
+    managed["modules"] = modules
+    context["playbook_applied"] = managed
+    if context != device.local_context_data:
+        device.snapshot()
+        device.local_context_data = context
+        device.full_clean()
+        device.save()
+        counts["filled"] += 1
+    return device
+
+
 def import_node(node, site, tag):
     name = node["name"]
     device = Device.objects.filter(name=name).first()
@@ -210,6 +258,11 @@ def import_node(node, site, tag):
     if status != "planned":
         provision_pi_ports(device, pi_port_profile(node))
     provision_toolkit_services(device, node)
+    try:
+        with transaction.atomic():
+            device = provision_config_context(device, node)
+    except ValidationError as exc:
+        config_problems.append(f"{name}: {'; '.join(exc.messages)}")
 
     primary = None
     dns_names = node.get("dns_names") or {}
@@ -337,3 +390,5 @@ print(f"IMPORT {'dry run (rolled back)' if dry_run else 'done'} as {user.usernam
       f"{counts['removed']} planned removed")
 for problem in problems:
     print(f"IMPORT note: {problem}")
+for problem in config_problems:
+    print(f"IMPORT config error: {problem}")

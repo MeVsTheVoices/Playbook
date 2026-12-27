@@ -52,9 +52,10 @@ async function pollProvisionJob(jobId, mode, packageOperation = false) {
       if (job.status === "completed") {
         const results = Array.isArray(job.results) ? job.results : [];
         const hasFailures = results.some((nodeResult) => (nodeResult.results || []).some((item) => item.status === "failed" || item.status === "timeout" || item.status === "unavailable"));
+        const hasSyncWarnings = results.some((nodeResult) => (nodeResult.results || []).some((item) => item.netbox_sync_error));
         provisionStatus.textContent = hasFailures
           ? `${label} finished, but one or more profiles need attention.`
-          : `${label} finished successfully.`;
+          : hasSyncWarnings ? `${label} finished, but NetBox configuration sync needs attention.` : `${label} finished successfully.`;
         provisionLog.textContent = formatProvisionResult({ results });
         await loadSummary();
         if (mode === "apply") loadLiveConfig();

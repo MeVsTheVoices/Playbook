@@ -22,6 +22,7 @@ from network_toolkit import GROUP as TOOLKIT_GROUP, PROFILE as TOOLKIT_PROFILE, 
 from playbook_server import GROUP as SERVER_GROUP, PROFILE as SERVER_PROFILE, validate_options as validate_server_options
 from package_options import package_names
 
+from services import netbox_sync
 from services.network import _default_callback_url, _normalize_callback_sites, _preferred_node_connect_target
 from services.node_inventory import _node_ops_inventory_view
 from services.node_state import (
@@ -615,6 +616,15 @@ def _apply_node_provisioning(
             node_username=node_username or None,
             node_certificate=node_certificate or None,
         )
+        if mode == "apply" and run_ansible and result["status"] == "ok":
+            try:
+                netbox_sync.record_apply(node_name, pid, profile_inputs)
+            except (OSError, ValueError, TypeError, RuntimeError) as exc:
+                logger.exception("Could not record NetBox configuration for node=%s profile=%s", node_name, pid)
+                result["netbox_sync_error"] = str(exc) or type(exc).__name__
+                result["output"] = str(result.get("output") or "") + (
+                    f"\n\nNetBox configuration sync could not be queued: {result['netbox_sync_error']}"
+                )
         node_results[pid] = result
         if mode == "apply" and result["status"] in {"failed", "timeout", "unavailable"}:
             logger.error("Stopping provisioning for node=%s after profile=%s status=%s", node_name, pid, result["status"])

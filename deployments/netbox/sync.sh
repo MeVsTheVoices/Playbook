@@ -1,5 +1,5 @@
 #!/bin/bash
-# netbox-sync: import each new inventory snapshot the portal publishes, fill-only, as NETBOX_SYNC_OWNER.
+# Import inventory fill-only and Playbook-managed configuration as NETBOX_SYNC_OWNER.
 # The portal (callback_site/services/netbox_sync.py) writes /sync/nodes.json only when it changes.
 set -uo pipefail
 
@@ -25,7 +25,8 @@ while true; do
     now=$(date +%s)
     if [[ "$hash" != "$imported" && ( "$hash" != "$failed" || $now -ge $retry_at ) ]]; then
       if output=$(NODES_FILE="$SNAPSHOT" NETBOX_OWNER="$NETBOX_SYNC_OWNER" DRY_RUN="${NETBOX_SYNC_DRY_RUN:+1}" \
-          PRUNE_PLANNED=1 "${MANAGE[@]}" </opt/playbook/netbox_import_nodes.py 2>&1) && grep -q '^IMPORT' <<<"$output"; then
+          PRUNE_PLANNED=1 "${MANAGE[@]}" </opt/playbook/netbox_import_nodes.py 2>&1) && \
+          grep -q '^IMPORT' <<<"$output" && ! grep -q '^IMPORT config error:' <<<"$output"; then
         grep '^IMPORT' <<<"$output" | while IFS= read -r line; do log "$line"; done
         imported=$hash
         failed=""

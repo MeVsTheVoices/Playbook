@@ -8,6 +8,7 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 try:
@@ -89,6 +90,71 @@ class NetBoxSyncTests(BaseCallbackSiteTest):
             nodes = netbox_sync.build_snapshot()
         self.assertEqual([node["name"] for node in nodes], ["node-a"])
         self.assertEqual(nodes[0]["primary"], "192.0.2.10/24")
+
+    def test_applied_config_is_persisted_without_secrets_or_arbitrary_text(self) -> None:
+        directory = self.enable()
+        inputs = {
+            "node_role": "control-plane", "server_token": "secret-token",
+            "k3s_config": "password: secret", "node_ip": "100.64.0.9",
+            "k3s_max_pods": "42", "k3s_taint": "true", "etcd_s3_access_key": "access-key",
+        }
+        self.assertTrue(netbox_sync.record_apply("node-a", "kubernetes", inputs))
+        record = netbox_sync._applied_configs(directory)["node-a"]["kubernetes"]
+        self.assertEqual(record["inputs"], {
+            "node_role": "control-plane", "node_ip": "100.64.0.9",
+            "k3s_max_pods": 42, "k3s_taint": True,
+        })
+        self.assertNotIn("secret", (directory / "applied-configs.json").read_text())
+        self.assertEqual(stat.S_IMODE((directory / "applied-configs.json").stat().st_mode), 0o600)
+        self.assertTrue(netbox_sync._WAKE.is_set())
+
+    def test_published_inventory_contains_the_recorded_node_configuration(self) -> None:
+        self.enable()
+        netbox_sync.record_apply("node-a", "baseline", {"timezone": "Etc/UTC", "enable_fail2ban": "true"})
+        node = {"name": "node-a", "address": "", "interfaces": []}
+        export = SimpleNamespace(export_nodes=lambda: [node])
+        clean = SimpleNamespace(clean_nodes=lambda nodes, peers, note: nodes, tailnet_peers=lambda: None)
+        with patch.object(netbox_sync, "_script", side_effect=[export, clean]), \
+             patch.object(netbox_sync, "tailnet_dns_names", return_value={}), \
+             patch("services.node_state._load_node_provisioning", return_value={"results": {}}):
+            snapshot = netbox_sync.build_snapshot()
+        self.assertEqual(snapshot[0]["playbook_applied"]["baseline"]["inputs"],
+                         {"timezone": "Etc/UTC", "enable_fail2ban": True})
+
+    def test_retained_successful_applies_are_backfilled_but_not_checks(self) -> None:
+        directory = self.enable()
+        results = {"node-a": {
+            "baseline": {"status": "ok", "mode": "apply", "checked_at": "2026-01-01T00:00:00+00:00",
+                         "inputs": {"timezone": "Etc/UTC", "enable_fail2ban": "true"}},
+            "tailscale": {"status": "ok", "mode": "check", "checked_at": "2026-01-01T00:00:00+00:00",
+                          "inputs": {"enable_ssh": "true"}},
+        }}
+        with patch("services.node_state._load_node_provisioning", return_value={"results": results}):
+            records = netbox_sync._applied_configs(directory)
+        self.assertEqual(records["node-a"]["baseline"]["inputs"], {"timezone": "Etc/UTC", "enable_fail2ban": True})
+        self.assertNotIn("tailscale", records["node-a"])
+        with patch("services.node_state._load_node_provisioning", return_value={"results": {}}):
+            self.assertEqual(netbox_sync._applied_configs(directory), records)
+
+    def test_callback_sites_are_validated_and_empty_configuration_is_preserved(self) -> None:
+        self.assertEqual(netbox_sync._safe_inputs("callback-sites", {
+            "sites": "https://callbacks.example.net/api/cloud-init/callback\nhttp://100.64.0.7:8088",
+        }), {"sites": ["https://callbacks.example.net", "http://100.64.0.7:8088"]})
+        self.assertEqual(netbox_sync._safe_inputs("callback-sites", {"sites": ""}), {"sites": []})
+        self.assertEqual(netbox_sync._safe_inputs("callback-sites", {
+            "sites": "https://user:secret@callbacks.example.net",
+        }), {})
+
+    def test_newer_retained_apply_wins_over_older_persisted_record(self) -> None:
+        directory = self.enable()
+        netbox_sync.record_apply("node-a", "baseline", {"timezone": "Etc/UTC"})
+        results = {"node-a": {"baseline": {
+            "status": "ok", "mode": "apply", "checked_at": "2999-01-01T00:00:00+00:00",
+            "inputs": {"timezone": "Europe/London"},
+        }}}
+        with patch("services.node_state._load_node_provisioning", return_value={"results": results}):
+            records = netbox_sync._applied_configs(directory)
+        self.assertEqual(records["node-a"]["baseline"]["inputs"]["timezone"], "Europe/London")
 
     def test_flashed_nodes_are_planned_until_they_report(self) -> None:
         from services import node_archive, planned_nodes

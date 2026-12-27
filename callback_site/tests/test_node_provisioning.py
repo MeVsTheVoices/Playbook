@@ -1047,6 +1047,56 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
                 if mode == "apply":
                     self.assertEqual(result["results"], [first])
 
+    def test_netbox_records_only_successful_real_applies(self) -> None:
+        for mode, run_ansible, status in (
+            ("apply", True, "ok"), ("apply", True, "failed"),
+            ("apply", False, "planned"), ("check", True, "ok"),
+        ):
+            with self.subTest(mode=mode, run_ansible=run_ansible, status=status), \
+                 patch_in("_profile_map", return_value={"baseline": {"id": "baseline"}}), \
+                 patch_in("_load_node_provisioning", return_value={"results": {}}), \
+                 patch_in("_node_profile_inputs", return_value={"baseline": {"timezone": "Etc/UTC"}}), \
+                 patch_in("_node_ops_inventory_view", return_value=[{"name": "node-a", "address": "192.0.2.1"}]), \
+                 patch_in("_preferred_node_connect_target", return_value=("192.0.2.1", "inventory")), \
+                 patch_in("_run_node_profile", return_value={"profile_id": "baseline", "status": status}), \
+                 patch_in("_run_hardware_check_callback", return_value={"status": "ok"}), \
+                 patch_in("_save_node_provisioning"), \
+                 patch("services.node_runs.netbox_sync.record_apply") as record:
+                services.node_runs._apply_node_provisioning("node-a", ["baseline"], mode, run_ansible)
+                self.assertEqual(record.call_count, int(mode == "apply" and run_ansible and status == "ok"))
+                if record.called:
+                    record.assert_called_once_with("node-a", "baseline", {"timezone": "Etc/UTC"})
+
+    def test_netbox_record_failure_is_reported_without_claiming_apply_failed(self) -> None:
+        with patch_in("_profile_map", return_value={"baseline": {"id": "baseline"}}), \
+             patch_in("_load_node_provisioning", return_value={"results": {}}), \
+             patch_in("_node_profile_inputs", return_value={}), \
+             patch_in("_node_ops_inventory_view", return_value=[{"name": "node-a", "address": "192.0.2.1"}]), \
+             patch_in("_preferred_node_connect_target", return_value=("192.0.2.1", "inventory")), \
+             patch_in("_run_node_profile", return_value={"profile_id": "baseline", "status": "ok", "output": ""}), \
+             patch_in("_save_node_provisioning"), \
+             patch("services.node_runs.netbox_sync.record_apply", side_effect=OSError("disk full")), \
+             self.assertLogs("services.node_runs", "ERROR"):
+            result = services.node_runs._apply_node_provisioning("node-a", ["baseline"], "apply", True)
+        item = result["results"][0]
+        self.assertEqual(item["status"], "ok")
+        self.assertEqual(item["netbox_sync_error"], "disk full")
+        self.assertIn("NetBox configuration sync could not be queued", item["output"])
+
+    def test_netbox_retains_success_before_a_later_module_fails(self) -> None:
+        profiles = {pid: {"id": pid} for pid in ("baseline", "docker")}
+        with patch_in("_profile_map", return_value=profiles), \
+             patch_in("_load_node_provisioning", return_value={"results": {}}), \
+             patch_in("_node_profile_inputs", return_value={"baseline": {"timezone": "UTC"}}), \
+             patch_in("_node_ops_inventory_view", return_value=[{"name": "node-a", "address": "192.0.2.1"}]), \
+             patch_in("_preferred_node_connect_target", return_value=("192.0.2.1", "inventory")), \
+             patch_in("_run_node_profile", side_effect=[
+                 {"profile_id": "baseline", "status": "ok"}, {"profile_id": "docker", "status": "failed"},
+             ]), patch_in("_save_node_provisioning"), \
+             patch("services.node_runs.netbox_sync.record_apply") as record:
+            services.node_runs._apply_node_provisioning("node-a", ["baseline", "docker"], "apply", True)
+        record.assert_called_once_with("node-a", "baseline", {"timezone": "UTC"})
+
     def test_long_run_does_not_overwrite_results_saved_for_other_nodes_meanwhile(self) -> None:
         services.node_state._save_node_provisioning({"node_configs": {}, "results": {}, "node_inputs": {}, "manual_nodes": {}})
         self.addCleanup(services.node_state._save_node_provisioning, {"node_configs": {}, "results": {}, "node_inputs": {}, "manual_nodes": {}})

@@ -195,11 +195,31 @@ class SdCloudInitRenderTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, err)
         ufw = next(c for c in self.runcmd(data) if "ufw --force enable" in c)
-        for rule in ("ufw allow in on tailscale0", "ufw allow 10250/tcp", "ufw allow 8472/udp",
-                     "ufw allow from 10.42.0.0/16", "ufw route allow to 10.43.0.0/16"):
+        for rule in ("ufw allow in on tailscale0", "ufw allow from 10.42.0.0/16",
+                     "ufw route allow to 10.43.0.0/16"):
             self.assertIn(rule, ufw)
-        self.assertNotIn("6443/tcp", ufw)
+        for port in ("10250/tcp", "8472/udp", "6443/tcp"):
+            self.assertNotIn(port, ufw)
         self.assertLess(ufw.index("tailscale0"), ufw.index("ufw --force enable"))
+
+        code, data, err = self.render(
+            R_PROFILE="pi5", CLOUD_INIT_ENABLE_FIREWALL_BASELINE="true", CLOUD_INIT_K3S_CONFIG=K3S_SERVER_CONFIG,
+            CLOUD_INIT_K3S_MODE="server", CLOUD_INIT_TAILSCALE_ENABLE="true", CLOUD_INIT_TAILSCALE_AUTH_KEY=AUTH_KEY,
+        )
+        self.assertEqual(code, 0, err)
+        ufw = next(c for c in self.runcmd(data) if "ufw --force enable" in c)
+        self.assertIn("ufw allow in on tailscale0", ufw)
+        for port in ("10250/tcp", "8472/udp", "6443/tcp"):
+            self.assertNotIn(port, ufw)
+
+        code, data, err = self.render(
+            R_PROFILE="pi5", CLOUD_INIT_ENABLE_FIREWALL_BASELINE="true", CLOUD_INIT_K3S_CONFIG=K3S_SERVER_CONFIG,
+            CLOUD_INIT_K3S_MODE="server",
+        )
+        self.assertEqual(code, 0, err)
+        ufw = next(c for c in self.runcmd(data) if "ufw --force enable" in c)
+        for port in ("10250/tcp", "8472/udp", "6443/tcp"):
+            self.assertIn(port, ufw)
 
         code, data, err = self.render(R_PROFILE="pi5", R_DIST="standard", CLOUD_INIT_ENABLE_FIREWALL_BASELINE="true")
         self.assertEqual(code, 0, err)
@@ -207,6 +227,16 @@ class SdCloudInitRenderTests(unittest.TestCase):
         self.assertIn("ufw allow 22/tcp", ufw)
         self.assertNotIn("tailscale0", ufw)
         self.assertNotIn("10.42.0.0/16", ufw)
+
+    def test_ssh_hardening_precedes_distribution_cloud_init_config(self) -> None:
+        code, data, err = self.render(
+            R_PROFILE="pi5", CLOUD_INIT_DISABLE_SSH_PASSWORD_AUTH="true", CLOUD_INIT_DISABLE_ROOT_SSH="true",
+        )
+        self.assertEqual(code, 0, err)
+        content = self.files(data)["/etc/ssh/sshd_config.d/00-rack-hardening.conf"]["content"]
+        self.assertIn("PasswordAuthentication no", content)
+        self.assertIn("KbdInteractiveAuthentication no", content)
+        self.assertIn("PermitRootLogin no", content)
 
     def test_neovim_bootstrap_preserves_existing_configs_and_is_repeatable(self) -> None:
         code, data, err = self.render(CLOUD_INIT_CONFIGURE_NEOVIM="true")

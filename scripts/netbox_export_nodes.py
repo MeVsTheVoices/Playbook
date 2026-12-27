@@ -22,6 +22,34 @@ from services.racks import with_racks
 REPORTS = os.path.join(os.environ.get("CALLBACK_APPDATA_DIR", "/data"), "node_reports")
 INTERFACE = re.compile(r"^(eth|en|wlan|wl|tailscale)\w*$")
 
+def load_pi_port_profiles():
+    profiles_json = os.environ.get("NETBOX_PI_PORT_PROFILES_JSON")
+    if profiles_json:
+        return json.loads(profiles_json)
+    with open(os.path.join(os.path.dirname(__file__), "netbox_pi_ports.json"), encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+PI_PORT_PROFILES = load_pi_port_profiles()
+
+
+def pi_port_profile(model, group=""):
+    """Return the known physical connectors for a Raspberry Pi model or inventory group."""
+    model = str(model or "").casefold()
+    group = str(group or "").casefold()
+    if "raspberry pi 5" in model or group.startswith("rpi5_"):
+        board = "pi5"
+    elif "raspberry pi 4" in model or group.startswith("rpi4_"):
+        board = "pi4"
+    elif "raspberry pi 3 model b plus" in model or group.startswith("rpi_3bplus_"):
+        board = "pi3bplus"
+    else:
+        return None
+    return {
+        "ports": [dict(port) for port in PI_PORT_PROFILES[board]["ports"]],
+        "interfaces": [dict(iface) for iface in PI_PORT_PROFILES[board]["interfaces"]],
+    }
+
 
 def latest_reports():
     latest = {}
@@ -138,7 +166,9 @@ def export_nodes():
             "reported_at": str(data.get("received_at") or ""),
             "interfaces": interfaces(report),
         }
-        nodes.append(with_terminal_facts(node, observed.get(str(name or "").lower()) or {}))
+        node = with_terminal_facts(node, observed.get(str(name or "").lower()) or {})
+        node["pi_port_profile"] = pi_port_profile(node["model"], node["group"])
+        nodes.append(node)
     nodes.extend(planned(nodes))
     return nodes
 
@@ -152,6 +182,7 @@ def planned(seen):
         "rack": item.get("rack") or "",
         "address": "", "model": "", "vendor": "", "serial": "", "architecture": "",
         "memory_gib": None, "nvme": "", "os": "", "reported_at": "", "interfaces": [],
+        "pi_port_profile": pi_port_profile("", group_for_profile(str(item.get("profile") or "").lower())),
         "planned": True, "flashed_at": str(item.get("flashed_at") or ""),
     } for item in records]
 

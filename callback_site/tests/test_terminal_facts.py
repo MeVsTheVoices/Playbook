@@ -197,3 +197,17 @@ class TerminalFactsTests(BaseCallbackSiteTest):
         node = {k: "" for k in ("model", "vendor", "serial", "architecture", "nvme", "os")}
         node.update(memory_gib=None, reported_at="", interfaces=[])
         self.assertEqual([i["name"] for i in export.with_terminal_facts(node, router)["interfaces"]], ["eth1", "wlan0"])
+
+    def test_netbox_export_includes_model_specific_pi_connectors(self) -> None:
+        spec = importlib.util.spec_from_file_location("netbox_export_nodes", APP_DIR.parent / "scripts" / "netbox_export_nodes.py")
+        export = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(export)
+
+        pi5 = export.pi_port_profile("Raspberry Pi 5 Model B (4 GB)")
+        pi4 = export.pi_port_profile("", "rpi4_active")
+        pi3 = export.pi_port_profile("Raspberry Pi 3 Model B Plus")
+        self.assertEqual(len(pi5["ports"]), 15)
+        self.assertEqual(len(pi4["ports"]), 13)
+        self.assertEqual(len(pi3["ports"]), 12)
+        self.assertEqual([iface["name"] for iface in pi5["interfaces"]], ["eth0", "wlan0"])
+        self.assertIsNone(export.pi_port_profile("NucBox G3 Pro", "linux_x64_active"))

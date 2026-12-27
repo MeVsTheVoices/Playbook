@@ -396,6 +396,10 @@ class NetworkToolkitTests(BaseCallbackSiteTest):
             ["network-console ALL=(root) NOPASSWD: /usr/bin/ls -l -- /dev/serial/by-id/"],
         )
         self.assertNotIn("/usr/bin/screen", sudoers)
+        sshd = files["/etc/ssh/sshd_config.d/00-network-toolkit.conf"]["content"]
+        self.assertIn("DisableForwarding yes", sshd)
+        self.assertIn("AllowTcpForwarding no", sshd)
+        self.assertIn("X11Forwarding no", sshd)
         funnel = files["/etc/systemd/system/rack-toolkit-funnel.service"]["content"]
         self.assertIn("ExecStartPre=/usr/local/bin/rack-toolkit-check", funnel)
         self.assertIn("--https=443 http://127.0.0.1:7681", funnel)

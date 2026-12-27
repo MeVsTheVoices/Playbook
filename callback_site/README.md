@@ -797,8 +797,11 @@ without dropping existing sessions. Node Ops and the role restart the terminal
 when this changes, which closes open sessions. Each session starts with a
 coloured banner (`rack-toolkit-shell`) showing the node, addresses, sessions in
 use and serial adapters; set `NO_COLOR` to disable colour.
-SSH password and root logins are disabled; the firewall allows inbound SSH only
-over Tailscale, and blocks forwarding. No router port-forward is needed.
+OpenSSH password and root logins and forwarding are disabled; the firewall allows
+inbound SSH only over Tailscale. If Tailscale SSH is enabled, it handles port 22
+on the tailnet separately from OpenSSH: its authentication and forwarding behavior
+are governed by Tailscale, not `sshd_config`. Verify the tailnet SSH policy and
+forwarding behavior independently. No router port-forward is needed.
 Funnel is public, not tailnet-authenticated: anyone on the internet can reach
 the login prompt. Follow your organization's policy before publishing it.
 

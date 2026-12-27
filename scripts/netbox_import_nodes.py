@@ -24,9 +24,12 @@ from django.db import transaction
 from django.test import RequestFactory
 from django.utils.text import slugify
 
-from dcim.models import Device, DeviceRole, DeviceType, Interface, MACAddress, Manufacturer, Platform, Rack, Site
+from dcim.models import (
+    Device, DeviceRole, DeviceType, FrontPort, FrontPortTemplate, Interface, InterfaceTemplate,
+    InventoryItem, MACAddress, Manufacturer, Platform, Rack, Site,
+)
 from extras.models import Tag
-from ipam.models import IPAddress, Prefix
+from ipam.models import IPAddress, Prefix, Service
 from netbox.context_managers import event_tracking
 from users.models import Owner, User
 
@@ -95,6 +98,60 @@ def ip_labels(device, interface, host, dns_names):
     return {"description": f"{device} {interface}" + (" (Tailscale)" if tailnet else ""), "dns_name": dns_name}
 
 
+def pi_port_profile(node):
+    profile = node.get("pi_port_profile")
+    if profile is not None:
+        return profile
+    model = str(node.get("model") or "").casefold()
+    group = str(node.get("group") or "").casefold()
+    if "raspberry pi 5" in model or group.startswith("rpi5_"):
+        board = "pi5"
+    elif "raspberry pi 4" in model or group.startswith("rpi4_"):
+        board = "pi4"
+    elif "raspberry pi 3 model b plus" in model or group.startswith("rpi_3bplus_"):
+        board = "pi3bplus"
+    else:
+        return None
+    with open("/opt/playbook/netbox_pi_ports.json", encoding="utf-8") as handle:
+        return json.load(handle)[board]
+
+
+def provision_pi_ports(device, profile):
+    if not profile:
+        return
+    device_type = device.device_type
+    is_pi_type = device_type.manufacturer.name == "Raspberry Pi" and device_type.model.startswith("Raspberry Pi")
+    if is_pi_type:
+        for spec in profile["ports"]:
+            values = {"type": spec["type"], "description": spec["description"], "positions": 1}
+            upsert(FrontPortTemplate, {"device_type": device_type, "name": spec["name"]}, **values)
+    for spec in profile["ports"]:
+        upsert(FrontPort, {"device": device, "name": spec["name"]},
+               type=spec["type"], description=spec["description"], positions=1)
+    for spec in profile["interfaces"]:
+        values = {"type": spec["type"], "description": spec["description"]}
+        if is_pi_type:
+            upsert(InterfaceTemplate, {"device_type": device_type, "name": spec["name"]}, **values)
+        upsert(Interface, {"device": device, "name": spec["name"]}, **values)
+    if InventoryItem.objects.filter(device=device, part_id="P33", manufacturer__name="GeeekPi").exists():
+        upsert(FrontPort, {"device": device, "name": "M.2 M-Key (P33 HAT)"},
+               type="other", description="NVMe SSD socket on the installed GeeekPi P33 PoE+ NVMe HAT", positions=1)
+
+
+def provision_toolkit_services(device, node):
+    if node.get("status") == "planned" or not (node.get("group") or "").startswith("network_toolkit_"):
+        return
+    parent_type = ContentType.objects.get_for_model(Device)
+    services = (
+        ("Toolkit SSH", "tcp/22", "Default SSH port; access restricted to Tailscale. Configuration may differ."),
+        ("Toolkit terminal proxy", "tcp/7681", "Authenticated nginx proxy; loopback only. Public Funnel is optional."),
+        ("Toolkit browser terminal", "tcp/7682", "Restricted ttyd terminal; loopback only, behind nginx."),
+    )
+    for name, mapping, description in services:
+        upsert(Service, {"parent_object_type": parent_type, "parent_object_id": device.pk, "name": name},
+               port_mappings=[mapping], description=description)
+
+
 def import_node(node, site, tag):
     name = node["name"]
     device = Device.objects.filter(name=name).first()
@@ -149,6 +206,10 @@ def import_node(node, site, tag):
         device.full_clean()
         device.save()
         counts["promoted"] += 1
+
+    if status != "planned":
+        provision_pi_ports(device, pi_port_profile(node))
+    provision_toolkit_services(device, node)
 
     primary = None
     dns_names = node.get("dns_names") or {}

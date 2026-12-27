@@ -116,7 +116,8 @@ import_nodes() {
   [[ -n "$owner" ]] || { echo "import-nodes needs --owner <NetBox username>." >&2; exit 2; }
   umask 077
   mkdir -p "$DIR"
-  compose exec -T callback-site python - <"$ROOT/scripts/netbox_export_nodes.py" \
+  compose exec -T -e NETBOX_PI_PORT_PROFILES_JSON="$(cat "$ROOT/scripts/netbox_pi_ports.json")" \
+    callback-site python - <"$ROOT/scripts/netbox_export_nodes.py" \
     | python3 "$ROOT/scripts/netbox_clean_nodes.py" >"$DIR/nodes.json.tmp"
   mv "$DIR/nodes.json.tmp" "$DIR/nodes.json"
   echo "Cleaned inventory: $DIR/nodes.json"

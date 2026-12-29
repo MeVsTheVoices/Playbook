@@ -86,6 +86,136 @@ for over 20 minutes), so keep `NETBOX_WEB_MEMORY` at 1280m or more.
 NetBox Labs' Kubernetes discovery (Diode and NetBox Assurance) is out of scope:
 it needs a much larger host (NetBox Labs lists 16 GB for non-production).
 
+## Optional Kubernetes cluster links
+
+The optional [`netbox_kubernetes_sync.py`](../scripts/netbox_kubernetes_sync.py)
+job reads Kubernetes node names and links explicitly mapped nodes to **existing
+NetBox devices**. It creates a Kubernetes cluster type and cluster if they do
+not exist. It does not create devices, map VMs, discover workloads or addresses,
+or write to Kubernetes during synchronization. This job is separate from the
+Node Ops importer and is disabled until you set it up.
+
+Existing device fields and ownership are preserved. A device already assigned
+to another cluster, an ambiguous cluster name, a mismatched device ID/name, or
+a missing conditional-update ETag stops the run before writes. An absent
+mapped node or an unmapped Kubernetes node is reported; existing links are
+never removed. Device updates use `If-Match` to reject concurrent changes.
+NetBox 4.7.8 or later is required. Runs are not atomic across objects: if a
+later write fails, earlier changes remain; resolve the error and rerun.
+Run only one sync job for a given cluster and avoid concurrent manual cluster
+creation: NetBox can allow duplicate cluster names, and lookup and creation are
+separate requests.
+
+### Setup
+
+Run on a Linux host with Python 3, `kubectl`, and network access to the
+Kubernetes and NetBox APIs. Select the exact Kubernetes node names and existing
+NetBox device IDs and names. Do not map a VM as a device or guess at a match.
+Confirm that the chosen cluster name is unique in NetBox, including objects
+the service account cannot see.
+
+1. Use an administrator kubeconfig only to create a node-list-only identity and
+   issue its credential:
+
+   ```sh
+   D="$HOME/.config/playbook/netbox-kubernetes"
+   install -d -m 700 "$D"
+   kubectl apply -f deployments/netbox/kubernetes-reader.yaml
+   python3 scripts/netbox_kubernetes_kubeconfig.py --output "$D/kubeconfig"
+   kubectl --kubeconfig "$D/kubeconfig" auth can-i list nodes
+   kubectl --kubeconfig "$D/kubeconfig" auth can-i get secrets -n kube-system
+   ```
+
+   The last two answers should be `yes` and `no`. The helper requires a
+   verified HTTPS Kubernetes connection and prints the credential's actual
+   expiry. Renew it before expiry by rerunning the helper using an
+   administrator kubeconfig; the API server may shorten the requested
+   lifetime. The scheduled job never falls back to administrator credentials.
+
+2. In NetBox, create a dedicated active service account with no superuser or
+   staff privileges and a write-enabled API token. Grant it these object
+   permissions, substituting the chosen cluster name and device IDs:
+
+   | Object type | Actions | Constraint |
+   | --- | --- | --- |
+   | Cluster type | View, add | `{"slug": "kubernetes"}` |
+   | Cluster | View, add | `{"name": "My K3s"}` |
+   | Device | View, change | `{"id__in": [11, 12]}` |
+
+   Ensure other user, group, and default permissions do not broaden access.
+   Device change permission technically permits changing other fields on
+   those devices; the job only sends the `cluster` field. The account appears
+   in NetBox's changelog. Store the token in `$D/netbox-token` with mode
+   `0600`; do not commit it or put it in a shell command or history.
+
+3. Create `$D/config.json`, mode `0600`, with your values and absolute paths:
+
+   ```json
+   {
+     "netbox_url": "https://netbox.example.com",
+     "token_file": "/home/user/.config/playbook/netbox-kubernetes/netbox-token",
+     "kubeconfig": "/home/user/.config/playbook/netbox-kubernetes/kubeconfig",
+     "cluster_name": "My K3s",
+     "owner_id": 3,
+     "nodes": {
+       "node-a-12345678": {"id": 11, "name": "node-a"},
+       "node-b-12345678": {"id": 12, "name": "node-b"}
+     }
+   }
+   ```
+
+   `owner_id` is the NetBox Owner ID applied to newly created cluster records;
+   omit it to create those records without an owner. HTTPS uses the host's
+   trusted CA certificates. To allow an unencrypted connection on a trusted
+   network only, explicitly set `"allow_http": true`; HTTP exposes the token
+   in transit. Update the device permission and mapping together when adding
+   nodes. Cluster renames do not migrate existing links.
+
+4. Preview and review every proposed change:
+
+   ```sh
+   python3 scripts/netbox_kubernetes_sync.py --config "$D/config.json" --dry-run
+   ```
+
+   The preview makes no NetBox writes. It checks the objects visible to the
+   service account, but cannot prove that later writes are authorized or that
+   state will not change before the apply.
+
+5. After reviewing the preview, install the job and user timer:
+
+   ```sh
+   install -d -m 700 "$HOME/.local/lib/playbook/netbox-kubernetes" "$HOME/.config/systemd/user"
+   install -m 755 scripts/netbox_kubernetes_sync.py "$HOME/.local/lib/playbook/netbox-kubernetes/sync.py"
+   install -m 644 deployments/netbox/playbook-netbox-kubernetes.{service,timer} "$HOME/.config/systemd/user/"
+   systemctl --user daemon-reload
+   systemctl --user start playbook-netbox-kubernetes.service
+   systemctl --user enable --now playbook-netbox-kubernetes.timer
+   ```
+
+   The timer runs every 15 minutes. Enable user lingering if the job must run
+   when you are logged out. Check `systemctl --user list-timers
+   playbook-netbox-kubernetes.timer` and `journalctl --user -u
+   playbook-netbox-kubernetes.service`. Reinstall the script after updating
+   the checkout.
+
+To stop, run `systemctl --user disable --now
+playbook-netbox-kubernetes.timer` and stop any running service. Disable the
+dedicated NetBox token and remove the Kubernetes identity if no longer
+needed. This does not undo inventory changes: review and remove any unwanted
+cluster links or newly created cluster records manually in NetBox.
+
+### Longer-term operator
+
+The [community NetBox Operator](https://github.com/netbox-community/netbox-operator)
+manages explicitly declared network resources rather than automatically
+discovering existing cluster devices. [NetBox Herald](https://github.com/fabiomatavelli/netbox-herald)
+discovers cluster state, but its documented NetBox compatibility ends at 4.6,
+it manages its own objects rather than adopting existing devices, and disabling
+a resource deletes managed objects by default. Before replacing this bridge
+with any operator, verify version support, existing-device matching, field
+ownership, disable and deletion behavior, and migration. Do not run competing
+writers against the same fields.
+
 ## Enable
 
 1. Generate local secrets. They land in `.local/netbox/` (gitignored, mode

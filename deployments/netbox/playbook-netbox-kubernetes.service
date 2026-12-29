@@ -1,0 +1,10 @@
+[Unit]
+Description=Link Kubernetes nodes to existing NetBox devices
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/lib/playbook/netbox-kubernetes/sync.py --config %h/.config/playbook/netbox-kubernetes/config.json
+MemoryAccounting=yes
+MemoryMax=256M
+TimeoutStartSec=90
+NoNewPrivileges=yes

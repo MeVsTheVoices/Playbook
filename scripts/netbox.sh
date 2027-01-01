@@ -15,7 +15,7 @@ Usage: scripts/netbox.sh init
        scripts/netbox.sh bootstrap [--write]
        scripts/netbox.sh import-nodes --owner USER [--dry-run] [--site NAME] [--rack-width INCHES]
        scripts/netbox.sh operator-bootstrap --owner USER
-
+       scripts/netbox.sh label-templates --owner USER
 init       Create local NetBox secrets under .local/netbox/ (existing files are kept).
 bootstrap  Create or update the "playbook" NetBox service account and its object
            permission and issue a fresh API token into .local/netbox/portal/api-token,
@@ -32,6 +32,9 @@ operator-bootstrap
            Setup changes are logged as USER, who owns the tenant and field; existing values win.
            Revoke previous tokens in NetBox after verifying reconciliation.
            Set NETBOX_OPERATOR_TENANT (default Kubernetes) or NETBOX_OPERATOR_NAMESPACE.
+label-templates
+           Add Playbook's NetBox Labels templates (50 x 25 mm asset label, Niimbot D110
+           40 x 12 mm) as USER. Templates that already exist are left unchanged.
 
 Secrets live in $PLAYBOOK_PROJECT_DIR/.local/netbox (default: this checkout). Run bootstrap
 with the same COMPOSE_FILE that runs the stack; use absolute paths when the files come
@@ -173,9 +176,26 @@ operator_bootstrap() {
   fi
 }
 
+label_templates() {
+  local owner=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --owner) owner="${2:-}"; shift 2 ;;
+      *) usage >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$owner" ]] || { echo "label-templates needs --owner <NetBox username>." >&2; exit 2; }
+  local output
+  output="$(compose exec -T -e NETBOX_OWNER="$owner" netbox \
+    /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell \
+    <"$ROOT/scripts/netbox_label_templates.py")"
+  sed -n -e 's/^LABEL_TEMPLATE=//p' -e 's/^LABEL_TEMPLATE_OWNER=/Changes logged as: /p' <<<"$output"
+}
+
 case "${1:-}" in
   init) init ;;
   operator-bootstrap) shift; operator_bootstrap "$@" ;;
+  label-templates) shift; label_templates "$@" ;;
   import-nodes) shift; import_nodes "$@" ;;
   bootstrap) shift; bootstrap "$@" ;;
   *) usage; [[ "${1:-}" == -h || "${1:-}" == --help ]] || exit 2 ;;

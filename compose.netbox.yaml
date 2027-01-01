@@ -1,7 +1,7 @@
 # Optional NetBox inventory stack. Enable it by adding this file to COMPOSE_FILE;
 # scripts/netbox.sh init creates the local secret files first. See docs/netbox.md.
 x-netbox: &netbox
-  image: ${NETBOX_IMAGE:-playbook-netbox-topology:v4.7.8-5.1.2}
+  image: ${NETBOX_IMAGE:-playbook-netbox-inventory:v4.7.8-5.1.2}
   build:
     context: ${NETBOX_BUILD_CONTEXT:-.}
     dockerfile: deployments/netbox/topology.Dockerfile

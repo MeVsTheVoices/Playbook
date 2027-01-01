@@ -1,0 +1,28 @@
+version: 1
+canvas:
+  columns: 12
+  rows: 1
+  cell_size: 0
+views:
+  front:
+    rows:
+      - sequence:
+          kind: port
+          prefix: p
+          count: 12
+          pattern: all
+  rear:
+    rows:
+      - elements:
+          - {kind: port, key: "1--rear-", label: "1"}
+          - {kind: port, key: "2--rear-", label: "2"}
+          - {kind: port, key: "3--rear-", label: "3"}
+          - {kind: port, key: "4--rear-", label: "4"}
+          - {kind: port, key: "5--rear-", label: "5"}
+          - {kind: port, key: "6--rear-", label: "6"}
+          - {kind: port, key: "7--rear-", label: "7"}
+          - {kind: port, key: "8--rear-", label: "8"}
+          - {kind: port, key: "9--rear-", label: "9"}
+          - {kind: port, key: "10--rear-", label: "10"}
+          - {kind: port, key: "11--rear-", label: "11"}
+          - {kind: port, key: "12--rear-", label: "12"}

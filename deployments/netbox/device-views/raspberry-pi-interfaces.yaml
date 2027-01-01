@@ -1,0 +1,17 @@
+version: 1
+meta:
+  description: Raspberry Pi onboard Ethernet and Wi-Fi interfaces
+canvas:
+  columns: 2
+  rows: 1
+  cell_size: 64
+views:
+  front:
+    rows:
+      - elements:
+          - kind: interface
+            key: eth0
+            label: Ethernet
+          - kind: interface
+            key: wlan0
+            label: Wi-Fi

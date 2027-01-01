@@ -493,12 +493,25 @@ NetBox is down, only the lookup reports that it cannot reach it. A
 `NETBOX_API_TOKEN` set in `.env` overrides the bootstrapped token file.
 
 The bundled NetBox image includes **Topology Views** 5.0.3 (Plugins → Topology),
-**NetBox Inventory** 2.7.2 for hardware asset tracking, and **NetBox Labels**
-0.5.2 for single and bulk label printing, all pinned for NetBox 4.7.8.
+**NetBox Inventory** 2.7.2 for hardware asset tracking, **NetBox Labels**
+0.5.2 for single and bulk label printing, and **NetBox Device View** 0.8.0 for
+device port diagrams, all pinned for NetBox 4.7.8.
 Topology Views displays connections modeled with cables in NetBox. Its static images,
 JavaScript and styles are included in the image. In Topology's individual
 options, enable **Show Cables** and select **Device Name** under node labels
 to make the connections and device names visible.
+
+### Device port diagrams
+
+[NetBox Device View](https://github.com/peterbaumert/netbox-device-view) adds
+a **Device View** tab to device detail pages. To populate it, add an SVG YAML
+layout under **Plugins → Device Views** for the device type, using that type's
+port keys. All devices of the type share the layout, while port and cable
+states come from each device. Installing the plugin does not create layouts.
+Use the [Raspberry Pi interface layout](../deployments/netbox/device-views/raspberry-pi-interfaces.yaml)
+for each Raspberry Pi device type; it shows the onboard `eth0` and `wlan0`
+interfaces. For the Shorty rack's GeeekPi patch panel, use the
+[12-port CAT6 layout](../deployments/netbox/device-views/geeekpi-12-port-cat6.yaml).
 
 ### Hardware inventory
 
@@ -639,7 +652,7 @@ them with `docker compose up -d --no-build --wait netbox netbox-worker netbox-sy
 directory with the NetBox overlay in `COMPOSE_FILE`.
 NetBox applies migrations on start. Follow NetBox's release notes and do not
 skip major versions.
-The Inventory and Labels plugins add their own tables and seed data. Back up
+The Inventory, Labels, and Device View plugins add their own tables. Back up
 before adding or upgrading plugins: going back to an older image disables a
 plugin but leaves its tables behind. Images built before the Labels plugin
 carried `netbox-qrcode` as `playbook-netbox-topology`; build `netbox` and

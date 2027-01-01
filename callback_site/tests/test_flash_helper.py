@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from flash_helper import devices, server
+from domain_defaults import IMAGE_CATALOG
 from services import flash_helper as client
 from services import sd_prepare
 from werkzeug.serving import make_server
@@ -42,6 +43,15 @@ def payload() -> dict:
         "callback_url": "http://example.invalid/api/cloud-init/callback",
         "image_url": "https://example.invalid/image.img.xz", "image_sha256": "d" * 64,
         "cloud_init_options": {},
+    }
+
+
+def installer_payload() -> dict:
+    entry = next(item for item in IMAGE_CATALOG if item["id"] == "uefi-ubuntu-noble-amd64")
+    return {
+        **payload(),
+        "workflow": "uefi-installer", "profile": "uefi-x86_64", "install_authorized": True,
+        "catalog_id": entry["id"], "image_url": entry["image_url"], "image_sha256": entry["image_sha256"],
     }
 
 
@@ -242,23 +252,23 @@ class HelperPortalTests(BaseCallbackSiteTest):
         with self.assertRaisesRegex(client.HelperError, "SHA-256"):
             client._image_source({"image_url": "https://example.invalid/custom.img"})
 
-    def test_backend_and_helper_discovery_use_no_native_monitor(self) -> None:
+    def test_uefi_helper_discovery_uses_no_native_monitor(self) -> None:
         with patch.dict(os.environ, {"CALLBACK_FLASH_HELPER_URL": "http://helper:8090"}), \
              patch.object(client, "devices", return_value=[{"path": ALIAS, "identity": IDENTITY}]), \
              patch("routes.sd._ensure_device_monitor_started") as monitor:
-            self.assertEqual(self.client.get("/api/sd/backend").get_json()["discovery"], "poll")
-            self.assertEqual(self.client.get("/api/sd/devices").get_json()["backend"], "helper")
-            self.assertEqual(self.client.get("/api/sd/devices/webhook").status_code, 409)
+            response = self.client.get("/api/sd/devices?workflow=uefi-installer")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.get_json(), {"devices": [{"path": ALIAS, "identity": IDENTITY}], "errors": []})
             monitor.assert_not_called()
         with patch.dict(os.environ, {"CALLBACK_FLASH_HELPER_URL": "http://helper:8090"}), \
              patch.object(client, "devices", side_effect=client.HelperError("starting")):
-            self.assertEqual(self.client.get("/api/sd/devices").status_code, 503)
+            self.assertEqual(self.client.get("/api/sd/devices?workflow=uefi-installer").status_code, 503)
 
     def test_prepare_requires_confirmation_before_job_or_template_created(self) -> None:
-        form = payload()
+        form = installer_payload()
         form.pop("job_id")
         with patch.dict(os.environ, {"CALLBACK_FLASH_HELPER_URL": "http://helper:8090"}), \
-             patch.object(client, "call", return_value={"devices": []}), \
+             patch.object(client, "devices", return_value=[{"path": ALIAS, "identity": "e" * 64}]), \
              patch("routes.sd.threading.Thread") as thread, \
              patch("routes.sd._auto_generate_sd_option_profile") as save:
             response = self.client.post("/api/sd/prepare", json=form)
@@ -273,7 +283,7 @@ class HelperPortalTests(BaseCallbackSiteTest):
             remote_jobs[job_id].update(status="completed", stdout="verified fake disk", exit_code=0)
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(server, "JOBS", remote_jobs), \
-             patch.object(server, "verify"), patch.object(server, "_run_prepare_job", side_effect=worker), \
+             patch.object(server, "verify"), patch("flash_helper.installer.run", side_effect=worker), \
              patch("services.ssh_keys._archive_ssh_public_key"), patch("services.images._record_image_history"):
             token = Path(tmp) / "token"
             token.write_text(TOKEN)
@@ -283,11 +293,11 @@ class HelperPortalTests(BaseCallbackSiteTest):
             try:
                 with patch.dict(os.environ, {"CALLBACK_FLASH_HELPER_URL": f"http://127.0.0.1:{httpd.server_port}",
                                             "CALLBACK_FLASH_HELPER_TOKEN_FILE": str(token)}):
-                    form = payload()
+                    form = installer_payload()
                     job_id = form.pop("job_id")
                     sd_prepare.JOBS[job_id] = {"status": "queued"}
                     try:
-                        sd_prepare._run_prepare_job(job_id, form)
+                        client.run_prepare_job(job_id, form)
                         self.assertEqual(sd_prepare.JOBS[job_id]["status"], "completed")
                         self.assertEqual(sd_prepare.JOBS[job_id]["stdout"], "verified fake disk")
                     finally:

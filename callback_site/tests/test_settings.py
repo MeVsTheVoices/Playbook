@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 try:
     from .test_support import BaseCallbackSiteTest
 except ImportError:
@@ -15,6 +17,27 @@ class SettingsTests(BaseCallbackSiteTest):
         super().setUp()
         services.racks.RACKS_FILE.unlink(missing_ok=True)
         self.addCleanup(lambda: services.racks.RACKS_FILE.unlink(missing_ok=True))
+
+    @patch.dict("os.environ", {"PLAYBOOK_MODULES": ""})
+    def test_diagnostics_are_on_demand_and_skip_disabled_kubernetes(self) -> None:
+        self.browser_probe("/settings", ["settings.js"], """
+const requests = [];
+window.fetch = async url => {
+  requests.push(url);
+  return {ok: url !== "/api/state/source-of-truth", json: async () => ({})};
+};
+""", """
+await tick();
+const button = document.querySelector("#refresh-data-pipelines");
+const status = document.querySelector("#data-pipelines-status");
+check(!requests.includes("/api/state/source-of-truth"), "diagnostics wait for the operator");
+button.click();
+await tick();
+check(status.textContent.includes("1 endpoint warning"), "HTTP errors are reported");
+check(!requests.includes("/api/kubernetes/summary"), "disabled Kubernetes is not queried");
+check(!document.querySelector("#data-pipelines-grid").textContent.includes("Kubernetes"),
+  "disabled Kubernetes does not show an unavailable warning");
+""")
 
     def test_activity_dock_tracks_live_state_and_links_back_to_imager(self) -> None:
         self.browser_probe("/settings", ["settings.js", "sd_job_phase.js", "settings_activity.js"], """
@@ -227,11 +250,9 @@ check(imageCacheClearStatus.textContent.includes("Image preparation is active")
         self.assertIn('id="archived-node-list"', text)
         self.assertIn('id="refresh-archived-nodes"', text)
         self.assertNotIn('id="run-stale-prune"', text)
-        self.assertIn("Data Sets and Pull Pipelines", text)
+        self.assertIn("Diagnostic snapshot", text)
         self.assertIn('id="refresh-data-pipelines"', text)
         self.assertIn('id="data-pipelines-grid"', text)
-        self.assertIn('/api/state/source-of-truth', text)
-        self.assertIn('/api/sd/images', text)
 
     def test_rack_registry_seeds_from_the_lab_name_and_renames_keep_assignments(self) -> None:
         self.client.post("/api/settings", json={"rack_name": "lab-one"})

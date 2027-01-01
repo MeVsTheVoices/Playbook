@@ -22,6 +22,7 @@ from network_toolkit import GROUP as TOOLKIT_GROUP, PROFILE as TOOLKIT_PROFILE, 
 from playbook_server import GROUP as SERVER_GROUP, PROFILE as SERVER_PROFILE, validate_options as validate_server_options
 from package_options import package_names
 
+from domain_defaults import DEFAULT_NODE_USERNAME
 from services import netbox_sync
 from services.network import _default_callback_url, _normalize_callback_sites, _preferred_node_connect_target
 from services.node_inventory import _node_ops_inventory_view
@@ -138,7 +139,7 @@ def _run_node_profile(
             ansible_cmd = str(venv_ansible)
 
     node_config = _load_node_config()
-    ssh_user = str(node_username or "").strip() or str(node_config.get("username", "") or "").strip() or "jdizzle"
+    ssh_user = str(node_username or "").strip() or str(node_config.get("username", "") or "").strip() or DEFAULT_NODE_USERNAME
     cert_name = str(node_certificate or "").strip()
     ssh_key_path = str(KEYS_DIR / "rack-bootstrap-ed25519")
     if cert_name and _is_safe_key_name(cert_name):
@@ -349,7 +350,7 @@ def _run_hardware_check_callback(node_name: str, node_group: str | None = None, 
         {},
     )
     node_config = _load_node_config()
-    ssh_user = str(node_entry.get("node_username", "") or "").strip() or str(node_config.get("username", "") or "").strip() or "jdizzle"
+    ssh_user = str(node_entry.get("node_username", "") or "").strip() or str(node_config.get("username", "") or "").strip() or DEFAULT_NODE_USERNAME
     cert_name = str(node_entry.get("certificate", "") or "").strip()
     host_target, target_source = _preferred_node_connect_target(node_name, host_target)
     if not host_target:

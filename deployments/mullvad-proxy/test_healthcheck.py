@@ -87,8 +87,12 @@ class HealthCheckTests(unittest.TestCase):
             for obj in yaml.safe_load_all(rendered.stdout)
             if obj and obj.get("kind") == "Deployment"
         }
-        for location, address in (("los-angeles", "100.92.247.43"), ("seattle", "100.96.176.46")):
-            pod = deployments[f"mullvad-proxy-{location}"]["spec"]["template"]["spec"]
+        self.assertEqual(set(deployments), {"mullvad-proxy-exit-a", "mullvad-proxy-exit-b"})
+        for exit_name, address in (("exit-a", "192.0.2.10"), ("exit-b", "192.0.2.20")):
+            spec = deployments[f"mullvad-proxy-{exit_name}"]["spec"]
+            self.assertEqual(spec["selector"]["matchLabels"]["exit"], exit_name)
+            self.assertEqual(spec["template"]["metadata"]["labels"]["exit"], exit_name)
+            pod = spec["template"]["spec"]
             sidecar = next(c for c in pod["containers"] if c["name"] == "tailscale")
             env = {item["name"]: item for item in sidecar["env"]}
             self.assertIn(f"--exit-node={address}", env["TS_EXTRA_ARGS"]["value"])

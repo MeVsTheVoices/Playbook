@@ -12,7 +12,6 @@ const checkIdEl = document.getElementById("check-id");
 const checkDescriptionEl = document.getElementById("check-description");
 const startBtn = document.getElementById("start-check");
 const refreshKeysBtn = document.getElementById("refresh-keys");
-const refreshKeysBottomBtn = document.getElementById("refresh-keys-bottom");
 const jobStatusEl = document.getElementById("job-status");
 const dnsHintEl = document.getElementById("dns-hint");
 const jobOutputEl = document.getElementById("job-output");
@@ -100,9 +99,9 @@ function syncHostIdentity() {
 }
 
 async function refreshRoute() {
+  clearTimeout(routeTimer);
   const requestId = ++routeRequestId;
   const host = resolveVerificationHost();
-  syncHostIdentity();
   routesBtn.disabled = !currentTarget()?.hostname;
   updateRunButton();
   if (!host) {
@@ -115,7 +114,7 @@ async function refreshRoute() {
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || "Could not load route.");
     if (requestId !== routeRequestId) return;
-    routeEl.textContent = `${usernameEl.value.trim() || "jdizzle"}@${data.resolved_host}:${portEl.value || "22"} · ${NodeRoutes.summary(data.route)}`;
+    routeEl.textContent = `${usernameEl.value.trim() || usernameEl.defaultValue}@${data.resolved_host}:${portEl.value || "22"} · ${NodeRoutes.summary(data.route)}`;
   } catch (error) {
     if (requestId === routeRequestId) routeEl.textContent = `Route lookup failed: ${error.message}`;
   }
@@ -164,6 +163,7 @@ function renderJob(job) {
       useIpBtn.addEventListener("click", () => {
         hostEl.value = String(ipTarget.host || "");
         hostSelectEl.value = String(ipTarget.host || "");
+        syncHostIdentity();
         jobStatusEl.textContent = `Switched host to callback IP fallback '${ipTarget.host}'.`;
         refreshRoute();
       });
@@ -250,7 +250,7 @@ async function startCheck() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         host,
-        username: usernameEl.value.trim() || "jdizzle",
+        username: usernameEl.value.trim() || usernameEl.defaultValue,
         key_name: keyNameEl.value,
         check_id: checkIdEl.value,
         port: Number(portEl.value || "22"),
@@ -280,6 +280,7 @@ async function refreshKeys() {
       throw new Error(payload.error || "failed to load keys");
     }
     const keys = Array.isArray(payload.keys) ? payload.keys : [];
+    const previousKey = keyNameEl.value;
     keyNameEl.innerHTML = "";
     if (!keys.length) {
       const opt = document.createElement("option");
@@ -300,8 +301,9 @@ async function refreshKeys() {
       opt.textContent = `${keyName} (${pubState})`;
       keyNameEl.appendChild(opt);
     }
-    const preferred = keys.find((k) => String(k.key_name || k.name || "") === "rack-bootstrap-ed25519");
-    if (preferred) {
+    if (Array.from(keyNameEl.options).some((option) => option.value === previousKey)) {
+      keyNameEl.value = previousKey;
+    } else if (keys.some((k) => String(k.key_name || k.name || "") === "rack-bootstrap-ed25519")) {
       keyNameEl.value = "rack-bootstrap-ed25519";
     } else if (keyNameEl.options.length) {
       keyNameEl.value = keyNameEl.options[0].value;
@@ -652,7 +654,6 @@ toggleBtn.addEventListener("click", () => {
 
 startBtn.addEventListener("click", startCheck);
 refreshKeysBtn.addEventListener("click", refreshKeys);
-refreshKeysBottomBtn?.addEventListener("click", refreshKeys);
 checkIdEl.addEventListener("change", updateCheckDescription);
 useSelectedHostBtn.addEventListener("click", useSelectedHost);
 refreshTargetsBtn.addEventListener("click", refreshTargets);
@@ -666,6 +667,10 @@ hostEl.addEventListener("input", () => {
   updateRunButton();
   clearTimeout(routeTimer);
   routeTimer = setTimeout(refreshRoute, 300);
+});
+hostEl.addEventListener("change", () => {
+  syncHostIdentity();
+  refreshRoute();
 });
 usernameEl.addEventListener("change", refreshRoute);
 portEl.addEventListener("change", refreshRoute);

@@ -139,7 +139,7 @@ class SdCloudInitRenderTests(unittest.TestCase):
                 self.assertEqual(len(data["packages"]), len(set(data["packages"])))
                 self.assertTrue({"neovim", "strace", "tmux", "ripgrep", "fd-find", "fzf",
                                  "jq", "unzip", "bash-completion"}.issubset(data["packages"]))
-                self.assertIn(["/usr/local/bin/rack-neovim-bootstrap", "jdizzle"], data["runcmd"])
+                self.assertIn(["/usr/local/bin/rack-neovim-bootstrap", "ops"], data["runcmd"])
                 self.assertNotIn("update-alternatives", "\n".join(self.runcmd(data)))
         for env in ({"CLOUD_INIT_EXTRA_PACKAGES": "--help"}, {"CLOUD_INIT_EXTRA_PACKAGES": "git;reboot"},
                     {"CLOUD_INIT_EXTRA_PACKAGES": "*"},

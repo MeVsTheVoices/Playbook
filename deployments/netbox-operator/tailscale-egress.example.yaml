@@ -1,0 +1,56 @@
+# Optional. Replace the example FQDN; see docs/netbox.md#tailscale-cutover.
+# Apply the ingress restriction before creating the dedicated proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netbox-egress-clients
+  namespace: tailscale
+spec:
+  podSelector:
+    matchLabels:
+      tailscale.com/parent-resource-type: proxygroup
+      tailscale.com/parent-resource: netbox-egress
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: netbox-operator
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: netbox-operator
+              app.kubernetes.io/instance: netbox-operator
+    # Peer health checks during a rolling shutdown.
+    - from:
+        - podSelector:
+            matchLabels:
+              tailscale.com/parent-resource-type: proxygroup
+              tailscale.com/parent-resource: netbox-egress
+      ports:
+        - protocol: TCP
+          port: 9002
+---
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: netbox-egress
+spec:
+  type: egress
+  replicas: 2
+  tags: ["tag:netbox-operator"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netbox-https
+  namespace: netbox-operator
+  annotations:
+    tailscale.com/tailnet-fqdn: netbox.example.ts.net
+    tailscale.com/proxy-group: netbox-egress
+spec:
+  type: ExternalName
+  externalName: placeholder
+  ports:
+    - name: https
+      protocol: TCP
+      port: 443

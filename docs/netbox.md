@@ -1,9 +1,9 @@
 # Optional NetBox stack
 
-Playbook can run alongside a lean, self-hosted [NetBox](https://netboxlabs.com/docs/netbox/)
-and treat it as the source of truth for inventory. NetBox stays **optional**:
-without it Playbook behaves exactly as before, and you can add or remove the
-stack at any time without touching Playbook's own data.
+Playbook can run alongside a self-hosted [NetBox](https://netboxlabs.com/docs/netbox/)
+for network and hardware inventory. Playbook continues to track its own
+nodes for provisioning. NetBox is optional, and disabling the integration
+does not remove either application's data.
 
 For verified hardware, cabling, modules and device photographs, see
 [Curating NetBox inventory](netbox-inventory.md).
@@ -12,15 +12,17 @@ What you get when it is enabled:
 
 - **Node Ops → NetBox inventory** looks up the selected node among NetBox
   devices and virtual machines and links straight to them.
-- A **`playbook` service account** with an object permission scoped to inventory
-  types: read-only by default, add/change when you opt in. Every change it makes
-  appears in NetBox's changelog under `playbook`.
+- A **`playbook` service account** with read-only inventory access by default.
+  The bundled importer uses a separate, named operator identity.
 - **Change notifications**: an event rule notifies the *Playbook operators*
   notification group whenever a device, VM, or IP address is created, updated,
   or deleted, including changes Playbook makes.
-- **Automatic, fill-only inventory sync** (once you name an owner): facts
+- **Optional, fill-only inventory sync** (with a named owner): facts
   that nodes report and that Terminal tasks collect flow into NetBox on their
   own, as you. See [Automatic sync](#automatic-sync).
+- **Optional Kubernetes integrations:** [link existing devices to a cluster](#optional-kubernetes-cluster-links)
+  or [declare IPAM records with the NetBox Operator](#netbox-operator-experimental).
+  These jobs are independent of each other and of inventory sync.
 - **LDAP or SSO sign-in** for people (NetBox's built-in LDAP backend or
   python-social-auth, for example OIDC through Authentik or Keycloak).
 
@@ -204,11 +206,232 @@ dedicated NetBox token and remove the Kubernetes identity if no longer
 needed. This does not undo inventory changes: review and remove any unwanted
 cluster links or newly created cluster records manually in NetBox.
 
-### Longer-term operator
+### NetBox Operator (experimental)
 
 The [community NetBox Operator](https://github.com/netbox-community/netbox-operator)
-manages explicitly declared network resources rather than automatically
-discovering existing cluster devices. [NetBox Herald](https://github.com/fabiomatavelli/netbox-herald)
+turns Kubernetes resources into NetBox IPAM records: a `Prefix`, `IpAddress`
+or `IpRange` declares a specific value, and a claim (`PrefixClaim`,
+`IpAddressClaim`, `IpRangeClaim`) asks NetBox for the next free one in a
+parent prefix. It reserves addresses; it does not configure networking or
+discover devices, so keep the inventory sync and cluster-link job. Each
+object the operator writes belongs to one tenant (**Kubernetes** by default)
+and says it is operator-managed in its description and comments. Change
+those records through Kubernetes: every reconcile rewrites their value,
+description, comments, tenant and custom fields. The operator never sends
+owner or tags, so values set in NetBox survive.
+
+The setup guide offers the **NetBox Operator** panel only with Kubernetes
+and NetBox lookup enabled. The switch does not install or stop the writer.
+The panel needs `get` on the Deployment and `list` across namespaces on the
+six IPAM kinds above. It shows claims separately from the records they
+produce. **Ready is the last Kubernetes observation, not a fresh NetBox
+read.** Scheduled reconciliation is off by default. Check the NetBox ID,
+tenant, value and change log independently, especially after a restart.
+
+**Install.** Needs `kubectl` and `helm` for the cluster, and the bundled
+NetBox stack (run from the checkout that runs Compose):
+
+1. Check `kubectl config current-context` and the Compose project first.
+   Bootstrap creates the **Kubernetes** tenant, the operator's restoration
+   custom field and a `netbox-operator`
+   account. It can read all prefixes, addresses, ranges, tenants, sites and
+   custom fields, but add/change/delete only prefixes, addresses and ranges
+   assigned to that tenant. **This is not a restriction to particular CIDRs.**
+   Reserve this tenant for the operator. Limit who can submit CRs anywhere
+   in the cluster. Kubernetes RBAC for the additional controllers does not
+   grant the account NetBox access to VLANs, ASNs or L2VPNs.
+
+   ```sh
+   scripts/netbox.sh operator-bootstrap --owner <your NetBox username>
+   ```
+
+   As with `import-nodes`, setup runs as that user. The tenant and custom field
+   appear in the change log under that name and belong to the Owner of the same
+   name. Values already set in NetBox are kept. The tenant's comments state the
+   rule above. NetBox does not change-log accounts, permissions or tokens.
+
+   The helper sends a new v2 token to `netbox-operator-auth` (`api_token`),
+   not to Helm or the portal. The bundled NetBox 4.7.8 recognizes the `nbt_`
+   prefix even with operator 0.3.2's `Token` header. Verify compatibility on
+   other versions. Do not use shell tracing. On rerun the helper restarts the
+   Deployment and reports token IDs, not values. Verify a fresh successful
+   API request **using the new token** and a reconciliation, then revoke
+   previous IDs in NetBox. If delivery fails, revoke the undelivered ID.
+   Do not leave two active tokens indefinitely.
+
+2. Use an HTTPS hostname that resolves inside the pod and matches the
+   certificate. For a tailnet-only instance see [Tailscale cutover](#tailscale-cutover).
+   Replace this example with the actual host, without a scheme or `/api`.
+
+   ```sh
+   NETBOX_HOST=netbox.example.ts.net
+   ```
+
+3. Install the **matching CRDs first**. Chart `1.2.233` only includes six
+   older schemas; operator `0.3.2` watches twelve. Review any field conflicts
+   rather than forcing ownership. Use the external deployment workflow:
+
+   ```sh
+   helm repo add netbox https://netbox-community.github.io/netbox-chart/
+   kubectl apply --server-side \
+     -k 'https://github.com/netbox-community/netbox-operator/config/crd?ref=v0.3.2'
+   kubectl apply -f deployments/netbox-operator/rbac-v0.3.2.yaml
+   helm upgrade --install netbox-operator netbox/netbox-operator --version 1.2.233 \
+     -n netbox-operator -f deployments/netbox-operator/values.yaml \
+     --set-string host="$NETBOX_HOST" --skip-crds --wait
+   ```
+
+   Add `--set-string 'nodeSelector.kubernetes\.io/arch=arm64'` (or similar)
+   to keep it off busy nodes; it requests 500m CPU and 512 MiB.
+
+4. Declare the cluster's own address plan. [prefixes.yaml](../deployments/netbox-operator/prefixes.yaml)
+   records the K3s pod (`10.42.0.0/16`) and service (`10.43.0.0/16`)
+   networks. Verify Flannel's `FLANNEL_NETWORK` and `kubectl get servicecidrs`
+   first. Check for existing records before declaring either prefix. These
+   are **inventory only**: K3s still allocates both networks. Zero utilization
+   in NetBox does not mean a network is unused.
+
+   ```sh
+   kubectl apply -f deployments/netbox-operator/prefixes.yaml
+   kubectl -n netbox-operator wait --for=condition=Ready --timeout=2m \
+     prefixes.netbox.dev/k3s-pods prefixes.netbox.dev/k3s-services
+   kubectl -n netbox-operator get prefixes.netbox.dev
+   ```
+
+   Both should show `READY True`. Match the IDs to the actual NetBox
+   prefixes. A direct `Prefix` does not need a claim restoration hash.
+
+5. Record it in NetBox. The operator cannot assign an owner, so its records
+   have none; if you use ownership, set it on them in NetBox (reconciles keep
+   it, checked with NetBox 4.7.8 and operator 0.3.2). Add a journal entry to
+   the cluster record (from the cluster-link job, if any) with the version,
+   namespace, tenant, transport and rollback. If NetBox is reached through a
+   host-side forward, journal that on the host as well so nobody mistakes it
+   for debris. Tokens never go in a journal.
+
+**Using claims.** Create a dedicated parent prefix in NetBox, assigned to
+the **Kubernetes** tenant, and claim from it with `tenant: Kubernetes` and
+`preserveInNetbox: true`. Do not claim from the tailnet, pod, service, DHCP
+or ServiceLB ranges, and do not mix `/32` address claims with prefix claims
+in one parent. A claim does not configure a load balancer. K3s ServiceLB
+uses node addresses; do not replace a shared ingress just to test a claim.
+
+**Pause or remove.** Scale to zero to pause; verify no replicas remain.
+For removal, first review all namespaces and preservation flags. Delete
+only the intended claims and declarations **while the controller is running**
+so it can clear finalizers. Records without `preserveInNetbox: true` may be
+deleted from NetBox. Verify preserved records, then uninstall the release,
+remove the supplemental RBAC, revoke its tokens and remove its Secret.
+Leave shared CRDs, DNS and unrelated services alone.
+
+#### Tailscale cutover
+
+**Proposed, not automatic.** Prefer the existing HTTPS Tailscale Service
+(`svc:netbox`) over a TCP forward to one machine. The old
+`http://netbox:8443` bridge depends on that machine's address and grants
+to the **host**. WireGuard protects the tailnet hop, but HTTP does not
+authenticate NetBox to the pod. A host grant can also admit clients not
+included in the service grant. Keep the current route until verification.
+
+1. **Tailnet policy.** Merge just these entries into the existing tag-owner
+   map and grants list. Do not replace the policy or add duplicate sections.
+   The Kubernetes operator owns the tag; only the dedicated egress proxies
+   should carry it. Do not grant all cluster nodes or `tag:k8s` access.
+
+   ```json
+   {
+     "tagOwners": {"tag:netbox-operator": ["tag:k8s-operator"]},
+     "grants": [
+       {"src": ["tag:netbox-operator"], "dst": ["svc:netbox"], "ip": ["tcp:443"]}
+     ]
+   }
+   ```
+
+   Validate in the Tailscale policy editor. Check the effective permissions:
+   the new identity should reach only NetBox HTTPS, not other services or
+   the host forward. Preserve existing human access and service advertisers.
+   Restrict who may request proxy tags and create workloads in these namespaces.
+
+2. **Dedicated route.** In the private deployment configuration, adapt
+   [the egress example](../deployments/netbox-operator/tailscale-egress.example.yaml)
+   to the service's actual MagicDNS name and namespaces. This uses a
+   [ProxyGroup and ExternalName Service](https://tailscale.com/docs/kubernetes-operator/egress/access-tailnet-service).
+   Set the tag before creation; it is immutable on existing proxy devices.
+   Spread replicas across nodes if possible. The proxy translates ports,
+   so the ingress policy selects the operator pods, not a fixed backend
+   port 443. Confirm the installed proxy labels match the selector, that
+   NetworkPolicy is enforced, and that other policies do not widen access.
+   Keep this proxy group exclusive to NetBox.
+
+   ```sh
+   kubectl -n netbox-operator wait svc/netbox-https \
+     --for=condition=TailscaleEgressSvcReady=true --timeout=5m
+   kubectl -n tailscale get pods -l tailscale.com/parent-resource=netbox-egress -o wide
+   ```
+
+3. **DNS and TLS.** The operator must use the full MagicDNS name, not
+   `netbox-https` or a numeric VIP. Reuse the singleton
+   [DNSConfig](https://tailscale.com/docs/kubernetes-operator/egress/enable-magicdns-resolution)
+   or create it with a pinned nameserver version matching the Tailscale
+   operator. Example for Tailscale operator `v1.104.7` if none exists:
+
+   ```yaml
+   apiVersion: tailscale.com/v1alpha1
+   kind: DNSConfig
+   metadata:
+     name: ts-dns
+   spec:
+     nameserver:
+       image:
+         repo: tailscale/k8s-nameserver
+         tag: v1.104.7
+   ```
+
+   Read the nameserver address from `kubectl get dnsconfig -o yaml`
+   (`status.nameserver.ip`). On K3s, merge the following
+   `netbox.server` key into `kube-system/coredns-custom` **data**, replacing
+   both placeholders. Leave the managed Corefile and other DNS zones alone.
+
+   ```yaml
+   netbox.server: |
+     netbox.example.ts.net:53 {
+       errors
+       cache 30
+       forward . <nameserver-cluster-ip>
+     }
+   ```
+
+   After DNS reload, check from an approved test pod with the operator's
+   namespace and labels: the name should resolve to the generated egress
+   ClusterIP, not the tailnet VIP. Check TLS without `-k` (set `NETBOX_HOST`
+   in the test pod). A 401/403 only proves transport. Verify an unrelated pod
+   cannot use the proxy. Do not mount the operator Secret for these tests.
+
+   ```sh
+   curl -sS --max-time 10 -o /dev/null -w '%{http_code}\n' "https://$NETBOX_HOST/api/status/"
+   ```
+
+4. **Switch and prove.** Save the current Helm revision. In the existing
+   release change only `host` to the service FQDN and `https` to `true`;
+   keep placement, Secret and other overrides. Check rollout, then trigger
+   a reviewed, reversible description change to one operator-owned prefix.
+   Verify a new observed generation, the same ID and tenant, and the change
+   in NetBox under the operator identity. Restore the description and verify
+   again. Check existing ingress and human access. A green pod alone is not
+   proof. Two proxies do not make the NetBox backend redundant.
+
+5. **Retire or roll back.** On failure, revert the release to its saved
+   revision while the old route is available. Revert only newly added DNS,
+   egress and policy entries. On success, confirm no other consumers, then
+   remove the legacy `netbox` Service and `netbox-1` EndpointSlice in
+   `netbox-operator` and run `tailscale serve --tcp=8443 off` on the host.
+   Keep `svc:netbox` on 443; never reset all Serve rules. Verify once more
+   with the old route gone. Rotate the old write token separately, after
+   transport is stable.
+
+### Other discovery options
+
+[NetBox Herald](https://github.com/fabiomatavelli/netbox-herald)
 discovers cluster state, but its documented NetBox compatibility ends at 4.6,
 it manages its own objects rather than adopting existing devices, and disabling
 a resource deletes managed objects by default. Before replacing this bridge
@@ -299,17 +522,17 @@ the LAN and never port-forward it.
 ### Running from a separate deploy checkout
 
 When the Compose files come from a different checkout than the one holding
-`.env` and `.local/` (as on the NucBox, where `/home/jdizzle/Playbook-deploy`
-tracks `main` and `/home/jdizzle/Playbook` is the project directory), pass the
-project directory and absolute file paths to both Compose and the helper.
+`.env` and `.local/`, pass the project directory and absolute file paths
+to both Compose and the helper.
 Compose resolves `.local/...` and build contexts against the project
 directory, so build the portal and `netbox-sync` images in the deploy
 checkout first:
 
 ```sh
-D=/home/jdizzle/Playbook-deploy P=/home/jdizzle/Playbook
-export COMPOSE_FILE=$D/compose.yaml:$P/compose.kubernetes.yaml:$D/compose.netbox.yaml
+D="$HOME/Playbook-deploy" P="$HOME/Playbook"
+export COMPOSE_FILE=$D/compose.yaml:$D/compose.kubernetes.yaml:$D/compose.netbox.yaml
 export PLAYBOOK_PROJECT_DIR=$P
+export NETBOX_BUILD_CONTEXT=$D
 (cd "$D" && docker compose -f compose.yaml build callback-site)
 docker build -f "$D/deployments/netbox/sync.Dockerfile" -t playbook-netbox-sync "$D"
 docker compose --project-directory "$P" build netbox netbox-worker
@@ -361,10 +584,10 @@ volumes:
 The bundled web/worker image is built from `NETBOX_BASE_IMAGE` (default
 `netboxcommunity/netbox:v4.7.8-5.1.2`) with plugin versions pinned in
 `deployments/netbox/topology.Dockerfile`; update those together to versions
-compatible with the NetBox release. `netbox-sync` still follows
-`NETBOX_IMAGE_TAG`. To upgrade, take a backup (below), build `netbox` and
-`netbox-worker` from the deploy checkout as above, then recreate them with
-`docker compose up -d --no-build --wait netbox netbox-worker` from the project
+compatible with the NetBox release. `netbox-sync` uses the same base image
+to match the database schema. To upgrade, take a backup (below), build `netbox`,
+`netbox-worker` and `netbox-sync` from the deploy checkout as above, then recreate
+them with `docker compose up -d --no-build --wait netbox netbox-worker netbox-sync` from the project
 directory with the NetBox overlay in `COMPOSE_FILE`.
 NetBox applies migrations on start. Follow NetBox's release notes and do not
 skip major versions.
@@ -372,7 +595,9 @@ skip major versions.
 ## Disable or remove
 
 - **Pause:** `docker compose stop netbox-sync netbox netbox-worker netbox-postgres netbox-valkey`.
-- **Stop automatic imports only:** clear `NETBOX_SYNC_OWNER` (see [Automatic sync](#automatic-sync)).
+- **Stop automatic imports only:** turn off inventory sync in the setup guide. To
+  disable the worker at the deployment level, clear `NETBOX_SYNC_OWNER` and
+  recreate the services (see [Automatic sync](#automatic-sync)).
 - **Disable:** remove `compose.netbox.yaml` from `COMPOSE_FILE` and run
   `docker compose up -d --remove-orphans`. NetBox's volumes are kept, so
   re-enabling later brings your data back.
@@ -472,9 +697,7 @@ needed for existing API tokens to keep working after a restore.
 
 ## Speaking NetBox
 
-Playbook is moving toward NetBox's vocabulary so that inventory can later come
-from NetBox instead of Playbook's own files, without reworking every page. The
-mapping Playbook follows:
+This is how Playbook describes its inventory in NetBox:
 
 | Playbook | NetBox |
 | --- | --- |
@@ -488,12 +711,6 @@ mapping Playbook follows:
 | K3s cluster | Cluster (`virtualization.cluster`) |
 | Labels and module flags | Tags |
 | Ad hoc notes | Journal entries |
-
-Today Playbook only reads from NetBox. The next step is an inventory backend
-interface inside the portal, with Playbook's current files and NetBox as two
-implementations; once NetBox is enabled and trusted, Node Ops can read nodes
-from it, then write provisioning results back through the `--write` service
-account.
 
 ## Migrating in over time
 
@@ -519,9 +736,9 @@ adds to it until you decide otherwise.
    Then add primary IPs, interfaces, and tags. Node Ops confirms each node as
    it lands. To seed everything Node Ops already knows in one go, use
    [`import-nodes`](#importing-playbook-nodes).
-4. **Let NetBox lead.** Once the inventory backend lands in Playbook, switch
-   Node Ops to read from NetBox, then rerun `bootstrap --write` so provisioning
-   results are written back. Until then, `--write` is not needed.
+4. **Opt in to continuous import if wanted.** Keep the lookup credential
+   read-only and use the [bundled automatic importer](#automatic-sync) for
+   inventory and the Playbook-managed applied configuration.
 
 Each step can be reversed: disabling the overlay returns Playbook to exactly
 how it runs today, and NetBox's data stays in its volumes.
@@ -580,6 +797,9 @@ scripts/netbox.sh import-nodes --owner <your NetBox username>
   them up. The one exception is the import's own `Unknown` device type
   (from a node with no model yet, such as a planned device), which counts
   as empty and is replaced once the model is known.
+- **Unambiguous names only.** A device name is matched case-insensitively.
+  Multiple matching devices or a matching virtual machine are reported and
+  skipped rather than updating or creating a potentially wrong device.
 - **Labeled addresses.** Every IP address on an imported device gets a
   description naming its device and interface, such as `node-a eth0`, with
   `(Tailscale)` on tailnet addresses, plus a MagicDNS name when one was
@@ -689,8 +909,9 @@ but they are not exported. The hostname is only used to choose the node.
 
 ### Automatic sync
 
-The manual import above is also run for you, so inventory accumulates in
-NetBox by default. Two parts share the work:
+Inventory writes are optional and supported by the bundled NetBox stack. For
+an existing external NetBox, the portal supports read-only lookup. Two parts
+share the bundled sync work:
 
 ```mermaid
 flowchart LR
@@ -701,29 +922,38 @@ flowchart LR
     Sync -->|"import as<br/>NETBOX_SYNC_OWNER"| NB["NetBox"]
 ```
 
-- **The portal publishes.** With the overlay enabled, the portal writes the
+- **The portal publishes.** With inventory sync enabled, the portal writes the
   same cleaned inventory that `import-nodes` builds to `netbox-sync/nodes.json`
   in its data volume. It does this on start, every `NETBOX_SYNC_INTERVAL`
-  seconds (default 600, minimum 60), and about five seconds after a Terminal
-  task saves facts. The file is only rewritten when its content changes, and
+  seconds (default 600, minimum 60), and shortly after enabling sync, a successful
+  flash, an Apply result, or a Terminal task that saves facts. The file is only rewritten when its content changes, and
   the portal never writes to NetBox itself.
 - **`netbox-sync` imports.** This small service runs the NetBox image with
-  the importer added (`deployments/netbox/sync.Dockerfile`). It mounts only
-  that directory, read-only, checks it every 30 seconds, and imports each new
+  the importer added (`deployments/netbox/sync.Dockerfile`). It mounts the snapshot
+  and integration-choice directories read-only, checks every 30 seconds, and imports each new
   version as `NETBOX_SYNC_OWNER`. Inventory is fill-only; Playbook-managed
   configuration is updated separately. It sleeps while the owner is unset.
 
-Turn it on by naming your NetBox user in `.env`, then recreate both services:
+Set the import identity in `.env`, then recreate both services:
 
 ```sh
 NETBOX_SYNC_OWNER=<your NetBox username>
 # NETBOX_SYNC_DRY_RUN=1    # optional: import and roll back, to watch first
+# NETBOX_SYNC_SITE=Lab     # optional: place new devices in this site
+# NETBOX_SYNC_RACK_WIDTH=10 # optional: width for newly created racks (default 19)
 ```
 
 ```sh
 docker compose up -d callback-site netbox-sync
 docker compose logs -f netbox-sync
 ```
+
+In the welcome guide (or **Settings > Setup guide & integrations**), enable
+NetBox lookup and automatic inventory sync, then save. Environment settings
+are the defaults on installations that have never saved choices; setting
+`NETBOX_SYNC_OWNER` on such an installation is itself an opt-in. The lookup
+token remains read-only. Rebuild both the portal and `netbox-sync` when
+upgrading from a version that did not have these controls.
 
 Each import logs a line such as
 `IMPORT done as <user>: 0 created, 2 filled in, 0 promoted from planned, 0 planned removed`,
@@ -745,9 +975,13 @@ who it imports as, and when the last snapshot was published.
   node active except [planned](#planned-devices) ones. Those addresses are stable for a node's registration. Run
   `import-nodes` from the host when you want `tailscale status` to correct
   them; both write the same way.
-- **Turn it off.** Clear `NETBOX_SYNC_OWNER` and recreate `netbox-sync`. The
-  portal keeps publishing snapshots, which is harmless, and `import-nodes`
-  still works.
+- **Pause or disable writes.** Uncheck automatic sync in the setup guide and
+  save. This stops publishing and prevents new automatic imports; an import
+  already running can finish. Existing NetBox records are not undone, and
+  lookup and manual `import-nodes` continue to work. Clearing
+  `NETBOX_SYNC_OWNER` and recreating the services disables the importer at the
+  deployment level. The Kubernetes-to-NetBox timer is a separately configured
+  integration and is not controlled by this switch.
 
 ### Applied node configuration
 

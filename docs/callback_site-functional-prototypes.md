@@ -11,9 +11,8 @@
 | [🔗 3) API route contracts](#3-api-route-contracts-flask) | Flask route modules and endpoint contracts |
 | [🖼️ 4) UI interdependencies](#4-ui-interdependencies) | Which template pulls which endpoint |
 | [🗂️ 5) Data and state map](#5-data-and-state-dependency-map) | Every data file, who reads it, who writes it |
-| [🔌 5b) Connection profiles](#5b-connection-profiles-committed-direction-in-development) | How Node Ops picks an address (in development) |
+| [🔌 5b) Connection profiles](#5b-connection-profiles-committed-direction-in-development) | How Node Ops picks an address |
 | [🚫 6) Strict rules](#6-practical-functional-rules-strict-mode) | Rules every change must follow |
-| [✅ 7) Changes addressed](#7-high-impact-overlooked-changes-addressed) | Completed work and remaining caution |
 
 <a id="1-runtime-entry-points"></a>
 ## 🚀 1) Runtime Entry Points
@@ -21,7 +20,7 @@
 | Entry | Location | Notes |
 | --- | --- | --- |
 | Flask service entry | `callback_site/app.py` | Logging, app object, route registration |
-| Route modules | `callback_site/routes/` | One per area: pages, openwrt, settings, callbacks, sd, images, ssh, test_terminal, monitor, nodes, module_presets, boot_logs, connection_profiles, helm |
+| Route modules | `callback_site/routes/` | One per area: pages, openwrt, settings, callbacks, sd, images, ssh, test_terminal, monitor, nodes, module_presets, boot_logs, connection_profiles, kubernetes |
 | Domain logic | `callback_site/services/` | See the module map in [3) API route contracts](#3-api-route-contracts-flask) |
 | Ansible execution entry | `callback_site/services/node_runs.py` | Via subprocess calls to `ansible-playbook` |
 | SD prep execution entry | `scripts/prepare_sd_cloud_init.sh` and `scripts/lib/*.sh` | Invoked by `callback_site/services/sd_prepare.py` |
@@ -51,7 +50,7 @@ flowchart LR
     rboot["boot_logs.py"]
     rconn["connection_profiles.py"]
     rpre["module_presets.py"]
-    rhelm["helm.py"]
+    rkube["kubernetes.py"]
   end
   subgraph svc["🧱 services/"]
     views["node_views.py"]
@@ -61,7 +60,7 @@ flowchart LR
     sboot["boot_logs.py"]
     sconn["connection_profiles.py"]
     spre["module_presets.py"]
-    shelm["helm.py"]
+    skube["kubernetes.py"]
   end
   ans["▶️ ansible-playbook<br/>subprocess"]
   sh["💾 scripts/prepare_sd_cloud_init.sh<br/>+ scripts/lib/*.sh"]
@@ -73,7 +72,7 @@ flowchart LR
   nodes --> rnodes
   mon --> rmon
   mon --> rnodes
-  k8s --> rmon
+  k8s --> rkube
   rmon -- "_monitor_nodes_summary()" --> views
   rmon -- "_ping_status()" --> ninv
   rnodes -- "_node_ops_inventory_view()" --> ninv
@@ -83,7 +82,7 @@ flowchart LR
   rboot -- "_store_pushed_boot_log()<br/>_fetch_boot_logs()" --> sboot
   rconn -- "gather_profiles()<br/>select_profile()" --> sconn
   rpre -- "_record_save()<br/>_resolve_source()" --> spre
-  rhelm -- "import_chart()<br/>run_configuration()" --> shelm
+  rkube -- "_kubernetes_local_summary()" --> skube
   runs --> ans
   prep --> sh
 ```
@@ -192,8 +191,7 @@ sequenceDiagram
 ## 🔗 3) API Route Contracts (Flask)
 
 Route handlers live in `callback_site/routes/`, one module per area, each exposing a
-`register_*_routes(app)` function that `app.py` calls (`routes/helm.py` does this by
-registering a `helm` Blueprint):
+`register_*_routes(app)` function that `app.py` calls:
 
 | Route modules | Area |
 | --- | --- |
@@ -204,7 +202,7 @@ registering a `helm` Blueprint):
 | `routes/module_presets.py` | Saved module configurations: list, name, delete, load into a node |
 | `routes/boot_logs.py` | Boot logs: node push, list, read, manual SSH pull |
 | `routes/connection_profiles.py` | Connection profiles a node can be reached at, and the one the strategy picks |
-| `routes/helm.py` | Helm chart configurations: import, edit, preview, deploy |
+| `routes/kubernetes.py` | Optional cluster dashboard, cleanup, operator health, and RBAC |
 
 Routes call helpers in `callback_site/services/` for state and business logic:
 
@@ -217,7 +215,6 @@ Routes call helpers in `callback_site/services/` for state and business logic:
 | `_store_pushed_boot_log()`, `_list_boot_logs()`, `_read_boot_log()`, `_fetch_boot_logs()` | `services/boot_logs.py` |
 | `gather_profiles()`, `select_profile()`, `describe_route()`, `_read_node_profiles()` | `services/connection_profiles.py` |
 | `_list_presets()`, `_sources()`, `_name_preset()`, `_record_save()`, `_delete_preset()`, `_resolve_source()`, `_merge_source_into_node()` | `services/module_presets.py` |
-| `configurations()`, `import_chart()`, `save_configuration()`, `run_configuration()` | `services/helm.py` |
 
 <a id="monitorapi"></a>
 ### 📊 Monitor/API
@@ -273,19 +270,12 @@ returns 400 and a node outside the active node set returns 404.
 | `DELETE /api/nodes/module-presets/<preset_id>` | Returns: `ok`; 404 when not found | `_delete_preset()` |
 | `POST /api/nodes/module-presets/load` | Requires `node`, `module`, `source`. Merges the source's values into the node's inputs, validates them (400 with the joined problems), adds the module to the node's selected profiles if missing, then saves. 404 when the source no longer has settings for the module. Returns: `ok`, `node`, `module`, `label`, `filled` | `_resolve_source()`, `_merge_source_into_node()`, `_longform_input_errors()`, `_effective_node_profiles()`, `_save_node_provisioning()`, `_record_save()` |
 
-<a id="helmapi"></a>
-### ⎈ Helm/API
+### Optional integrations
 
-`routes/helm.py`. One handler serves every route. Non-GET routes require a JSON object body
-(400). Errors map to 400 (invalid input), 404 (unknown record or operation) and 502 (Helm or
-command failure).
-
-| Route | Contract | Depends on |
-| --- | --- | --- |
-| `GET /api/helm/configurations` | Returns: `ok`, `configurations`, `examples` | `configurations()`, `EXAMPLES` |
-| `POST /api/helm/configurations/import` | Returns: `ok`, `configuration` | `import_chart()` |
-| `PUT /api/helm/configurations/<record_id>` | Returns: `ok`, `configuration` | `save_configuration()` |
-| `POST /api/helm/configurations/<record_id>/<action>` | `action` is `preview` or `deploy`; anything else returns 404. `deploy` requires `"confirm": true` (400 otherwise). `revision` must match the saved record (400 when it changed). Returns: `ok` plus `manifest` (preview, from `helm template`) or `configuration` (deploy, after `helm upgrade --install`) | `run_configuration(record_id, revision, deploy=...)` |
+The authenticated setup guide at `/welcome` persists non-secret feature choices
+in `integrations/choices.json`. `/kubernetes` and `/api/kubernetes/*` return
+404 to signed-in clients when the dashboard is off. NetBox lookup and the
+bundled inventory importer have separate switches and deployment prerequisites.
 
 <a id="4-ui-interdependencies"></a>
 ## 🖼️ 4) UI Interdependencies
@@ -428,7 +418,7 @@ flowchart LR
 </details>
 
 <a id="5b-connection-profiles-committed-direction-in-development"></a>
-## 🔌 5b) Connection Profiles (committed direction, in development)
+## 🔌 5b) Connection Profiles
 
 How Node Ops reaches a node is a replaceable strategy, not a hard-coded rule:
 
@@ -442,14 +432,6 @@ How Node Ops reaches a node is a replaceable strategy, not a hard-coded rule:
 - `_preferred_node_connect_target` in `services/network.py` is now a thin wrapper, so
   existing callers keep working.
 
-> [!NOTE]
-> 🚧 **Next steps, all planned:** HTTPS through Tailscale certificates
-> (`tailscale cert <fqdn>`, a `scheme` on profiles, the site and node services served over
-> TLS); callers (Ansible runs, hardware check, boot logs, terminal) take the whole profile
-> (user, port, key) instead of only an address; per-node pinned profile; try the next
-> profile when one fails; a Node Ops view to inspect and edit profiles; more transports
-> (Tailscale SSH, bastion).
-
 <a id="6-practical-functional-rules-strict-mode"></a>
 ## 🚫 6) Practical Functional Rules (Strict Mode)
 
@@ -459,19 +441,6 @@ How Node Ops reaches a node is a replaceable strategy, not a hard-coded rule:
 > - API handlers should keep validation at the boundary and return explicit status fields.
 > - Background jobs must report terminal states with enough context for UI polling to show
 >   actionable errors.
-
-<a id="7-high-impact-overlooked-changes-addressed"></a>
-## ✅ 7) High-Impact Overlooked Changes Addressed
-
-Completed in this pass:
-
-- ✅ Unified persistence writes for key state files to atomic replacement semantics.
-- ✅ Removed partial-write risk from image history rewrites.
-
-> [!WARNING]
-> **Remaining caution:** append-only writes (`_append_image_history`) are intentionally
-> append-based; if stricter durability is required, switch to write-lock +
-> read/merge/atomic-write pattern.
 
 ➡️ **Next:** [📡 Operator guide](../callback_site/README.md) ·
 [🧭 SOHO rack vision](soho-rack-vision.md) · [🏠 Repository README](../README.md)

@@ -4,10 +4,10 @@
 		<h2>Policy JSON 📜</h2>
 	</div>
 	<div class="button-row compact">
-		<button id="download_policy" type="button" class="secondary-btn">Download</button>
+		<button id="download_policy" type="button" class="secondary-btn" disabled>Download</button>
 	</div>
 </div>
-<p id="policy_status" class="muted-copy">Waiting for inputs...</p>
+<p id="policy_status" class="muted-copy" role="status">Waiting for inputs...</p>
 <ul id="policy_warnings" class="notice-list"></ul>
 <h3 class="group-title">💡 What the rules do</h3>
 <div class="table-wrap">
@@ -19,6 +19,6 @@
 	</table>
 </div>
 <div class="policy-code-wrap">
-	<button id="copy_policy" type="button" class="secondary-btn policy-copy-btn">Copy JSON</button>
+	<button id="copy_policy" type="button" class="secondary-btn policy-copy-btn" disabled>Copy JSON</button>
 	<pre id="policy_output" data-format="json" data-compact="false">Waiting for inputs...</pre>
 </div>

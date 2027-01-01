@@ -23,6 +23,7 @@ const POLICY_DEBOUNCE_MS = 250;
 let policyRequestSeq = 0;
 let policyTimer = null;
 let defaultInputs = null;
+let exportablePolicy = "";
 
 function boardTagInputs() {
   return Array.from(document.querySelectorAll("[data-board-tag]"));
@@ -157,7 +158,16 @@ function syncOverview(inputs, summary) {
   updateSubnetCounter(summary ? summary.routes : 0);
 }
 
+function setExportablePolicy(text = "") {
+  exportablePolicy = text;
+  for (const id of ["copy_policy", "download_policy"]) {
+    const button = document.getElementById(id);
+    if (button) button.disabled = !text;
+  }
+}
+
 async function generatePolicy() {
+  clearTimeout(policyTimer);
   const inputs = collectInputs();
   const out = document.getElementById("policy_output");
   if (!inputs || !out) {
@@ -165,6 +175,9 @@ async function generatePolicy() {
   }
   const status = document.getElementById("policy_status");
   const seq = ++policyRequestSeq;
+  setExportablePolicy();
+  out.textContent = "Building policy…";
+  if (status) status.textContent = "Building policy…";
 
   let data;
   try {
@@ -196,8 +209,14 @@ async function generatePolicy() {
       }),
     });
     data = await res.json();
+    if (!data.ok && !Array.isArray(data.errors)) throw new Error("Policy builder unavailable");
   } catch (_) {
-    if (seq === policyRequestSeq && status) status.textContent = "Could not reach the server to build the policy.";
+    if (seq !== policyRequestSeq) return;
+    out.textContent = "No current policy. Generate again to retry.";
+    renderNotices([], []);
+    renderRules([]);
+    syncOverview(inputs, null);
+    if (status) status.textContent = "Could not build the policy. Generate again to retry.";
     return;
   }
   if (seq !== policyRequestSeq) {
@@ -213,6 +232,7 @@ async function generatePolicy() {
     if (status) status.textContent = "The inputs have errors.";
   } else {
     out.textContent = data.policy_text;
+    setExportablePolicy(data.policy_text);
     renderNotices([], data.warnings);
     renderRules(data.rules);
     syncOverview(inputs, data.summary);
@@ -226,6 +246,10 @@ async function generatePolicy() {
 
 function schedulePolicy() {
   clearTimeout(policyTimer);
+  policyRequestSeq += 1;
+  setExportablePolicy();
+  setText("policy_output", "Waiting to rebuild policy…");
+  setText("policy_status", "Waiting to rebuild policy…");
   policyTimer = setTimeout(generatePolicy, POLICY_DEBOUNCE_MS);
 }
 
@@ -249,15 +273,10 @@ function refreshFieldCards() {
 }
 
 async function copyPolicyOutput() {
-  const out = document.getElementById("policy_output");
   const status = document.getElementById("policy_status");
-  if (!out) {
-    return;
-  }
-  const text = out.textContent || "";
-  if (!text.trim()) {
-    return;
-  }
+  const text = exportablePolicy;
+  const seq = policyRequestSeq;
+  if (!text) return;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(text);
@@ -265,30 +284,26 @@ async function copyPolicyOutput() {
       const ghost = document.createElement("textarea");
       ghost.value = text;
       document.body.appendChild(ghost);
-      ghost.select();
-      document.execCommand("copy");
-      document.body.removeChild(ghost);
+      try {
+        ghost.select();
+        if (!document.execCommand("copy")) throw new Error("Clipboard unavailable");
+      } finally {
+        ghost.remove();
+      }
     }
-    if (status) {
+    if (status && seq === policyRequestSeq) {
       status.textContent = "Copied policy JSON to clipboard.";
     }
   } catch (error) {
-    if (status) {
+    if (status && seq === policyRequestSeq) {
       status.textContent = "Copy failed. Select and copy manually.";
     }
   }
 }
 
 function downloadPolicyOutput() {
-  const out = document.getElementById("policy_output");
-  const status = document.getElementById("policy_status");
-  const text = out ? out.textContent || "" : "";
-  try {
-    JSON.parse(text);
-  } catch (_) {
-    if (status) status.textContent = "Nothing to download until the policy builds without errors.";
-    return;
-  }
+  const text = exportablePolicy;
+  if (!text) return;
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = url;

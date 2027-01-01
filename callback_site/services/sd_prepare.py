@@ -24,7 +24,7 @@ from k3s_lightweight import (
     strip_options as _strip_k3s_lightweight_options,
 )
 
-from services import planned_nodes, sd_flasher_client
+from services import netbox_sync, planned_nodes, sd_flasher_client
 from services.images import _record_image_history
 from services.node_archive import set_archived
 from services.image_catalog import _catalog_entry_with_availability
@@ -729,6 +729,8 @@ def _finish_job(job_id: str, stdout: str, stderr: str, exit_code: int, *, hostna
         except OSError:
             # Only NetBox's planned-device view depends on this; the card itself is fine.
             logger.exception("Could not record planned node %s", hostname)
+        else:
+            netbox_sync.request()
     with JOBS_LOCK:
         JOBS[job_id]["finished_at"] = datetime.now(timezone.utc).isoformat()
         JOBS[job_id]["stdout"] = stdout[-50000:]

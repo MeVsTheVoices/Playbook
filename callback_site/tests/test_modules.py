@@ -10,14 +10,15 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parents[1]
 
 PROBE = """
-import sys
-from app import MODULES, app
-rules = {rule.rule for rule in app.url_map.iter_rules()}
-with app.test_request_context("/settings"):
-    sidebar = app.jinja_env.get_template("_sidebar.html").render(modules=MODULES)
-print(any(r.startswith(("/kubernetes", "/api/kubernetes", "/api/helm")) for r in rules))
-print("services.kubernetes" in sys.modules or "services.helm" in sys.modules)
-print('href="/kubernetes"' in sidebar)
+from app import app
+from services import admin_auth
+client = app.test_client()
+account = admin_auth.create_account("test-admin", "test-admin-password")
+with client.session_transaction() as session:
+    session.update(admin_auth.session_claims(account))
+print(client.get("/kubernetes").status_code)
+print('href="/kubernetes"' in client.get("/welcome").get_data(as_text=True))
+print(client.get("/api/helm/configurations").status_code)
 """
 
 
@@ -35,12 +36,12 @@ class OptionalModuleTests(unittest.TestCase):
     def test_kubernetes_is_absent_unless_enabled(self) -> None:
         result = run_portal(None)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.split(), ["False", "False", "False"])
+        self.assertEqual(result.stdout.split(), ["404", "False", "404"])
 
-    def test_enabled_kubernetes_registers_routes(self) -> None:
+    def test_enabled_kubernetes_exposes_dashboard_but_not_helm(self) -> None:
         result = run_portal(" Kubernetes ")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.split(), ["True", "True", "True"])
+        self.assertEqual(result.stdout.split(), ["200", "True", "404"])
 
     def test_unknown_module_fails_at_startup(self) -> None:
         result = run_portal("kubernetes,provisoner")

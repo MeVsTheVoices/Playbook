@@ -1,0 +1,17 @@
+# Helm values for the community netbox-operator chart (pinned: 1.2.233, operator 0.3.2).
+# Install into the netbox-operator namespace after `scripts/netbox.sh operator-bootstrap --owner USER`;
+# see docs/netbox.md#netbox-operator-experimental.
+fullnameOverride: netbox-operator
+replicaCount: 1
+# Override with the TLS hostname reachable from the pod (no scheme or path).
+host: netbox.example.ts.net
+https: true
+auth:
+  # Written by scripts/netbox.sh operator-bootstrap (key: api_token). Never put the token here.
+  existingSecret: netbox-operator-auth
+# Must match the custom field operator-bootstrap creates.
+restorationHashFieldName: netboxOperatorRestorationHash
+resourcesPreset: small
+# Keep the chart's bundled NetBox off; Playbook points the operator at your existing NetBox.
+netbox:
+  enabled: false

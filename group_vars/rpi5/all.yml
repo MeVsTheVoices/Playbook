@@ -1,7 +1,6 @@
 ---
 # Keep real secrets in vault-backed variables.
 rack_node_tailscale_oauth_enabled: true
-rack_node_tailscale_tailnet: tail00c2ce
 rack_node_tailscale_oauth_client_id: "{{ vault_rpi5_tailscale_oauth_client_id }}"
 rack_node_tailscale_oauth_client_secret: "{{ vault_rpi5_tailscale_oauth_client_secret }}"
 

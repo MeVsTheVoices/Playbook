@@ -83,7 +83,7 @@ was never given.
   Node Ops.
 - **Nodes:** Pi imaging and cloud-init workflows, configuration through
   Ansible, and boot logs.
-- **Kubernetes:** local Docker Desktop helpers, rack K3s roles, Helm, and a
+- **Kubernetes:** local Docker Desktop helpers, rack K3s roles, and a
   Tailscale operator workflow.
 - **Storage:** optional Pi 5 Longhorn provisioning keeps replica data on NVMe,
   refuses non-NVMe and nonempty targets, and does not overwrite disks that

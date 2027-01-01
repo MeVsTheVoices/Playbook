@@ -14,6 +14,7 @@ usage() {
 Usage: scripts/netbox.sh init
        scripts/netbox.sh bootstrap [--write]
        scripts/netbox.sh import-nodes --owner USER [--dry-run] [--site NAME] [--rack-width INCHES]
+       scripts/netbox.sh operator-bootstrap --owner USER
 
 init       Create local NetBox secrets under .local/netbox/ (existing files are kept).
 bootstrap  Create or update the "playbook" NetBox service account and its object
@@ -24,6 +25,13 @@ import-nodes
            Export Node Ops inventory, clean it (decisions are printed; the result is kept
            in .local/netbox/nodes.json), and import it as NetBox user USER, who also
            becomes the objects' Owner. Only creates missing objects and fills empty fields.
+operator-bootstrap
+           Prepare NetBox for the experimental NetBox Operator (tenant, restoration custom
+           field, "netbox-operator" account limited to that tenant's IPAM objects) and write
+           a fresh v2 token straight into the netbox-operator-auth Kubernetes Secret.
+           Setup changes are logged as USER, who owns the tenant and field; existing values win.
+           Revoke previous tokens in NetBox after verifying reconciliation.
+           Set NETBOX_OPERATOR_TENANT (default Kubernetes) or NETBOX_OPERATOR_NAMESPACE.
 
 Secrets live in $PLAYBOOK_PROJECT_DIR/.local/netbox (default: this checkout). Run bootstrap
 with the same COMPOSE_FILE that runs the stack; use absolute paths when the files come
@@ -131,8 +139,43 @@ import_nodes() {
   fi
 }
 
+operator_bootstrap() {
+  local owner=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --owner) owner="${2:-}"; shift 2 ;;
+      *) usage >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$owner" ]] || { echo "operator-bootstrap needs --owner <NetBox username>." >&2; exit 2; }
+  local ns="${NETBOX_OPERATOR_NAMESPACE:-netbox-operator}" output token
+  local namespace deployment
+  namespace="$(kubectl get namespace "$ns" --ignore-not-found -o name)"
+  [[ -n "$namespace" ]] || kubectl create namespace "$ns"
+  deployment="$(kubectl -n "$ns" get deployment netbox-operator --ignore-not-found -o name)"
+  output="$(compose exec -T -e NETBOX_OPERATOR_TENANT="${NETBOX_OPERATOR_TENANT:-}" -e NETBOX_OWNER="$owner" netbox \
+    /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell \
+    <"$ROOT/scripts/netbox_operator_bootstrap.py")"
+  token="$(sed -n 's/^OPERATOR_TOKEN=//p' <<<"$output" | tail -n 1)"
+  [[ -n "$token" ]] || { echo "NetBox did not return a token." >&2; exit 1; }
+  sed -n -e 's/^OPERATOR_TENANT=/NetBox tenant: /p' \
+    -e 's/^OPERATOR_OWNER=/Changes logged as and owned by: /p' \
+    -e 's/^OPERATOR_TOKEN_ID=/New NetBox token ID (revoke if delivery fails): /p' \
+    -e 's/^OPERATOR_PREVIOUS=/After verifying reconciliation, revoke previous NetBox token IDs: /p' <<<"$output"
+  kubectl -n "$ns" create secret generic netbox-operator-auth \
+    --from-file=api_token=<(printf '%s' "$token") --dry-run=client -o yaml | kubectl apply --server-side -f -
+  # A Secret first created by client-side apply keeps a copy of its data in this
+  # annotation, which server-side apply keeps current and `kubectl describe` prints.
+  kubectl -n "$ns" annotate secret netbox-operator-auth kubectl.kubernetes.io/last-applied-configuration- >/dev/null
+  if [[ -n "$deployment" ]]; then
+    kubectl -n "$ns" rollout restart "$deployment"
+    kubectl -n "$ns" rollout status "$deployment" --timeout=3m
+  fi
+}
+
 case "${1:-}" in
   init) init ;;
+  operator-bootstrap) shift; operator_bootstrap "$@" ;;
   import-nodes) shift; import_nodes "$@" ;;
   bootstrap) shift; bootstrap "$@" ;;
   *) usage; [[ "${1:-}" == -h || "${1:-}" == --help ]] || exit 2 ;;

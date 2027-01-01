@@ -99,6 +99,24 @@ await tick();
 check(button.disabled || button.textContent === "Bad", "a second ping remains usable for the newly selected node");
 """)
 
+    def test_monitor_enables_only_actions_with_a_selectable_node(self) -> None:
+        self.browser_probe("/monitor", self.MONITOR_SCRIPTS, """
+let listedNodes = [];
+window.fetch = async () => ({ok: true, json: async () => ({ok: true, state: {nodes: listedNodes}})});
+""", """
+await tick();
+const disabled = id => document.getElementById(id).disabled;
+check(disabled("summary-run-ping") && disabled("monitor-run-ping")
+  && disabled("monitor-run-check") && disabled("pull-cert"), "empty tables have no enabled node actions");
+listedNodes = [{name: "managed-node", source: "managed", in_monitor_view: true}];
+await loadSummary();
+check(!disabled("summary-run-ping") && !disabled("pull-cert"), "managed node is selectable");
+check(disabled("monitor-run-ping") && disabled("monitor-run-check"), "live actions need a discovered node");
+listedNodes[0].source = "callback+managed";
+await loadSummary();
+check(!disabled("monitor-run-ping") && !disabled("monitor-run-check"), "discovery enables live actions");
+""")
+
     def test_monitor_shows_loading_then_empty_saved_outcomes(self) -> None:
         self.browser_probe("/monitor", self.MONITOR_SCRIPTS, """
 let finishRequest;

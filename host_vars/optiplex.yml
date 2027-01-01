@@ -1,6 +1,5 @@
-ansible_user: jdizzle
+ansible_user: "{{ vault_optiplex_ansible_user | default('ops') }}"
 ansible_become: true
 ansible_become_method: sudo
 ansible_become_user: root
 ansible_become_pass: "{{ vault_optiplex_become_pass }}"
-ansible_host_key_checking: false

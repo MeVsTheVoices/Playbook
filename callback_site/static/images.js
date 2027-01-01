@@ -55,14 +55,18 @@
   let currentCatalogPullJob = null;
   let catalogRefreshTimer = null;
   let managedImageRecords = [];
-  let catalogEntriesCache = [];
+  let catalogEntriesCache = null;
 
   function pullAllMissingCatalogEntries() {
+    if (!catalogEntriesCache) {
+      catalogPullStatusEl.textContent = "Load catalog availability before pulling missing presets.";
+      return;
+    }
     const ids = catalogEntriesCache
       .filter((entry) => !entry.local_available && String(entry.image_url || "").trim())
       .map((entry) => String(entry.id || ""));
     if (!ids.length) {
-      catalogPullStatusEl.textContent = "Nothing missing: every downloadable preset is already cached.";
+      catalogPullStatusEl.textContent = "No downloadable presets are missing from the cache.";
       return;
     }
     startCatalogPullForIds(ids, `${ids.length} missing preset${ids.length === 1 ? "" : "s"}`);
@@ -122,15 +126,17 @@
 
       const stateEl = item.querySelector("[data-role='catalog-state']");
       const buttonEl = item.querySelector("button[data-role='catalog-pull-button']");
+      const cached = item.dataset.cached === "true";
       const emoji = pullState === "pulling" ? "⏳" : (pullState === "pulled" ? "😊" : (pullState === "failed" ? "😵" : "🙂"));
-      const label = pullState === "pulling" ? "Pulling..." : (pullState === "pulled" ? "Pulled" : (pullState === "failed" ? "Needs attention" : "Ready to pull"));
+      const labels = { pulling: "Pulling...", pulled: "Pulled", failed: "Needs attention" };
+      const label = labels[pullState] || (cached ? "Cached" : buttonEl ? "Ready to pull" : "No download URL");
       if (stateEl) {
         stateEl.className = `catalog-group-item-status${pullState ? ` ${pullState}` : ""}`;
         stateEl.innerHTML = `<span class="status-dot"></span><span>${emoji}</span><span>${label}</span>`;
       }
       if (buttonEl) {
         buttonEl.disabled = pullState === "pulling";
-        buttonEl.textContent = pullState === "pulling" ? "Pulling..." : (item.classList.contains("pulled") ? "Pull again" : "Pull");
+        buttonEl.textContent = pullState === "pulling" ? "Pulling..." : (cached || pullState === "pulled" ? "Pull again" : "Pull");
       }
     });
   }
@@ -497,6 +503,7 @@
           const item = document.createElement("div");
           item.className = "catalog-group-item";
           item.dataset.catalogId = entry.id || "";
+          item.dataset.cached = String(Boolean(entry.local_available));
           const pick = document.createElement("input");
           pick.type = "checkbox";
           pick.className = "catalog-select";
@@ -528,13 +535,12 @@
           pullBtn.type = "button";
           pullBtn.className = "catalog-inline-btn";
           pullBtn.dataset.role = "catalog-pull-button";
-          pullBtn.textContent = group.key === "missing" ? "Pull" : "Pull again";
           pullBtn.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
             startCatalogPullForIds([entry.id], entry.label || entry.id);
           });
-          actions.appendChild(pullBtn);
+          if (!pick.disabled) actions.appendChild(pullBtn);
           item.appendChild(main);
           item.appendChild(actions);
           body.appendChild(item);
@@ -551,10 +557,13 @@
 
   async function loadCatalogAvailability() {
     catalogAvailabilityStatusEl.textContent = "Loading availability...";
-    const res = await fetch("/api/sd/catalog");
-    const data = await res.json();
-    if (!res.ok || !data.ok) {
-      catalogAvailabilityStatusEl.textContent = data.error || "Failed to load catalog availability.";
+    let data;
+    try {
+      const res = await fetch("/api/sd/catalog");
+      data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    } catch (error) {
+      catalogAvailabilityStatusEl.textContent = `Could not refresh availability: ${error.message}`;
       return;
     }
 
@@ -779,10 +788,6 @@
     loadManagedImages();
     loadCloudInitProfiles();
     startCatalogRefreshTimer();
-    document.querySelectorAll('a[href="#catalog-source-panel"]').forEach(link => {
-      link.addEventListener("click", () => { catalogSourcePanelEl.open = true; });
-    });
-
     document.getElementById("save-image-record").addEventListener("click", saveImageRecord);
     document.getElementById("clear-image-record").addEventListener("click", clearImageRecordForm);
     pullSelectedGroupsBtn.addEventListener("click", () => {
@@ -817,6 +822,16 @@
         localStorage.setItem("image-source-panel-open", catalogSourcePanelEl.open ? "1" : "0");
       });
     }
+
+    const openImageSection = (hash) => {
+      const section = document.getElementById(hash.slice(1));
+      if (section?.tagName === "DETAILS") section.open = true;
+    };
+    document.querySelectorAll('a[href^="#"], a[href^="/images#"]').forEach((link) => {
+      link.addEventListener("click", () => openImageSection(link.hash));
+    });
+    window.addEventListener("hashchange", () => openImageSection(location.hash));
+    openImageSection(location.hash);
   }
 
   if (document.readyState === "loading") {

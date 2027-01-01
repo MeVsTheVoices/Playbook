@@ -1,4 +1,4 @@
-"""Optional portal modules, switched on with PLAYBOOK_MODULES (comma separated).
+"""Deployment defaults for optional portal modules (PLAYBOOK_MODULES).
 
 The core portal (callbacks, imaging, Node Ops, monitor, terminal, settings) always runs.
 """
@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 
 OPTIONAL_MODULES = {
-    "kubernetes": "Cluster page, Helm configurations, Tailscale operator and RBAC",
+    "kubernetes": "Cluster page, Tailscale operator status and RBAC",
 }
 
 

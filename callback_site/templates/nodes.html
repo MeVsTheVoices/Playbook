@@ -120,7 +120,7 @@
                 </div>
                 <div class="module-field">
                   <label for="manual-node-username">Node Username</label>
-                  <input id="manual-node-username" placeholder="jdizzle">
+                  <input id="manual-node-username" placeholder="{{ node_username_default }}">
                 </div>
                 <div class="module-field">
                   <label for="manual-node-password">Node Password (optional)</label>
@@ -192,7 +192,7 @@
               <p id="node-netbox-status" class="module-hint" role="status">Select a node, then run a lookup.</p>
               <ul id="node-netbox-matches"></ul>
               {% else %}
-              <p class="module-hint">Not configured. Set NETBOX_URL and NETBOX_API_TOKEN in the portal's environment, or run scripts/netbox.sh bootstrap for the bundled NetBox.</p>
+              <p class="module-hint">Lookup is off or missing credentials. See the <a href="{{ url_for('pages.welcome') }}">setup guide</a> to configure and enable NetBox lookup.</p>
               {% endif %}
               <h4>Collected for NetBox</h4>
               <p class="module-hint">Facts gathered from Node Terminal inventory tasks (Remote Inventory, Block Devices, Identity, Service Baseline). <code>scripts/netbox.sh import-nodes</code> fills empty NetBox fields with them.</p>

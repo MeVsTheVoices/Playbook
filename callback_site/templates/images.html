@@ -42,7 +42,7 @@
               <button type="button" id="refresh-catalog-availability" style="width:auto;">Refresh availability</button>
               <button type="button" id="pull-all-missing" style="width:auto;">Pull all missing</button>
               <button type="button" id="toggle-catalog-compact" class="secondary">Shrink availability</button>
-              <span class="hint" id="catalog-availability-status">Idle.</span>
+              <span class="hint" id="catalog-availability-status" role="status">Waiting to load availability…</span>
             </div>
             <div class="catalog-availability-wrap" id="catalog-availability-wrap">
               <table>
@@ -104,8 +104,8 @@
         <details class="panel collapsible-panel" id="retrieved-image-manager">
           <summary>
             <div class="collapsible-summary">
-              <h2 class="collapsible-title">Add image manually ➕</h2>
-              <p class="collapsible-subtitle">Track images you want to keep available for later, even before they are pulled locally.</p>
+              <h2 class="collapsible-title">Managed images 💾</h2>
+              <p class="collapsible-subtitle">View saved image records or add an image manually.</p>
             </div>
             <span class="collapsible-indicator" aria-hidden="true">›</span>
           </summary>
@@ -207,14 +207,6 @@
             </div>
           </div>
         </details>
-
-        <div class="panel" id="retrieved-image-manager-alt" style="display:none;">
-          <div class="split-head">
-            <h2>Retrieved Image Manager 💾</h2>
-            <a class="mini-link" href="/fragments/sd/images-rows" hx-get="/fragments/sd/images-rows" hx-target="#managed-images-body" hx-swap="innerHTML">Refresh rows</a>
-          </div>
-          <p class="hint">Availability reflects whether the current download path exists on disk.</p>
-        </div>
 
         <div class="panel" id="cloud-init-viewer">
           <div class="split-head" style="margin-bottom: 0.5rem;">

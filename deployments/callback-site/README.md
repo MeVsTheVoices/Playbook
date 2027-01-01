@@ -26,8 +26,8 @@ portal listener is not started or exposed.
   docker save -o /tmp/playbook-callback-site.tar \
     playbook-callback-site:callback-fanout-v1
   scp /tmp/playbook-callback-site.tar \
-    jd-shorty-rack-nucbox.tail00c2ce.ts.net:/tmp/playbook-callback-site.tar
-  ssh jd-shorty-rack-nucbox.tail00c2ce.ts.net \
+    callback-host.example.test:/tmp/playbook-callback-site.tar
+  ssh callback-host.example.test \
     'sudo k3s ctr images import /tmp/playbook-callback-site.tar'
   ```
 
@@ -51,7 +51,7 @@ sudo tailscale serve status
 ```
 
 The callback-site URL is
-`https://jd-shorty-rack-nucbox.tail00c2ce.ts.net`. Tailscale Serve is the only
+`https://callback-host.example.test` (replace it with the host's MagicDNS name). Tailscale Serve is the only
 external route; the Kubernetes pod has no Service, NodePort, or portal
 listener. The persistent data is stored in the `callback-secondary-data` PVC
 on the worker's `local-path` storage. Do not delete the PVC unless its data is

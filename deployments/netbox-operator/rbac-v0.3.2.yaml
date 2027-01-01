@@ -1,0 +1,32 @@
+# Chart 1.2.233 ships operator 0.3.2 but not its ASN, VLAN and L2VPN CRDs or RBAC, so the
+# controllers for those kinds fail to start. Apply the matching CRDs alongside this role:
+#   kubectl apply --server-side \
+#     -k 'https://github.com/netbox-community/netbox-operator/config/crd?ref=v0.3.2'
+# Remove this file once the chart catches up.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netbox-operator-v0.3.2-extra
+rules:
+  - apiGroups: [netbox.dev]
+    resources: [asnclaims, asns, l2vpnclaims, l2vpns, vlanclaims, vlans]
+    verbs: [create, delete, get, list, patch, update, watch]
+  - apiGroups: [netbox.dev]
+    resources: [asnclaims/finalizers, asns/finalizers, l2vpnclaims/finalizers, l2vpns/finalizers, vlanclaims/finalizers, vlans/finalizers]
+    verbs: [update]
+  - apiGroups: [netbox.dev]
+    resources: [asnclaims/status, asns/status, l2vpnclaims/status, l2vpns/status, vlanclaims/status, vlans/status]
+    verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netbox-operator-v0.3.2-extra
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netbox-operator-v0.3.2-extra
+subjects:
+  - kind: ServiceAccount
+    name: netbox-operator
+    namespace: netbox-operator

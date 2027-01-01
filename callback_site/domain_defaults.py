@@ -16,6 +16,7 @@ _DEFAULT_IMAGE_CATALOG_FILE = BASE_DIR / "catalogs" / "image_catalog.yml"
 IMAGE_CATALOG_FILE = Path(os.getenv("CALLBACK_IMAGE_CATALOG_FILE", str(_DEFAULT_IMAGE_CATALOG_FILE))).expanduser()
 
 TAILSCALE_POLICY_DEFAULTS: Dict[str, Any] = policy_defaults()
+DEFAULT_NODE_USERNAME = "ops"
 
 
 def _load_image_catalog() -> List[Dict[str, Any]]:
@@ -151,7 +152,7 @@ def _parse_image_catalog_yaml(text: str) -> Dict[str, Any]:
 
 # Join address for new K3s nodes. Any server works: agents learn every server once joined.
 # Use a Tailscale address; etcd peer TLS is IP-sensitive, so never a NATed LAN address.
-K3S_API_ENDPOINT_DEFAULT = os.getenv("K3S_API_ENDPOINT", "").strip() or "https://100.65.24.76:6443"
+K3S_API_ENDPOINT_DEFAULT = os.getenv("K3S_API_ENDPOINT", "").strip()
 
 # K3s takes etcd snapshots on every server (default: every 12 hours, keep 5) into
 # /var/lib/rancher/k3s/server/db/snapshots on that same disk. These inputs set the schedule and can
@@ -178,7 +179,7 @@ ETCD_SNAPSHOT_SPECS = [
     {
         "id": "etcd_s3_endpoint",
         "label": "S3 endpoint for snapshots (blank = keep them on the node only)",
-        "placeholder": "s3.amazonaws.com or nas.tail00c2ce.ts.net:9000",
+        "placeholder": "s3.amazonaws.com or nas.example.test:9000",
         "input_type": "text",
         "hint": "Any S3-compatible store that is not on this cluster: AWS S3, Backblaze B2, Cloudflare R2, or the S3 backup target module on a spare node.",
         "required": False,
@@ -449,7 +450,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
             {
                 "id": "tailnet",
                 "label": "Tailnet",
-                "placeholder": "tail00c2ce.ts.net",
+                "placeholder": "your tailnet DNS name",
                 "input_type": "text",
                 "hint": "Used when creating an auth key through OAuth; otherwise the group default applies.",
                 "required": False,
@@ -590,10 +591,10 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
             {
                 "id": "server_endpoint",
                 "label": "K3s Server Endpoint",
-                "placeholder": K3S_API_ENDPOINT_DEFAULT,
+                "placeholder": "https://k3s.example.test:6443",
                 "input_type": "text",
                 "default": K3S_API_ENDPOINT_DEFAULT,
-                "tooltip": "https://<any K3s server's Tailscale IP>:6443. List servers with: kubectl get nodes -o wide (control-plane rows). The default is set by K3S_API_ENDPOINT in the portal's .env (fallback: the nucbox's Tailscale IP); 'Draw from existing settings' below copies it from another node.",
+                "tooltip": "https://<any K3s server's Tailscale IP>:6443. Set K3S_API_ENDPOINT in the portal's .env for a site default, or use 'Draw from existing settings' to copy another node's configuration.",
                 "required": True,
                 "optional_for_roles": ["utility"],
             },
@@ -632,7 +633,7 @@ NODE_PROVISION_PROFILES: List[Dict[str, Any]] = [
             {
                 "id": "k3s_tls_san",
                 "label": "Extra API addresses (tls-san, comma-separated)",
-                "placeholder": "100.65.24.76,k3s-api.tail00c2ce.ts.net",
+                "placeholder": "192.0.2.10,k3s-api.example.test",
                 "input_type": "csv",
                 "hint": "Adds these to the server certificate so one fixed address (the k3s-api load balancer) can front every server. Set the same list on every server.",
                 "required": False,

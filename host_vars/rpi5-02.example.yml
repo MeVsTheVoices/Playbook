@@ -1,0 +1,5 @@
+---
+# Optional subnet router. Copy to the real host name and set your subnet.
+rack_node_tailscale_advertise_exit_node: false
+rack_node_tailscale_advertise_routes:
+  - 198.51.100.0/24

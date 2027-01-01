@@ -30,8 +30,8 @@
               Node
               <select id="monitor-ping-node-select"></select>
             </label>
-            <button id="summary-run-ping" type="button" class="secondary ping-action" data-default-label="Simple Ping">Simple Ping</button>
-            <span class="note" id="monitor-status">Idle.</span>
+            <button id="summary-run-ping" type="button" class="secondary ping-action" data-default-label="Simple Ping" disabled>Simple Ping</button>
+            <span class="note" id="monitor-status" role="status">Idle.</span>
           </div>
           <div id="fleet-kpis" class="kpi-grid" style="margin-top: 0.8rem;">
             <div class="kpi"><div class="label">🧠 Nodes Visible</div><div class="value">-</div></div>
@@ -183,8 +183,8 @@
                   Discovered node
                   <select id="monitor-node-select"></select>
                 </label>
-                <button id="monitor-run-check" type="button" class="ping-action" data-default-label="Get Hardware Profile">Get Hardware Profile</button>
-                <button id="monitor-run-ping" type="button" class="secondary ping-action" data-default-label="Simple Ping">Simple Ping</button>
+                <button id="monitor-run-check" type="button" class="ping-action" data-default-label="Get Hardware Profile" disabled>Get Hardware Profile</button>
+                <button id="monitor-run-ping" type="button" class="secondary ping-action" data-default-label="Simple Ping" disabled>Simple Ping</button>
               </div>
               <p class="note" id="monitor-check-status">Select a discovered node to trigger a hardware profile run.</p>
             </div>
@@ -194,7 +194,7 @@
               <div class="actions-row">
                 <label for="cert-node" style="margin:0;">Node</label>
                 <select id="cert-node" style="max-width: 230px;"></select>
-                <button id="pull-cert" type="button" class="ping-action" data-default-label="Pull Certificate">Pull Certificate</button>
+                <button id="pull-cert" type="button" class="ping-action" data-default-label="Pull Certificate" disabled>Pull Certificate</button>
               </div>
               <p class="note" id="cert-status"></p>
               <div class="cert-box" id="cert-output">No certificate details loaded yet.</div>

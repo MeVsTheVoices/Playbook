@@ -60,7 +60,8 @@ def _normalize_k3s_node_name(node_name: str | None) -> str:
 def _default_k3s_config(node_name: str | None = None) -> str:
     host = os.getenv("K3S_SERVER_HOST", "").strip()
     server = f"https://{host}:6443" if host else K3S_API_ENDPOINT_DEFAULT
-    return f"# pragma: k3s-config-v1\nserver: {server}\nnode-name: {_normalize_k3s_node_name(node_name)}\n"
+    endpoint = f"server: {server}\n" if server else ""
+    return f"# pragma: k3s-config-v1\n{endpoint}node-name: {_normalize_k3s_node_name(node_name)}\n"
 
 
 LONGFORM_CHECK_MAX_CHARS = 65536
@@ -78,7 +79,7 @@ def _outside_tailscale(value: Any) -> bool:
         return False
 
 
-def _check_k3s_config(text: str) -> Dict[str, List[str]]:
+def _check_k3s_config(text: str, *, require_server: bool = False) -> Dict[str, List[str]]:
     try:
         loaded = yaml.safe_load(text)
     except yaml.YAMLError as exc:
@@ -87,13 +88,15 @@ def _check_k3s_config(text: str) -> Dict[str, List[str]]:
         problem = getattr(exc, "problem", None) or "invalid YAML"
         return {"errors": [f"YAML syntax error{where}: {problem}"], "warnings": []}
     if loaded is None:
-        return {"errors": [], "warnings": []}
+        loaded = {}
     if not isinstance(loaded, dict):
         return {"errors": ["Config must be a YAML mapping of 'key: value' lines."], "warnings": []}
 
     errors: List[str] = []
     warnings: List[str] = []
     server = loaded.get("server")
+    if require_server and not server:
+        errors.append("A K3s worker needs 'server: https://host:6443'. Enter your cluster address or set K3S_API_ENDPOINT.")
     if server is not None and not re.fullmatch(r"https://(\[[0-9a-fA-F:]+\]|[^\s/:\[\]]+):\d+/?", str(server)):
         errors.append("'server' must look like https://host:6443.")
     for key in _K3S_LIST_KEYS:
@@ -121,14 +124,14 @@ def _check_k3s_config(text: str) -> Dict[str, List[str]]:
 LONGFORM_CHECKS: Dict[str, Callable[[str], Dict[str, List[str]]]] = {"k3s_config": _check_k3s_config}
 
 
-def _check_longform(kind: str, text: Any) -> Dict[str, Any]:
+def _check_longform(kind: str, text: Any, *, require_k3s_server: bool = False) -> Dict[str, Any]:
     check = LONGFORM_CHECKS.get(kind)
     if check is None:
         return {"ok": False, "errors": [f"Unknown check kind: {kind}"], "warnings": []}
     body = str(text or "")
     if len(body) > LONGFORM_CHECK_MAX_CHARS:
         return {"ok": False, "errors": [f"Config is longer than {LONGFORM_CHECK_MAX_CHARS} characters."], "warnings": []}
-    result = check(body)
+    result = _check_k3s_config(body, require_server=True) if kind == "k3s_config" and require_k3s_server else check(body)
     return {"ok": not result["errors"], **result}
 
 

@@ -29,6 +29,30 @@ class NodeInventoryTests(BaseCallbackSiteTest):
         services.racks.RACKS_FILE.unlink(missing_ok=True)
         self.addCleanup(lambda: services.racks.RACKS_FILE.unlink(missing_ok=True))
 
+    def test_monitor_refresh_reports_connection_and_response_errors_then_recovers(self) -> None:
+        self.browser_probe("/nodes", ["nodes/state.js", "nodes/summary.js"], """
+let failure = "network";
+const renderRows = () => {};
+window.fetch = async (url, options) => {
+  if (url === "/api/state/source-of-truth") throw new Error("State unavailable");
+  if (failure === "network") throw new Error("Connection lost");
+  if (failure === "http") return {ok: false, json: async () => ({error: "Service unavailable"})};
+  return {ok: true, json: async () => ({ok: true, statuses: [],
+    webhook: {sent: JSON.parse(options.body).send_webhook, ok: true, status: 204}})};
+};
+""", """
+await loadSummary();
+check(monitorStatus.textContent.includes("State unavailable"), "initial load reports network failure");
+await refreshMonitor(false);
+check(monitorStatus.textContent.includes("Connection lost"), "monitor refresh reports network failure");
+failure = "http";
+await refreshMonitor(true);
+check(monitorStatus.textContent.includes("Service unavailable"), "webhook refresh reports API error");
+failure = "";
+await refreshMonitor(true);
+check(monitorStatus.textContent.includes("Webhook sent (HTTP 204)"), "webhook refresh can be retried");
+""")
+
     def test_latest_node_check_preserves_saved_step_results(self) -> None:
         state = {
             "results": {

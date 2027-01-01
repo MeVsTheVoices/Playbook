@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List
 
-from flask import Blueprint, current_app, jsonify, redirect, render_template
+from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
 
 from k3s_lightweight import INGRESS_CHOICES as K3S_INGRESS_CHOICES
 from k3s_lightweight import INGRESS_DEFAULT as K3S_INGRESS_DEFAULT
@@ -10,7 +10,7 @@ from k3s_lightweight import LIGHTWEIGHT_OPTIONS as K3S_LIGHTWEIGHT_OPTIONS
 from k3s_lightweight import ROLE_PROFILES as K3S_ROLE_PROFILES
 from k3s_lightweight import ROLE_TAINTS as K3S_ROLE_TAINTS
 from k3s_lightweight import ui_defaults as k3s_role_ui_defaults
-from services import flash_helper, netbox, sd_flasher_client
+from services import flash_helper, integrations, netbox, netbox_sync, sd_flasher_client
 from services.events import _read_events
 from services.node_archive import active_nodes
 from services.image_catalog import _image_state_summary
@@ -37,6 +37,27 @@ def _activity_integrations() -> dict[str, str]:
 
 def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[Dict[str, Any]]]) -> None:
     pages = Blueprint("pages", __name__)
+
+    @pages.route("/welcome", methods=["GET", "POST"])
+    def welcome() -> Any:
+        choices = integrations.current()
+        supported = integrations.available()
+        error = ""
+        status = 200
+        if request.method == "POST":
+            choices = {key: key in request.form for key in integrations.KEYS}
+            try:
+                integrations.save(choices)
+            except ValueError as exc:
+                error, status = str(exc), 400
+            except OSError:
+                current_app.logger.exception("Could not save integration choices")
+                error, status = "Could not save integration choices. Check the portal data directory.", 503
+            else:
+                netbox_sync.request()
+                return redirect(url_for("pages.index") if request.form.get("finish") else url_for("pages.settings_page"), code=303)
+        return render_template("welcome.html", choices=choices, supported=supported, error=error,
+                               first_run=request.values.get("first_run") == "1", sync=netbox_sync.status()), status
 
     @pages.get("/")
     def index() -> str:
@@ -103,7 +124,11 @@ def register_page_routes(app: Any, *, catalog_entries_for_ui: Callable[[], List[
                 detail = str(exc)
             else:
                 available = True
-                detail = "The NetBox inventory API accepted an authenticated read."
+                sync = netbox_sync.status()
+                detail = "Authenticated inventory lookup works."
+                if sync["enabled"]:
+                    detail += (" Snapshot publishing failed; check the setup guide or portal logs." if sync["error"]
+                               else " Inventory sync is enabled; check importer logs to confirm writes.")
 
         response = jsonify(available=available, state=state if available else "Unavailable", detail=detail)
         response.headers["Cache-Control"] = "no-store"

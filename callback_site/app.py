@@ -7,6 +7,7 @@ from typing import Any, Dict
 
 from flask import Flask
 
+from domain_defaults import DEFAULT_NODE_USERNAME
 from launch import maybe_reexec_with_sudo
 from modules import enabled_modules
 from routes.auth import register_auth_routes
@@ -14,6 +15,7 @@ from routes.boot_logs import register_boot_log_routes
 from routes.callbacks import register_callback_routes
 from routes.connection_profiles import register_connection_profile_routes
 from routes.images import catalog_entries_for_ui, register_image_routes
+from routes.kubernetes import register_kubernetes_routes
 from routes.module_presets import register_module_preset_routes
 from routes.monitor import register_monitor_routes
 from routes.nodes import register_node_routes
@@ -24,7 +26,7 @@ from routes.sd import register_sd_routes
 from routes.settings import register_settings_routes
 from routes.ssh import register_ssh_routes
 from routes.test_terminal import register_test_terminal_routes
-from services import netbox_sync
+from services import integrations, netbox_sync
 from services.storage import APPDATA_DIR, _secure_appdata
 
 # Setup logs directory
@@ -63,12 +65,14 @@ root_logger.addHandler(console_handler)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
-MODULES = enabled_modules()
+app.jinja_env.globals["node_username_default"] = DEFAULT_NODE_USERNAME
+enabled_modules()  # Validate the deployment default at startup.
+integrations.prepare_directory()
 
 
 @app.context_processor
 def inject_modules() -> Dict[str, Any]:
-    return {"modules": MODULES}
+    return {"modules": ("kubernetes",) if integrations.current()["kubernetes"] else ()}
 
 
 register_auth_routes(app)
@@ -87,11 +91,7 @@ register_module_preset_routes(app)
 register_boot_log_routes(app)
 register_connection_profile_routes(app)
 
-if "kubernetes" in MODULES:
-    from routes.kubernetes import register_kubernetes_routes
-
-    register_kubernetes_routes(app)
-
+register_kubernetes_routes(app)
 netbox_sync.start()
 
 

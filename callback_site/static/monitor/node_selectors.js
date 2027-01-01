@@ -3,6 +3,8 @@ function renderNodeSelectors() {
   const currentSummaryNode = monitorPingNodeSelectEl.value;
   certNodeEl.innerHTML = "";
   monitorPingNodeSelectEl.innerHTML = "";
+  const pullCertBtn = document.getElementById("pull-cert");
+  pullCertBtn.disabled = !nodes.length || pullCertBtn.classList.contains("ping-pending") || pingResetTimers.has(pullCertBtn);
   if (!nodes.length) {
     const emptyCert = document.createElement("option");
     emptyCert.value = "";
@@ -43,6 +45,7 @@ function renderMonitorNodeSelector() {
   const currentSelection = monitorNodeSelectEl.value;
   const discoveredNodes = nodes.filter((node) => node.source === "callback" || node.source === "callback+managed");
   monitorNodeSelectEl.innerHTML = "";
+  monitorRunPingBtn.disabled = !discoveredNodes.length || monitorRunPingBtn.classList.contains("ping-pending") || pingResetTimers.has(monitorRunPingBtn);
   if (!discoveredNodes.length) {
     const opt = document.createElement("option");
     opt.value = "";

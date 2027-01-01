@@ -6,19 +6,19 @@ Helm to render resources; applying them
 with kubectl does **not** create a Helm release. Do not mix deployment methods
 without planning ownership and backing up data.
 
-On 2026-11-29, the overlay was deployed to the inspected cluster; its
-Longhorn claim bound and its Tailscale editor and readiness endpoint returned
-HTTP 200. Check the current rollout and ingress status before relying on
-this historical result; this overlay does not start the service automatically.
+This standalone example uses the upstream chart. Private Helm charts and n8n
+workflows are maintained separately; this example neither includes nor
+imports them.
 
 The configuration assumes the existing `longhorn` StorageClass and Tailscale
 IngressClass. It creates a separate `n8n` namespace, a single n8n instance
 using SQLite, a 2Gi Longhorn claim, and a private Tailscale ingress named
 `n8n`. Before deploying, replace the nonfunctional `n8n.example.invalid`
 placeholder in both editor and webhook URLs in [values.yaml](values.yaml)
-with the actual Tailscale ingress hostname. The proxy configuration assumes
-one trusted reverse proxy. Restrict direct access to the service from untrusted
-cluster workloads.
+with the actual Tailscale ingress hostname. Change the example `Etc/UTC`
+timezone if your schedules require a different one. The proxy configuration
+assumes one trusted reverse proxy. Restrict direct access to the service from
+untrusted cluster workloads.
 
 Webhooks and OAuth callbacks at this address are reachable only by clients
 allowed onto the tailnet; public SaaS callbacks need a separately designed
@@ -26,8 +26,7 @@ public endpoint. Review Tailscale grants before deploying. **The first person
 who reaches a fresh instance can create its owner account**, so restrict
 access and complete setup immediately. n8n workflows can access credentials,
 execute code and reach networks available to the pod; do not grant untrusted
-users or agents access. This overlay neither provisions credentials nor
-integrates the Servarr runner or Alloy.
+users or agents access. This overlay does not provision application credentials.
 
 n8n generates an encryption key in `/home/node/.n8n` on first start; that
 directory and SQLite database are on the claim. Back up the database and key
@@ -71,8 +70,9 @@ kubectl set env -n n8n deployment/n8n N8N_INSTANCE_AI_SEARXNG_URL-
 
 ## Render, review, and deploy
 
-Requires kubectl with Helm-enabled Kustomize and Helm 3.8 or newer with OCI
-support. Run from the repository root:
+Requires kubectl with Helm-enabled Kustomize, Helm 3.8 or newer with OCI
+support, and Python 3 with PyYAML for the render tests. Run from the repository
+root:
 
 ```sh
 kubectl kustomize deployments/n8n --enable-helm > deployments/n8n/rendered.yaml

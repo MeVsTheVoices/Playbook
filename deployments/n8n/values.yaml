@@ -17,7 +17,7 @@ main:
       webhook_url: https://n8n.example.invalid/
       proxy_hops: 1
     generic:
-      timezone: America/Los_Angeles
+      timezone: Etc/UTC
   persistence:
     enabled: true
     type: dynamic

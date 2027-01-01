@@ -10,6 +10,7 @@ from typing import Any
 
 from flask import jsonify, request
 
+from domain_defaults import DEFAULT_NODE_USERNAME
 from services.ssh_keys import _is_safe_key_name, _seed_known_host, _ssh_destination, _ssh_private_key_preflight
 from services.storage import KEYS_DIR, KNOWN_HOSTS_FILE
 from services.connection_profiles import describe_route
@@ -76,7 +77,7 @@ def register_test_terminal_routes(app: Any) -> None:
             return jsonify(ok=False, error="A JSON object is required"), 400
         host = str(payload.get("host", payload.get("hostname", ""))).strip()
         resolved_host = _resolve_terminal_host(host)
-        username = str(payload.get("username", "jdizzle")).strip() or "jdizzle"
+        username = str(payload.get("username") or "").strip() or DEFAULT_NODE_USERNAME
         key_name = str(payload.get("key_name", "rack-bootstrap-ed25519")).strip() or "rack-bootstrap-ed25519"
         check_id = str(payload.get("check_id", "identity")).strip() or "identity"
         raw_port = payload.get("port", 22)

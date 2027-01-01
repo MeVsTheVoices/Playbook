@@ -96,12 +96,13 @@ function startDeviceWebhook() {
       if (payload.error) throw new Error(String(payload.error));
       const devices = payload.devices;
       if (!validDevices(devices)) throw new Error("Invalid device identity information.");
+      deviceProblem = "";
+      lastDeviceRefreshError = "";
+      deviceDiscoveryReady = true;
       replaceDeviceOptions(devices);
       updateInstallerWorkflow();
       const updated = payload.updated_at ? payload.updated_at.replace("T", " ").replace("+00:00", " UTC") : "just now";
-      deviceWebhookStatusEl.textContent = deviceProblem
-        ? `SD/USB devices unavailable: ${deviceProblem}`
-        : `Live device monitor: ${devices.length} device(s), updated ${updated}`;
+      deviceWebhookStatusEl.textContent = `Live device monitor: ${devices.length} device(s), updated ${updated}`;
     } catch (err) {
       deviceDiscoveryReady = false;
       deviceProblem = String(err.message || err);

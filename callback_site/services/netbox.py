@@ -7,6 +7,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from services import integrations
+
 
 class NetBoxError(RuntimeError):
     pass
@@ -31,7 +33,7 @@ def _token() -> str:
 
 
 def enabled() -> bool:
-    return bool(os.environ.get("NETBOX_URL", "").strip())
+    return integrations.available()["netbox"] and integrations.current()["netbox"]
 
 
 def configured() -> bool:

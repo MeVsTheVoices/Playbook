@@ -172,7 +172,7 @@ class NetBoxTests(unittest.TestCase):
     def test_panel_shows_setup_or_lookup_and_api_requires_sign_in(self):
         client = app.test_client()
         with patch.dict(os.environ, {"NETBOX_URL": "", "NETBOX_API_TOKEN": ""}):
-            self.assertIn(b"Not configured. Set NETBOX_URL", client.get("/nodes").data)
+            self.assertIn(b'href="/welcome">setup guide</a>', client.get("/nodes").data)
             self.assertEqual(client.get(self.endpoint).status_code, 503)
         with patch.dict(os.environ, self.env):
             page = client.get("/nodes").data

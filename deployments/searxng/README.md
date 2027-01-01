@@ -1,8 +1,11 @@
-# Private SearXNG for n8n
+# Internal SearXNG
 
-This overlay deploys SearXNG for the built-in n8n Assistant. The `ClusterIP`
-Service has no ingress or host port, and the NetworkPolicy allows only n8n
-application pods. The service allows JSON results without a client API key.
+This standalone overlay deploys an internal SearXNG service with an example
+client policy for the n8n Assistant. The `ClusterIP` Service has no ingress or
+host port, and the NetworkPolicy allows only matching n8n application pods.
+Verify that your cluster enforces NetworkPolicy before relying on this
+restriction, and update the selectors for a differently named installation.
+The service allows JSON results without a client API key.
 SearXNG still sends search terms to upstream engines, which can rate-limit
 requests, so never send credentials or private workflow data in search terms.
 This does not provision an Assistant model or a code sandbox.
@@ -22,7 +25,8 @@ kubectl apply -f deployments/searxng/namespace.yaml
 ```
 
 Skip Secret creation if it already exists. Do not change the key on a routine
-redeploy or store it in Git. Render and inspect before applying:
+redeploy or store it in Git. Render and inspect before applying; the local
+render tests use Python 3 with PyYAML:
 
 ```sh
 kubectl kustomize deployments/searxng

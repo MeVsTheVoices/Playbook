@@ -7,6 +7,7 @@ rendering; `kubectl apply` does not create a Helm release.
 
 It uses a single SQLite instance and a 2Gi Longhorn ReadWriteOnce claim, a
 Recreate update strategy, and a private Tailscale ingress named `homarr`.
+Change the example `Etc/UTC` timezone in [values.yaml](values.yaml) if needed.
 The chart's Docker and Kubernetes integrations are disabled; no Docker socket
 or Kubernetes API token is mounted. Check the actual Tailscale hostname and
 tailnet grants. A fresh installation needs an administrator account: restrict
@@ -22,9 +23,10 @@ ownership and backups before applying changes.
 
 ## Render and deploy
 
-Requires kubectl, Helm with access to the official GHCR OCI chart registry,
-the Longhorn StorageClass, and the Tailscale ingress operator. From the
-repository root:
+Rendering requires kubectl and Helm with a cached chart or access to the
+official GHCR OCI chart registry. The local tests use Python 3 with PyYAML.
+Deployment requires the Longhorn StorageClass and the Tailscale ingress
+operator. From the repository root:
 
 ```sh
 kubectl config current-context
@@ -65,8 +67,11 @@ does not automatically deploy the overlay or perform integration.
 
 ## Explicit Servarr integration action
 
-After Homarr and the separately deployed Servarr suite are ready, this action
-creates a **private** `Playbook-Servarr` board, app tiles, and tested native
+The Homarr deployment works without Servarr. Run this optional action only
+with a separately deployed Servarr suite matching the example namespace,
+service, deployment and ingress names in [integrate_servarr.py](integrate_servarr.py).
+This repository does not include that suite. The action creates a **private**
+`Playbook-Servarr` board, app tiles, and tested native
 Homarr integrations for Sonarr, Radarr, Lidarr, Prowlarr, Bazarr,
 qBittorrent, Jellyfin and Seerr. The five Arr/Bazarr API keys are read from
 their existing containers. The action prompts

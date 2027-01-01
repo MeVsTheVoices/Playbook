@@ -36,7 +36,7 @@ from k3s_lightweight import RACK_NODES
 
 HOMELAB_TAG = "tag:homelab"
 DEFAULT_ADMIN = "group:admins"
-DEFAULT_SUBNETS = ("192.168.174.0/24", "192.168.175.0/24")
+DEFAULT_SUBNETS: tuple[str, ...] = ()
 # The portal's callback listener; nodes that report over Tailscale need to reach it.
 DEFAULT_EXTRA_PORTS = ("tcp:8088",)
 
@@ -80,7 +80,7 @@ def board_info() -> List[Dict[str, str]]:
 
 def policy_defaults() -> Dict[str, Any]:
     return {
-        "tailnet": "tail00c2ce.ts.net",
+        "tailnet": "",
         "admin_group": DEFAULT_ADMIN,
         "homelab_tag": HOMELAB_TAG,
         "subnets": list(DEFAULT_SUBNETS),

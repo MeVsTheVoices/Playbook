@@ -3,7 +3,6 @@
   const statusList = element("status");
   if (!statusList) return;
   let busy = false;
-  let installed = false;
   let openedFor = null;
   const panels = [element("live"), element("setup")];
 
@@ -85,11 +84,11 @@
     chip.className = `chip ${{ ok: "completed", warn: "running", bad: "failed" }[state] || ""}`;
     chip.textContent = { ok: "OK", warn: "Wait", bad: "Fail" }[state] || "Info";
     const name = document.createElement("strong");
-    name.textContent = "Pod network";
+    name.textContent = "Flannel addresses";
     const detail = document.createElement("details");
     detail.className = "tailnet-network-detail";
     const summary = document.createElement("summary");
-    summary.textContent = nodes.length ? `flannel over ${nodes.length} node${nodes.length === 1 ? "" : "s"}` : "no nodes reported";
+    summary.textContent = nodes.length ? `${nodes.length} node${nodes.length === 1 ? "" : "s"} with Flannel addresses` : "no Flannel addresses reported";
     detail.append(summary);
     if (nodes.length) {
       const full = document.createElement("span");
@@ -141,13 +140,12 @@
     if (logs.dns_timeouts) logParts.push(`${logs.dns_timeouts} DNS/API timeouts`);
     if (logs.recent_errors) logParts.push(`${logs.recent_errors} recent errors, last: ${logs.last_error}`);
     items.push(check(logState, "Operator logs", logParts.join(" · ")));
-    const nodes = (network.nodes || []).map((row) => `${row.node} ${row.address || "no address"}${row.tailscale ? "" : " (not Tailscale)"}`);
-    items.push(networkCheck(network.ok ? "ok" : "bad", nodes));
+    const nodes = (network.nodes || []).filter((row) => row.address).map((row) => `${row.node} ${row.address}${row.tailscale ? "" : " (not Tailscale)"}`);
+    items.push(networkCheck(network.ok ? "ok" : "", nodes));
     element("checks").replaceChildren(...items);
   }
 
   function render(status) {
-    installed = !!status.installed;
     const rows = [];
     if (status.error) {
       rows.push(row("Status", `unavailable: ${status.error}`));
@@ -155,79 +153,40 @@
       rows.push(row("Status", "operator not installed"));
     } else {
       const ready = `${status.ready_replicas}/${status.replicas || 1} ready`;
-      rows.push(row("Status", `${status.helm_status} · ${ready}`));
-      rows.push(row("Version", `chart ${status.chart_version || "?"} · operator ${status.app_version || "?"}`));
-      rows.push(row("API proxy", status.proxy_mode === "off" ? "off" : `${status.proxy_mode} mode`));
+      rows.push(row("Status", ready));
+      if (status.image) rows.push(row("Operator image", code(status.image)));
+      const mode = status.proxy_mode || "unknown";
+      rows.push(row("API proxy", ["auth", "noauth"].includes(mode) ? `${mode} mode` : mode));
       if (status.hostname_taken) {
         rows.push(row("⚠️ Hostname", `${status.hostname} was taken on the tailnet (another cluster's operator?), so this one joined as ${status.tailnet_hostname}. Pick a unique hostname per cluster and upgrade.`));
       }
       if (status.proxy_url) rows.push(row("Proxy URL", code(status.proxy_url)));
       if (status.kubeconfig_command) rows.push(row("Connect", code(status.kubeconfig_command)));
-      element("hostname").value = status.hostname || element("hostname").value;
-      if (status.proxy_mode === "auth" || status.proxy_mode === "noauth") element("mode").value = status.proxy_mode;
     }
     rows.push(row("Read-only binding", status.readers_binding ? "tailnet-readers → view" : "not created"));
     statusList.replaceChildren(...rows.flat());
-    const reason = status.error ? "Cluster unavailable, so there is nothing to check." : "Operator not installed. Install it below.";
+    const reason = status.error ? "Cluster unavailable, so there is nothing to check." : "Operator not found in the tailscale namespace.";
     renderLive(status.installed && !status.error ? status.live : null, status.tailnet_hostname || status.hostname, reason);
-    element("setup-title").textContent = installed ? "Reconfigure / upgrade operator" : "Install operator";
-    element("readers").checked = element("readers").checked || !!status.readers_binding;
-    element("install").textContent = installed ? "Upgrade operator" : "Install operator";
-    buttons();
-  }
-
-  function buttons() {
-    element("install").disabled = busy;
-    element("refresh").disabled = busy;
-  }
-
-  async function request(method, payload) {
-    const response = await fetch("/api/kubernetes/tailscale-operator", {
-      method, headers: { "Content-Type": "application/json" },
-      ...(payload ? { body: JSON.stringify(payload) } : {}),
-    });
-    const data = await response.json().catch(() => ({ ok: false, error: `Server returned ${response.status}.` }));
-    if (!response.ok || !data.ok) throw new Error(data.error || `Request failed (${response.status}).`);
-    return data;
   }
 
   async function refresh() {
-    try {
-      render((await request("GET")).status);
-    } catch (error) {
-      choosePanel(false);
-      element("message").textContent = error.message;
-    }
-  }
-
-  async function install() {
-    const action = installed ? "Upgrade" : "Install";
-    if (!window.confirm(`${action} the Tailscale operator in namespace "tailscale" on the configured cluster?`)) return;
+    if (busy) return;
     busy = true;
-    buttons();
-    element("message").textContent = `${action} in progress; this waits for the operator to become ready (up to a few minutes)...`;
-    const secretInput = element("client-secret");
+    element("refresh").disabled = true;
     try {
-      const data = await request("POST", {
-        confirm: true,
-        hostname: element("hostname").value.trim(),
-        proxy_mode: element("mode").value,
-        client_id: element("client-id").value.trim(),
-        client_secret: secretInput.value.trim(),
-        readers_binding: element("readers").checked,
-      });
-      element("message").textContent = `${action} complete (Helm revision ${data.revision ?? "?"}). The first kubectl call may be slow while the proxy fetches its TLS certificate.`;
+      const response = await fetch("/api/kubernetes/tailscale-operator");
+      if (!response.ok) throw new Error(`Operator check failed (${response.status}).`);
+      const data = await response.json();
       render(data.status);
+      element("message").textContent = "";
     } catch (error) {
       element("message").textContent = error.message;
     } finally {
-      secretInput.value = "";
       busy = false;
-      buttons();
+      element("refresh").disabled = false;
     }
   }
 
-  element("install").addEventListener("click", install);
   element("refresh").addEventListener("click", refresh);
   refresh();
   setInterval(() => {

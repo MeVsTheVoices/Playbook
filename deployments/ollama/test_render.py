@@ -1,30 +1,24 @@
-import json
 import subprocess
 import unittest
 from pathlib import Path
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def render(path, *args):
+    output = subprocess.run(
+        ["kubectl", "kustomize", path, *args],
+        cwd=ROOT, check=True, capture_output=True, text=True,
+    ).stdout
+    return [obj for obj in yaml.safe_load_all(output) if obj]
+
+
 class OllamaRenderTest(unittest.TestCase):
     def test_tailnet_limits_access_to_the_ingress_proxy(self):
-        rendered = subprocess.run(
-            ["kubectl", "kustomize", "deployments/ollama/tailnet"],
-            cwd=ROOT, check=True, capture_output=True, text=True,
-        )
-        result = subprocess.run(
-            ["kubectl", "create", "--dry-run=client", "-f", "-", "-o", "json"],
-            input=rendered.stdout, cwd=ROOT, check=True, capture_output=True, text=True,
-        )
-        decoder = json.JSONDecoder()
-        objects = []
-        output = result.stdout
-        while output.strip():
-            output = output.lstrip()
-            obj, end = decoder.raw_decode(output)
-            objects.append(obj)
-            output = output[end:]
+        objects = render("deployments/ollama/tailnet")
         self.assertEqual(len(objects), 2)
         by_kind = {obj["kind"]: obj for obj in objects}
         ingress = by_kind["Ingress"]
@@ -50,23 +44,7 @@ class OllamaRenderTest(unittest.TestCase):
         }])
 
     def test_isolated_cpu_only_baseline(self):
-        rendered = subprocess.run(
-            ["kubectl", "kustomize", "deployments/ollama", "--enable-helm"],
-            cwd=ROOT, check=True, capture_output=True, text=True,
-        )
-        result = subprocess.run(
-            ["kubectl", "create", "--dry-run=client", "-f", "-", "-o", "json"],
-            input=rendered.stdout, cwd=ROOT, check=True, capture_output=True, text=True,
-        )
-        decoder = json.JSONDecoder()
-        objects = []
-        output = result.stdout
-        while output.strip():
-            output = output.lstrip()
-            obj, end = decoder.raw_decode(output)
-            objects.append(obj)
-            output = output[end:]
-
+        objects = render("deployments/ollama", "--enable-helm")
         by_kind = {obj["kind"]: obj for obj in objects}
         self.assertEqual(len(objects), 6)
         self.assertEqual(
@@ -92,12 +70,9 @@ class OllamaRenderTest(unittest.TestCase):
         self.assertEqual(len(pod["containers"]), 1)
         self.assertTrue(all("hostPath" not in v for v in pod["volumes"]))
         terms = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
-        self.assertEqual(terms[0]["matchExpressions"][0]["key"], "kubernetes.io/hostname")
-        self.assertEqual(set(terms[0]["matchExpressions"][0]["values"]), {
-            "jd-shorty-rack-charlie-06aa7736",
-            "jd-shorty-rack-delta-9a5d3922",
-            "jdizzle-nucboxg5",
-        })
+        self.assertEqual(terms, [{"matchExpressions": [{
+            "key": "workloads.example.com/ollama", "operator": "In", "values": ["true"],
+        }]}])
         container = pod["containers"][0]
         self.assertTrue(container["securityContext"]["runAsNonRoot"])
         self.assertFalse(container["securityContext"]["allowPrivilegeEscalation"])

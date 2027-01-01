@@ -16,9 +16,6 @@ const enableVerboseBtn = document.getElementById("enable-verbose-logging");
 const disableVerboseBtn = document.getElementById("disable-verbose-logging");
 const loggingStatus = document.getElementById("logging-status");
 const loggingOutput = document.getElementById("logging-output");
-const refreshModuleSyncBtn = document.getElementById("refresh-module-sync");
-const moduleSyncStatus = document.getElementById("module-sync-status");
-const moduleSyncGrid = document.getElementById("module-sync-grid");
 const refreshDataPipelinesBtn = document.getElementById("refresh-data-pipelines");
 const dataPipelinesStatus = document.getElementById("data-pipelines-status");
 const dataPipelinesGrid = document.getElementById("data-pipelines-grid");
@@ -102,8 +99,6 @@ async function clearImageCache(mode) {
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.error || "Cache cleanup failed.");
     imageCacheClearStatus.textContent = `Deleted ${data.deleted_files} file(s); freed ${(data.freed_bytes / 1048576).toFixed(1)} MiB.`;
-    refreshDataPipelinesSnapshot();
-    refreshModuleSync();
     catalogHealthStatus.textContent = "Cache changed. Check Catalog State to refresh availability.";
   } catch (error) {
     imageCacheClearStatus.textContent = `Could not clear image cache: ${error.message}`;
@@ -163,17 +158,13 @@ function countPowerRestoreEvents(events) {
   return events.filter((event) => String(event.stage || "").trim().toLowerCase() === "power_restore").length;
 }
 
-function countUuidLikeIds(events) {
-  const uuidLike = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  return events.filter((event) => uuidLike.test(String(event.instance_id || "").trim())).length;
-}
-
 async function refreshDataPipelinesSnapshot() {
   if (!refreshDataPipelinesBtn || !dataPipelinesStatus || !dataPipelinesGrid) {
     return;
   }
 
-  dataPipelinesStatus.textContent = "Refreshing data/pull snapshot...";
+  dataPipelinesStatus.textContent = "Checking portal data...";
+  const kubernetesEnabled = dataPipelinesGrid.dataset.kubernetes === "on";
 
   const [sotResp, imagesResp, catalogResp, profilesResp, eventsResp, k8sResp] = await Promise.all([
     fetchJsonSnapshot("/api/state/source-of-truth"),
@@ -181,13 +172,12 @@ async function refreshDataPipelinesSnapshot() {
     fetchJsonSnapshot("/api/sd/image-catalog"),
     fetchJsonSnapshot("/api/sd/options-profiles"),
     fetchJsonSnapshot("/api/cloud-init/events"),
-    fetchJsonSnapshot("/api/kubernetes/summary"),
+    kubernetesEnabled ? fetchJsonSnapshot("/api/kubernetes/summary") : null,
   ]);
 
   const sourceState = sotResp.ok && sotResp.data && sotResp.data.state ? sotResp.data.state : {};
   const sourceCounts = sourceState.counts || {};
   const sourceMonitor = sourceState.monitor || {};
-  const sourcePaths = sourceState.sources || {};
 
   const imageEntries = imagesResp.ok && Array.isArray(imagesResp.data && imagesResp.data.entries)
     ? imagesResp.data.entries
@@ -201,12 +191,11 @@ async function refreshDataPipelinesSnapshot() {
   const callbackEvents = eventsResp.ok && Array.isArray(eventsResp.data && eventsResp.data.events)
     ? eventsResp.data.events
     : [];
-  const k8sSummary = k8sResp.ok && k8sResp.data ? k8sResp.data : {};
+  const k8sSummary = k8sResp?.ok && k8sResp.data ? k8sResp.data : {};
 
   const powerRestoreEvents = countPowerRestoreEvents(callbackEvents);
   const certEvents = callbackEvents.filter((event) => Boolean(event.cert_present)).length;
   const nodeReportEvents = callbackEvents.filter((event) => Boolean(event.node_report_present)).length;
-  const uuidLikeEvents = countUuidLikeIds(callbackEvents);
   const catalogPullRecords = imageEntries.filter((entry) => String(entry.source || "").trim() === "catalog_pull").length;
   const assignedNodeCloudInit = Object.keys(sourceMonitor.node_cloud_init || {}).length;
   const cloudInitTemplateCount = Array.isArray(sourceMonitor.cloud_init_options) ? sourceMonitor.cloud_init_options.length : 0;
@@ -227,12 +216,6 @@ async function refreshDataPipelinesSnapshot() {
       callbackEvents.length > 0 ? "ok" : "warn"
     ),
     renderModuleSyncCard(
-      "Identity Signals",
-      `${uuidLikeEvents}`,
-      "callbacks with UUID-like instance IDs",
-      uuidLikeEvents > 0 ? "ok" : "warn"
-    ),
-    renderModuleSyncCard(
       "Cloud-Init Templates",
       String(optionProfiles.length),
       `${cloudInitTemplateCount} option defs, ${assignedNodeCloudInit} node assignments`,
@@ -250,115 +233,22 @@ async function refreshDataPipelinesSnapshot() {
       "catalog entries marked locally available",
       availableCatalog > 0 ? "ok" : "warn"
     ),
-    renderModuleSyncCard(
+    ...(kubernetesEnabled ? [renderModuleSyncCard(
       "Kubernetes Jobs",
-      `${Number(k8sSummary.jobs_running || 0)}/${Number(k8sSummary.jobs_total || 0)}`,
-      k8sSummary.available ? "running/total jobs from local summary" : "runtime unavailable on this host",
+      k8sSummary.available ? `${Number(k8sSummary.jobs_running || 0)}/${Number(k8sSummary.jobs_total || 0)}` : "Unavailable",
+      k8sSummary.available ? "running/total jobs" : "Check the cluster connection on the Kubernetes dashboard",
       k8sSummary.available ? "ok" : "warn"
-    ),
-    renderModuleSyncCard(
-      "Dataset Paths",
-      String(Object.keys(sourcePaths).length),
-      Object.keys(sourcePaths).length ? "callbacks, monitor, provisioning, catalog, inventory" : "source paths unavailable",
-      Object.keys(sourcePaths).length ? "ok" : "warn"
-    ),
+    )] : []),
   ];
 
   dataPipelinesGrid.innerHTML = cards.join("");
 
-  const failed = [sotResp, imagesResp, catalogResp, profilesResp, eventsResp].filter((resp) => !resp.ok).length;
+  const failed = [sotResp, imagesResp, catalogResp, profilesResp, eventsResp, k8sResp].filter((resp) => resp && !resp.ok).length;
   const now = new Date();
   if (failed > 0) {
     dataPipelinesStatus.textContent = `Snapshot refreshed with ${failed} endpoint warning${failed === 1 ? "" : "s"} at ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.`;
   } else {
     dataPipelinesStatus.textContent = `Snapshot refreshed at ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.`;
-  }
-}
-
-async function refreshModuleSync() {
-  if (!moduleSyncStatus || !moduleSyncGrid) {
-    return;
-  }
-
-  moduleSyncStatus.textContent = "Refreshing module snapshot...";
-  const requests = await Promise.allSettled([
-    fetch("/api/sd/catalog"),
-    fetch("/api/sd/options-profiles"),
-    fetch("/api/sd/devices"),
-    fetch("/api/cloud-init/events"),
-    fetch("/api/settings"),
-  ]);
-
-  const [catalogRes, profilesRes, devicesRes, eventsRes, settingsRes] = requests;
-  const failed = requests.filter((entry) => entry.status !== "fulfilled").length;
-
-  if (failed > 0) {
-    moduleSyncStatus.textContent = `Snapshot loaded with ${failed} request error${failed === 1 ? "" : "s"}.`;
-  }
-
-  const catalogData =
-    catalogRes.status === "fulfilled" && catalogRes.value.ok ? await catalogRes.value.json() : { entries: [] };
-  const profilesData =
-    profilesRes.status === "fulfilled" && profilesRes.value.ok ? await profilesRes.value.json() : { profiles: [] };
-  const devicesData =
-    devicesRes.status === "fulfilled" && devicesRes.value.ok ? await devicesRes.value.json() : { devices: [], errors: [] };
-  const eventsData =
-    eventsRes.status === "fulfilled" && eventsRes.value.ok ? await eventsRes.value.json() : { events: [] };
-  const settingsData =
-    settingsRes.status === "fulfilled" && settingsRes.value.ok ? await settingsRes.value.json() : { settings: {} };
-
-  const catalogEntries = Array.isArray(catalogData.entries) ? catalogData.entries : [];
-  const catalogAvailable = catalogEntries.filter((entry) => Boolean(entry.local_available)).length;
-  const catalogDownloadable = catalogEntries.filter((entry) => String(entry.image_url || "").trim()).length;
-
-  const profiles = Array.isArray(profilesData.profiles) ? profilesData.profiles : [];
-  const tailscaleProfiles = profiles.filter((profile) => Boolean(profile.options && profile.options.tailscale_enable)).length;
-
-  const devices = Array.isArray(devicesData.devices) ? devicesData.devices : [];
-  const deviceErrors = Array.isArray(devicesData.errors) ? devicesData.errors.length : 0;
-
-  const events = Array.isArray(eventsData.events) ? eventsData.events : [];
-  const eventsWithProfile = events.filter((event) => String(event.profile || "").trim()).length;
-  const rackName = ((settingsData.settings || {}).rack_name || "homelab").trim() || "homelab";
-
-  const cards = [
-    renderModuleSyncCard(
-      "Image Catalog",
-      `${catalogAvailable}/${catalogEntries.length}`,
-      `${catalogDownloadable} downloadable presets in Image Library`,
-      catalogEntries.length > 0 ? "ok" : "warn"
-    ),
-    renderModuleSyncCard(
-      "Node Profiles",
-      String(profiles.length),
-      `${tailscaleProfiles} profiles have Tailscale enabled`,
-      profiles.length > 0 ? "ok" : "warn"
-    ),
-    renderModuleSyncCard(
-      "Discovered Devices",
-      String(devices.length),
-      deviceErrors > 0 ? `${deviceErrors} ingest errors reported` : "No ingest errors reported",
-      deviceErrors > 0 ? "bad" : "ok"
-    ),
-    renderModuleSyncCard(
-      "Callback Events",
-      String(events.length),
-      `${eventsWithProfile} events include profile metadata`,
-      events.length > 0 ? "ok" : "warn"
-    ),
-    renderModuleSyncCard(
-      "Lab Identity",
-      rackName,
-      "Names the lab in the Tailscale ACL planner",
-      rackName ? "ok" : "warn"
-    ),
-  ];
-
-  moduleSyncGrid.innerHTML = cards.join("");
-
-  if (failed === 0) {
-    const now = new Date();
-    moduleSyncStatus.textContent = `Snapshot refreshed at ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.`;
   }
 }
 
@@ -460,7 +350,6 @@ async function refreshArchivedNodes() {
           const result = await response.json();
           if (!response.ok || !result.ok) throw new Error(result.error || "Restore failed.");
           await refreshArchivedNodes();
-          refreshModuleSync();
         } catch (error) {
           archiveStatus.textContent = `Could not restore node: ${error.message}`;
           restore.disabled = false;
@@ -484,9 +373,6 @@ checkCatalogHealthBtn.addEventListener("click", checkCatalogHealth);
 enableVerboseBtn.addEventListener("click", () => toggleVerboseLogging(true));
 disableVerboseBtn.addEventListener("click", () => toggleVerboseLogging(false));
 document.getElementById("view-recent-logs").addEventListener("click", viewRecentLogs);
-if (refreshModuleSyncBtn) {
-  refreshModuleSyncBtn.addEventListener("click", refreshModuleSync);
-}
 if (refreshDataPipelinesBtn) {
   refreshDataPipelinesBtn.addEventListener("click", refreshDataPipelinesSnapshot);
 }
@@ -494,6 +380,4 @@ document.getElementById("refresh-archived-nodes").addEventListener("click", refr
 
 initSidebar();
 loadRackSettings();
-refreshModuleSync();
-refreshDataPipelinesSnapshot();
 refreshArchivedNodes();

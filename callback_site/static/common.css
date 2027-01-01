@@ -526,7 +526,7 @@ button.danger:hover:not(:disabled), button.danger-alt:hover:not(:disabled), butt
   gap: 0.8rem;
 }
 
-:where(.form-grid, .crud-form, .helm-fields, .module-options) > :is(.checkbox-row, .module-toggle, .tailnet-api-check, :has(> .checkbox-row)) {
+:where(.form-grid, .crud-form, .module-options) > :is(.checkbox-row, .module-toggle, :has(> .checkbox-row)) {
   grid-column: 1/-1;
 }
 

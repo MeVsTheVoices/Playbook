@@ -4,6 +4,8 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
+import yaml
+
 
 DIRECTORY = Path(__file__).resolve().parent
 
@@ -17,19 +19,10 @@ class RenderTest(unittest.TestCase):
             capture_output=True,
             text=True,
         ).stdout
-        output = subprocess.run(
-            ["kubectl", "create", "--dry-run=client", "--validate=false", "-f", "-", "-o", "json"],
-            input=manifest,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        decoder = json.JSONDecoder()
-        cls.resources = {}
-        while output.strip():
-            resource, end = decoder.raw_decode(output.lstrip())
-            output = output.lstrip()[end:]
-            cls.resources[(resource["kind"], resource["metadata"]["name"])] = resource
+        cls.resources = {
+            (resource["kind"], resource["metadata"]["name"]): resource
+            for resource in yaml.safe_load_all(manifest) if resource
+        }
 
     def test_persistent_single_instance(self):
         claim = self.resources["PersistentVolumeClaim", "n8n"]["spec"]

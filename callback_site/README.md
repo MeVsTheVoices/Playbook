@@ -95,6 +95,8 @@ owners/mixins; avoid page-specific copies of the shell or controls.
 - **Settings > Operator Activity Dock** refreshes image job, callback, and
   removable-device status every five seconds while Settings is visible. Its imaging cards
   link back to the corresponding sections in Imager.
+- **Settings > Diagnostic snapshot** checks node, callback, and image records
+  on demand. It only queries Kubernetes when its dashboard is enabled.
 
 - SD-card imaging for `pi5`, `pi4` and `pi3bplus` profiles.
 - Cloud-init authoring with reusable optional-setting templates and multiple automatic Wi-Fi networks.
@@ -110,11 +112,11 @@ owners/mixins; avoid page-specific copies of the shell or controls.
 - Track an existing Unraid server in Node Ops by adding it manually with group `unraid`, its name and address. An SSH key is optional for this group. Linux provisioning modules are unavailable for Unraid; configure its disks and activate its license in Unraid itself. This does not yet prepare Unraid boot media or integrate the Unraid API. Use the [official Unraid USB Creator](https://docs.unraid.net/unraid-os/getting-started/set-up-unraid/create-your-bootable-media/) to prepare boot media.
 - Node Ops **Baseline** applies the supplied timezone, extra packages and systemd-timesyncd NTP servers on Pi nodes. Checked unattended-upgrades and fail2ban options install and enable them; unchecked options leave existing protections unchanged. Hardware detection runs the SD-provisioned `/usr/local/bin/rack-hardware-check` and fails if it is unavailable. NTP settings require systemd-timesyncd.
 - Node Ops **Pi cgroups** enables cpuset and memory boot flags on Pi groups, including the Network Toolkit; reboot manually after applying. **Systemd Service** sets one existing service's runtime and boot-enabled state on supported Linux groups.
-- Connection profiles (in active development): each node keeps verified inventory, Kubernetes InternalIP, tailnet IP, tailnet FQDN, and configured hostname routes in `data/connection_profiles.json`; callback IPs are not routes. A replaceable strategy picks a usable route (`prefer_tailnet` default, `prefer_fqdn`, `lan_first`; set `CALLBACK_CONNECTION_STRATEGY` or `register_strategy`). The FQDN profile is only chosen when this host can resolve the MagicDNS name, and every tailnet profile carries the node's `fqdn` for later HTTPS with Tailscale certificates. MagicDNS names come from local Tailscale peer status, an explicit `.ts.net` node/inventory name, or a cached, two-second-bounded reverse-DNS lookup of a known Tailscale IP. This fallback works without a local Tailscale daemon when the portal's DNS supports tailnet reverse lookups; names are not guessed. `GET /api/nodes/<node>/connection-profiles` merges duplicate destinations with the same SSH port/user/key into one candidate with a `sources` list, retaining the selected profile ID. The IP and FQDN remain distinct destinations, even when they resolve to the same IP. The Routes dialog labels the FQDN and certificate hostname, including unresolved candidates, and explains when discovery is unavailable. It does not issue or install certificates. Pinned profiles, per-profile user/key/port, failover and HTTPS via `tailscale cert` are planned next.
+- **Connection profiles:** The Node Ops **Routes** dialog shows verified inventory, Kubernetes, tailnet, and hostname routes. Callback addresses are telemetry, not SSH targets. The portal prefers the tailnet IP by default; `CALLBACK_CONNECTION_STRATEGY=prefer_fqdn` or `lan_first` changes that preference. FQDN routes are only eligible when the portal can resolve them. Playbook does not issue or install certificates.
 - Terminal: browse predefined SSH diagnostics under System, Boot & logs, and Inventory, filter by search, and preview the exact command before running. The host field is the task target; editing it overrides the discovered-host selection. The route preview uses the same hostname resolution as the task runner. Node Ops **Routes** and Terminal **All node routes** open a compact connection-path modal showing type, preferred strategy, and local interface/gateway when known. These are known candidates, not proof of live SSH reachability. Route lookups use Linux `iproute2` (included in Docker); in Docker the interface belongs to the container, not the Windows host or remote node. Hostname-only routes are resolved by SSH at connection time. Add `?routes=1` to the connection-profile API for these optional route details; `/api/test-terminal/route?host=<host>` previews the terminal target without connecting.
 - Callback receipt does not queue a hardware check or SSH log pull. Start checks and log collection explicitly from Node Ops after verifying the node's configured address and pinned SSH host key.
 - Terminal tasks retain the last 20,000 characters of output and stop the local SSH process after 120 seconds, recording a failed job with an explicit timeout. Disconnecting SSH is not a guarantee that every remote child process has stopped.
-- Terminal output is colorized locally by the structured-output bundle: plain command output uses the `terminal` grammar (sections, failures in red, healthy states in green, transient states in amber, addresses, units and paths), shell previews use `bash`, and kubectl `-o json`/`-o yaml` output uses JSON/YAML. The same coloring is applied to Node Ops provisioning and boot logs, Hardware Monitor check output, Tailscale status and the payload inspector. Copying keeps the original text. Remote inventory redacts the K3s join token before the output leaves the node. When Identity, Service baseline, Block devices or Remote inventory completes, the facts it found (model, serial, OS, memory, interfaces, MACs, disks) are saved for that node and shown in Node Ops > NetBox inventory > **Collected for NetBox**. `GET /api/nodes/facts?node=<name>` returns them. The NetBox export uses them to fill gaps; see [docs/netbox.md](../docs/netbox.md#facts-collected-from-terminal). With the NetBox overlay and `NETBOX_SYNC_OWNER` set, a completed task also queues an automatic, fill-only import ([Automatic sync](../docs/netbox.md#automatic-sync)).
+- Terminal output is colorized locally by the structured-output bundle: plain command output uses the `terminal` grammar (sections, failures in red, healthy states in green, transient states in amber, addresses, units and paths), shell previews use `bash`, and kubectl `-o json`/`-o yaml` output uses JSON/YAML. The same coloring is applied to Node Ops provisioning and boot logs, Hardware Monitor check output, Tailscale status and the payload inspector. Copying keeps the original text. Remote inventory redacts the K3s join token before the output leaves the node. When Identity, Service baseline, Block devices or Remote inventory completes, the facts it found (model, serial, OS, memory, interfaces, MACs, disks) are saved for that node and shown in Node Ops > NetBox inventory > **Collected for NetBox**. `GET /api/nodes/facts?node=<name>` returns them. The NetBox export uses them to fill gaps; see [docs/netbox.md](../docs/netbox.md#facts-collected-from-terminal). A completed task also queues a snapshot when [automatic inventory sync](../docs/netbox.md#automatic-sync) is enabled.
 - Terminal also has read-only Kubernetes tasks for cluster readiness and versions, nodes, workloads, events, logs, rollout status/history, networking, storage, configuration and metrics. Each task offers only its supported parameters: namespace (or all namespaces), context, label selector, output format, resource/pod and container names, log line count and previous-container logs. The command preview and execution use the same server-side validated builder. Choose `kubectl`, `sudo -n kubectl`, or `sudo -n k3s kubectl` on the selected SSH host; its kubeconfig determines the cluster and permissions. A worker does not automatically have a server's admin kubeconfig. Metrics tasks require metrics-server, logs are bounded rather than streamed, and these presets never change cluster resources.
 - Module Configuration in `/nodes` splits modules: the top table lists modules shared across profiles (groups), and a persistent **Profile-specific** block below it lists modules that target only the selected node's group, plus profile tools.
 - OpenWrt routers as Node Ops hosts (group `openwrt`). Selecting a router shows router tools in the Profile-specific block: SSH probe, key push, and a read-only UCI summary organized into System, LAN, WAN, DHCP (with the computed address pool), and one card per Wi-Fi radio with its SSIDs. The summary uses the saved key, a fixed script, and an allowlist; wireless keys and passwords are never returned.
@@ -178,7 +180,8 @@ A racked device also shows its rack, units and face (for example
 under the rack. Installs bootstrapped before rack reservations were added
 to the service account's permission show *not readable* until
 `scripts/netbox.sh bootstrap` is rerun. Flashed nodes appear in NetBox as
-[planned devices](../docs/netbox.md#planned-devices) before they first report.
+[planned devices](../docs/netbox.md#planned-devices) before they first report
+when automatic sync is enabled.
 The lookup itself never writes to NetBox; the bundled stack's opt-in
 [automatic sync](../docs/netbox.md#automatic-sync) imports nodes as you. To run NetBox next to the
 portal instead of pointing at an existing one, use the optional
@@ -191,7 +194,13 @@ from the portal, without `/api`, and `NETBOX_API_TOKEN` to a read-only token
 with permission to view devices and virtual machines. Both NetBox v2 and legacy
 v1 tokens are accepted. Use a certificate trusted by the portal; redirects
 are not followed. Recreate the portal container after changing `.env`.
-The token stays server-side; do not commit it.
+The token stays server-side; do not commit it. The welcome guide (also under
+**Settings > Setup guide & integrations**) controls lookup and, separately, the
+bundled inventory importer. Check `netbox-sync` logs to confirm writes, not just
+that a snapshot was published. With Kubernetes and lookup enabled, the guide
+also offers the [NetBox Operator panel](../docs/netbox.md#netbox-operator-experimental).
+It reads Kubernetes conditions on demand, not live NetBox availability. It
+does not install, start or stop the controller.
 
 ### Node Ops: TCP congestion control
 
@@ -314,14 +323,14 @@ Everything that should survive restarts or container recreation lives under `CAL
 From the repo root:
 
 ```bash
-cd /home/jdizzle/Playbook
+cd "$HOME/Playbook"
 .venv/bin/python3 callback_site/app.py
 ```
 
 For SD flashing or other root-required paths:
 
 ```bash
-sudo -E /home/jdizzle/Playbook/.venv/bin/python3 callback_site/app.py
+sudo -E .venv/bin/python3 callback_site/app.py
 ```
 
 Open:
@@ -352,7 +361,7 @@ Open:
   horizontally within the panel at narrow widths. The sidebar uses a compact
   icon toggle; collapsed navigation retains labeled icons and hover titles.
 - `/kubernetes` — *(kubernetes module)* cluster status, Kubernetes API over
-  Tailscale, and Helm configurations. Shown in the sidebar only when the module
+  Tailscale operator health and RBAC. Shown in the sidebar only when the module
   is enabled; see [Optional modules](#optional-modules).
 - `/settings` — restore archived nodes without deleting callbacks, saved inputs,
   or historical boot logs. Age-based pruning is retired; archive active nodes
@@ -380,7 +389,7 @@ This is a separate, opt-in StorageClass; it does not change Longhorn or migrate 
 - Longhorn must run with `defaultSettings.createDefaultDiskLabeledNodes: true`, so only nodes labelled `node.longhorn.io/create-default-disk=true` get a disk. The profile adds that label from the node itself, through its kubelet credentials, only after the NVMe is mounted. Never label a node by hand before its NVMe is mounted, or Longhorn creates the disk on the SD card. Nodes without NVMe (for example an x86 control-plane node) still run Longhorn components but store no replicas.
 - The chart is written only on a K3s server node, so on a worker the module prepares the node (iSCSI, storage path) and skips the chart.
 - The Longhorn profile installs `open-iscsi`, `nfs-common`, `cryptsetup`, and `dmsetup`, and loads `dm_crypt` now and at boot. To prepare prerequisites without touching disks or deploying the chart, run the `longhorn-prerequisites` Ansible tag with `provision_profile=longhorn`; it also supports Debian/Ubuntu x86 nodes. The full Longhorn profile remains Pi 5 only.
-- If the K3s server is not a Pi 5, install Longhorn separately through a saved Helm configuration on the Kubernetes page; applying the Pi worker profile alone does not install it. Set `defaultSettings.createDefaultDiskLabeledNodes: true` in its values. Verify the [Longhorn node prerequisites](https://longhorn.io/docs/latest/deploy/install/) on every node running Longhorn workloads, including the control plane.
+- If the K3s server is not a Pi 5, install Longhorn through your separate cluster deployment workflow; applying the Pi worker profile alone does not install it. Set `defaultSettings.createDefaultDiskLabeledNodes: true` in its values. Verify the [Longhorn node prerequisites](https://longhorn.io/docs/latest/deploy/install/) on every node running Longhorn workloads, including the control plane.
 - Before applying the Longhorn profile, confirm the K3s API server and every kubelet are on compatible versions; a kubelet must not be newer than the API server. Then select the Longhorn profile for the Pi 5 nodes in Node Ops and apply it. Longhorn is not installed by `site.yml` unless the profile is explicitly selected.
 - The Kubernetes page reports Longhorn pod readiness, excluding successfully completed pods. This is not a check of Longhorn node, disk, or volume health.
 
@@ -670,6 +679,10 @@ alone; the toolkit's `network-console` user does not receive unrestricted sudo.
 The example and legacy Pi cloud-init configs also default to passwordless sudo.
 SSH password authentication and root SSH access remain separate settings.
 Protect administrative private keys: anyone holding one has root-level access.
+New Pi images default to the account `ops`. Existing images and explicitly
+saved node SSH users are unchanged. If an older node relied on the former
+implicit username, set its SSH user explicitly in Node Ops before running
+checks or applies.
 
 ### Misc conveniences and extra packages
 
@@ -928,15 +941,9 @@ is not replaced with an unauthenticated fallback.
 - `POST /api/ssh/generate`
 - `GET /api/ssh/keys`
 - `GET /api/ssh/public/<key_name>` — plain-text public key for verified first-boot SSH setup
-- `/api/kubernetes/*` and `/api/helm/*` exist only with the kubernetes module:
+- `/api/kubernetes/*` is available only with the Kubernetes dashboard enabled:
 - `GET /api/kubernetes/summary` — nodes, pods and Longhorn readiness
-- `GET /api/kubernetes/tailscale-operator` — Tailscale operator release, readiness, API proxy mode/URL and the `tailscale configure kubeconfig` command (never OAuth values)
-- `POST /api/kubernetes/tailscale-operator` — `{"confirm": true, "hostname", "proxy_mode": "auth"|"noauth", "client_id", "client_secret", "readers_binding"}` installs or upgrades the operator; credentials are optional on upgrade
-- `GET /api/helm/configurations` — saved Helm configurations and the included example
-- `POST /api/helm/configurations/import` — import a public GitHub chart and its default values
-- `PUT /api/helm/configurations/<id>` — save edited values, release, namespace and configuration name
-- `POST /api/helm/configurations/<id>/preview` — render saved values without changing the cluster
-- `POST /api/helm/configurations/<id>/deploy` — explicitly install or upgrade the saved configuration
+- `GET /api/kubernetes/tailscale-operator` — read-only Tailscale operator status: readiness, API proxy mode/URL and the `tailscale configure kubeconfig` command (never OAuth values). Install and upgrade the operator outside Playbook.
 
 ## Data Files
 
@@ -951,7 +958,7 @@ is not replaced with an unauthenticated fallback.
 - `callback_site/data/node_reports/` — stored hardware-report payloads
 - `callback_site/data/boot_logs/` — boot logs pulled from nodes, one folder per node
 - `callback_site/data/archived_nodes.json` — reversible archive registry; all other records remain in place
-- `callback_site/data/helm_configurations.json` — Helm configurations and last submitted inputs (may contain secrets; git-ignored)
+- `integrations/choices.json` in the app data directory — saved feature switches, no credentials
 
 ## Testing
 
@@ -960,7 +967,7 @@ Install `callback_site/requirements-styles.txt` above first; the suite verifies
 that checked-in CSS matches its Sass sources.
 
 ```bash
-cd /home/jdizzle/Playbook
+cd "$HOME/Playbook"
 .venv/bin/python -m unittest discover -s callback_site/tests -t callback_site/tests
 ```
 
@@ -985,7 +992,8 @@ docker compose ps
 
 The container uses Gunicorn with one worker because background job status is
 process-local; threads handle concurrent requests within that worker.
-Open http://127.0.0.1:8091/ for first-time account setup and Imager.
+Open http://127.0.0.1:8091/ to create the account and choose integrations in
+the welcome guide, then continue to Imager.
 The host binds this portal port to localhost by default; set
 `CALLBACK_ADMIN_BIND=0.0.0.0` in `.env` to expose it to a trusted LAN.
 Port `8088` remains available to nodes for callbacks and other node-only
@@ -1170,12 +1178,12 @@ and never expose a system disk or mount the host's entire `/dev` into the app.
 <a id="optional-modules"></a>
 ### 🧩 Optional modules
 
-`PLAYBOOK_MODULES` (comma separated) turns on optional parts of the portal;
+`PLAYBOOK_MODULES` supplies the deployment default for optional parts of the portal;
 an unknown name stops startup rather than being ignored. Today there is one:
 
 | Module | Adds | Needs |
 | --- | --- | --- |
-| `kubernetes` | `/kubernetes`, `/api/kubernetes/*`, `/api/helm/*` | A kubeconfig (`KUBECONFIG`, `~/.kube/config`, the local K3s file) or in-cluster ServiceAccount credentials. |
+| `kubernetes` | `/kubernetes`, `/api/kubernetes/*` | A kubeconfig (`KUBECONFIG`, `~/.kube/config`, the local K3s file) or in-cluster ServiceAccount credentials. |
 
 With Compose, `compose.kubernetes.yaml` enables it together with the kubeconfig
 mount; `scripts/connect_k3s_kubeconfig.sh` records that overlay in `.env`.
@@ -1183,6 +1191,7 @@ K3s provisioning (SD prep, Node Ops roles, join tokens) is core and works
 without the module.
 
 `K3S_API_ENDPOINT` sets the join address written into new nodes' K3s configs.
+If it is unset, enter your cluster's `server` URL before preparing a worker.
 In a multi-server cluster any server works; pick one that new nodes can reach
 over Tailscale, or a [fixed address in front of every server](#api-high-availability).
 Nodes can still override it per profile.
@@ -1209,7 +1218,7 @@ on ClusterIP. With the kubernetes module it binds the portal's ServiceAccount to
 `rbac.clusterAdmin=false` to bind your own role. Without the module, no token
 is mounted. `flashHelper.enabled=true` adds the [flash helper](../charts/flash-helper/).
 Build `KUBERNETES_TOOLS=false` (`docker compose build --build-arg KUBERNETES_TOOLS=false`)
-for a smaller core-only image without kubectl and Helm.
+for a smaller core-only image without kubectl.
 
 The chart does not copy existing Compose data; move `/data` from the
 `playbook_callback-site-data` volume yourself, as for a host migration.
@@ -1322,62 +1331,16 @@ portal, so it removes the dependency on any one K3s server, not on this host.
 Running the portal in the cluster ([chart](#helm-chart)) avoids the kubeconfig
 entirely: it uses the in-cluster `kubernetes` Service.
 
-### Helm configurations and Tailscale workloads
+### Migrating formerly portal-managed Helm releases
 
-The Helm selector stays visible while the editor is collapsed. Selecting a
-saved configuration or an included example opens the editor. Examples include
-the Grafana Alloy collector and the community n8n chart; import, edit, save and
-preview before explicitly deploying. Alloy is not an LGTM backend: configure
-its pipelines and destinations in the chart values. Configure n8n's external
-URL and webhook settings for its chosen HTTPS address. Charts with external
-dependencies need a committed `Chart.lock`; vendored dependencies are supported.
-New imports snapshot the chart and its resolved dependencies together, so
-preview and redeployment reuse the same bytes. Existing configurations retain
-their original behavior until refreshed. **Refresh chart source** explicitly
-fetches the latest GitHub default-branch commit or the current bundled chart
-and its locked dependencies while preserving values, release and namespace.
-It does not deploy. Preview and review changes before deploying; the previous
-snapshot is retained, but rollback is not automated. **Check release** reads
-the current Helm status rather than relying on the last submission record.
-Image tags may still be mutable, and refreshed chart versions can change
-resources or storage; back up data and review carefully.
-
-Bundled charts are distributed with Playbook and imported as
-content-verified snapshots, so saved configurations remain reproducible across
-Playbook upgrades. Imported charts show `PLAYBOOK_GUIDE.md` or, if absent,
-their `README.md` as untrusted plain text; charts without either show a notice.
-Reimport an older configuration to pick up a guide.
-
-The bundled **Headlamp (Kubernetes web UI)** option installs upstream Headlamp
-only when explicitly deployed after the cluster is ready. Its wrapper pins the
-upstream Helm dependency with a `Chart.lock`; import/refresh downloads and
-snapshots that dependency. It defaults to a private ClusterIP Service, no ingress or storage,
-and no cluster-admin binding or login bypass. The included guide covers local
-port-forwarding, an optional read-only login account, and private Tailscale HTTPS
-access. Headlamp settings are nested under `headlamp:` in the values editor.
-Login tokens must not be stored in Helm values. This is separate from Playbook's
-Kubernetes page and replaces the archived upstream Kubernetes Dashboard.
-
-Servarr and Dockerbot are no longer managed here. Existing saved Servarr or
-Dockerbot configurations remain visible but cannot be edited or deployed;
-removing these integrations does not change cluster resources or data.
-
-An optional **Tailscale workload exposure** section uses an installed, ready
-operator. Save and preview with exposure Off to find a rendered Service name,
-then enter that name and a Tailscale hostname. Charts without a Service cannot
-use this exposure. HTTPS creates a Helm-managed Tailscale Ingress using the
-Service's TCP port; service mode exposes its TCP/UDP ports. Preview shows the resulting resources, and
-deployment is still explicitly confirmed. The operator and tailnet policy
-control actual reachability; API server RBAC does not protect application
-traffic. Enable tailnet HTTPS certificates for HTTPS ingress.
-
-Existing ProxyClasses, standalone proxy tags, and existing ingress ProxyGroups
-can be selected. ProxyGroup tags and ProxyClass belong on the group itself;
-ensure it has the required Tailscale permissions and auto-approval. ProxyGroup
-service exposure changes the Service to a Tailscale LoadBalancer, which may
-require recreating an existing Service. The operator tag must own custom tags.
-The portal does not create ProxyClasses or ProxyGroups. Tailnet policy must
-grant the intended users access to the application proxy.
+The portal no longer imports, renders, or deploys charts. Existing releases
+and application data are not changed by the upgrade. Back up the portal data
+volume before upgrading if you used the old workspace:
+`helm_configurations.json` and `helm-chart-snapshots/` are left untouched and
+may contain sensitive values and chart copies. Move needed settings into
+your own deployment workflow without committing credentials. Confirm the
+cluster context, namespace, release name, and rendered resources before
+taking over an existing release; do not install a duplicate in its place.
 
 ### Kubernetes API over Tailscale
 
@@ -1390,14 +1353,13 @@ flowchart LR
     subgraph cluster["Cluster, namespace tailscale"]
         Proxy --> API["Kubernetes API"]
     end
-    Portal["Portal /kubernetes card"] -.->|"installs the operator<br/>with Helm"| Proxy
+    Portal["Portal /kubernetes card"] -.->|"checks health"| Proxy
 ```
 
-The **Kubernetes API over Tailscale** card on `/kubernetes` installs the
+The **Kubernetes API over Tailscale** card checks an existing
 [Tailscale Kubernetes operator](https://tailscale.com/docs/kubernetes-operator/api-server-access)
-(`tailscale-operator` from `https://pkgs.tailscale.com/helmcharts`, namespace
-`tailscale`) with its in-process API server proxy. It joins your tailnet as one
-more device, and kubectl talks to `https://<hostname>.<tailnet>`.
+at deployment `operator` in namespace `tailscale`. The operator joins your
+tailnet and kubectl talks to `https://<hostname>.<tailnet>`.
 
 #### 🛠️ One-time setup
 
@@ -1406,7 +1368,7 @@ more device, and kubectl talks to `https://<hostname>.<tailnet>`.
 | 1 | `/tailscale-acl` | Tick **Tailscale Kubernetes operator**, pick the admin's access, and save the policy. This adds `tag:k8s-operator`, `tag:k8s`, and a tcp 443 grant whose `tailscale.com/cap/kubernetes` capability makes you `system:masters` (full access) or `tailnet-readers` (read-only). |
 | 2 | Tailscale admin → DNS | Turn on **HTTPS certificates**. |
 | 3 | Tailscale admin → Trust credentials | Create an **OAuth client** with *Devices Core*, *Auth Keys* and *Services* write scopes, tagged `tag:k8s-operator`. |
-| 4 | `/kubernetes` | Paste the client ID and secret and choose **Install operator**. Upgrades can leave both blank. |
+| 4 | Cluster deployment tooling | Install using the upstream guide with the API server proxy enabled. Keep credentials out of Playbook and version control. For read-only policy access, bind `Group tailnet-readers` to `view` in the RBAC panel using the name `tailnet-readers-view`. |
 | 5 | Your laptop | `tailscale configure kubeconfig <hostname>`, then `kubectl get nodes`. The first call is slow while the proxy fetches its certificate. |
 
 For private HTTPS apps such as Headlamp, the ACL planner also offers an opt-in
@@ -1414,17 +1376,12 @@ admin grant to all default `tag:k8s` proxies on tcp 443. Merge it into the
 existing policy, not over it; custom proxy tags and other ports need separate
 grants. Application authentication remains necessary.
 
-> 🔐 **The secret never sticks around.** It goes into a 0600 values file for
-> that one Helm run and is never saved by the portal. The chart keeps its
-> own copy in a Kubernetes Secret.
-
 #### 📊 Is it working?
 
 The card has two panels, and only one is open at a time:
 
 - **Live checks** opens when there's a running operator to report on.
-- **Install operator** opens when there isn't. Once the operator is installed,
-  this panel is titled **Reconfigure / upgrade operator**.
+- **Operator setup** opens when there isn't.
 
 Open the other panel whenever you like. The 30-second refresh won't snap it
 back unless the operator's state actually changes.
@@ -1434,10 +1391,10 @@ Live checks lead with a one-line verdict, then:
 | Check | Tells you |
 | --- | --- |
 | **Pod** | which node it's on, uptime, restarts |
-| **Tailnet** | joined or not, plus its tailnet name and node ID (read from its state Secret; keys never leave the cluster) |
+| **Tailnet** | joined or not, plus its tailnet name and node ID (the portal reads the state Secret but does not return keys to the browser) |
 | **TLS certificate** | issued yet? It stays at *Wait* until the first kubectl request. |
 | **Operator logs** | startup complete, proxy listening on :443, recent errors, DNS timeouts |
-| **Pod network** | whether flannel uses a Tailscale (100.x) address on every node |
+| **Flannel addresses** | reported Flannel public addresses, for troubleshooting clusters configured to use Tailscale for inter-node traffic |
 
 The portal host can't resolve MagicDNS names, so the final proof is always
 kubectl from one of your own devices.
@@ -1479,8 +1436,9 @@ unique across clusters as well.
   server node) don't match the `group:admins` grant. Run kubectl from an untagged device
   that belongs to the admin.
 - **Pod is Running but the operator never shows up on the tailnet.** Check
-  **Pod network**. If any node isn't on a 100.x address, set
-  `flannel-iface: tailscale0` everywhere (see the
+  OAuth configuration and DNS. If the cluster intentionally uses Flannel over
+  Tailscale, check **Flannel addresses** and `flannel-iface: tailscale0`
+  on every server and agent (see the
   [Linux K3s setup](#linux-k3s-and-the-kubernetes-dashboard)).
   Without it, a pod on a Pi can't reach CoreDNS on another node, so it can't
   log in.
@@ -1491,7 +1449,7 @@ clusters that authenticate another way. The in-process proxy is a single
 replica tied to the operator; a high-availability `ProxyGroup` isn't managed
 here.
 
-### Docker Desktop Kubernetes and Helm
+### Docker Desktop Kubernetes
 
 Enable Kubernetes in Docker Desktop and wait for its node to be Ready. From
 PowerShell at the repository root, run:
@@ -1521,29 +1479,8 @@ nodes with `docker compose run --rm --no-deps callback-site ansible-playbook --s
 Shell scripts are checked out with LF endings via `.gitattributes`, including
 on Windows, so scripts copied into Linux containers remain runnable by Bash.
 
-At `/kubernetes`, select **Hello World (NGINX)** under **Included examples**
-and press **Import defaults**. The example is the official
-[`helm/examples`](https://github.com/helm/examples) chart at `charts/hello-world`.
-Other public GitHub repositories work the same way; if there are several charts,
-enter the relative chart directory. Private repositories and automatic chart
-dependency downloads are not supported in this first version.
-For a native Linux deployment, install Git and Helm plus kubectl (or K3s);
-the Docker image already includes the clients.
-
-Import saves the default values and pins the repository commit. Name the
-configuration, edit the release/namespace or values YAML, and **Save configuration**.
-Use **Preview manifests** before **Deploy / upgrade**, which asks for confirmation.
-Import, save and preview do not change the cluster. Deployment uses the mounted
-context (or the local K3s kubeconfig on a Linux host), waits up to two minutes for
-readiness, and retains the cluster, release, Git commit and exact submitted values.
-Reopen the configuration under **Saved configurations** to customize and upgrade
-the same release. Later edits do not overwrite the last submitted values.
-Failed submissions are recorded as failed and may leave resources in the cluster;
-they are not automatically rolled back or uninstalled.
-
-Saved configurations persist in the existing `/data` volume, not the image.
-Back up that volume separately when moving to another host; Git cannot recover
-runtime configurations or credentials that were never committed.
+Enable the dashboard in the setup guide. Check `/kubernetes` for the
+Docker Desktop node and its namespaces before using any cluster controls.
 
 ## Release / Recreate
 
@@ -1552,10 +1489,10 @@ The repo is intended to recreate from source plus an empty appdata directory. Ru
 Minimal recreate steps:
 
 ```bash
-cd /home/jdizzle/Playbook
+cd "$HOME/Playbook"
 python -m venv .venv
 .venv/bin/pip install -r callback_site/requirements.txt
-CALLBACK_APPDATA_DIR=/home/jdizzle/Playbook/callback_site/data .venv/bin/python callback_site/app.py
+CALLBACK_APPDATA_DIR="$PWD/callback_site/data" .venv/bin/python callback_site/app.py
 ```
 
 If a deployment needs elevated startup only in specific contexts, set `CALLBACK_SITE_REQUIRE_ROOT=1`. Otherwise run normally as the unprivileged user.

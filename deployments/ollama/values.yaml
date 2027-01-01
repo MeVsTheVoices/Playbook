@@ -63,12 +63,9 @@ affinity:
     requiredDuringSchedulingIgnoredDuringExecution:
       nodeSelectorTerms:
         - matchExpressions:
-            - key: kubernetes.io/hostname
+            - key: workloads.example.com/ollama
               operator: In
-              values:
-                - jd-shorty-rack-charlie-06aa7736
-                - jd-shorty-rack-delta-9a5d3922
-                - jdizzle-nucboxg5
+              values: ["true"]
 
 updateStrategy:
   type: Recreate

@@ -4,8 +4,8 @@ namespace: mullvad-proxy
 resources:
   - namespace.yaml
   - service.yaml
-  - overlays/los-angeles
-  - overlays/seattle
+  - overlays/exit-a
+  - overlays/exit-b
 configMapGenerator:
   - name: mullvad-proxy-guard
     files:

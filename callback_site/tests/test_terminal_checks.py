@@ -175,6 +175,37 @@ class TerminalCheckTests(BaseCallbackSiteTest):
         describe.assert_called_once_with("192.168.1.20")
         self.assertEqual(self.client.get("/api/test-terminal/route").status_code, 400)
 
+    def test_terminal_preserves_manual_ssh_overrides_on_refresh(self) -> None:
+        self.browser_probe("/test-terminal", ["test_terminal.js"], """
+const NodeRoutes = {summary: () => "Mock route"};
+const target = {host: "test-node", hostname: "test-node", source: "inventory",
+  node_username: "inventory", port: 2222, certificate: "inventory-key"};
+window.fetch = async url => ({ok: true, json: async () => {
+  if (url === "/api/ssh/keys") return {ok: true, keys: [
+    {key_name: "rack-bootstrap-ed25519"}, {key_name: "inventory-key"}, {key_name: "alternate-key"}]};
+  if (url.endsWith("/targets")) return {ok: true, targets: [target]};
+  if (url.endsWith("/checks")) return {ok: true, checks: []};
+  return {ok: true, resolved_host: "test-node", route: {}};
+}});
+""", """
+await tick();
+hostSelectEl.value = "test-node";
+hostSelectEl.dispatchEvent(new Event("change"));
+check(usernameEl.value === "inventory" && portEl.value === "2222"
+  && keyNameEl.value === "inventory-key", "choosing a host uses inventory defaults");
+usernameEl.value = "operator";
+usernameEl.dispatchEvent(new Event("change"));
+portEl.value = "2200";
+portEl.dispatchEvent(new Event("change"));
+keyNameEl.value = "alternate-key";
+refreshKeysBtn.click();
+refreshTargetsBtn.click();
+await tick();
+check(usernameEl.value === "operator" && portEl.value === "2200"
+  && keyNameEl.value === "alternate-key", "connection overrides survive route and inventory refresh");
+check(routeEl.textContent.includes("operator@test-node:2200"), "route label matches the edited identity");
+""")
+
     def test_terminal_page_reads_host_from_query_and_dashboard_links_it(self) -> None:
         script = self.client.get("/static/test_terminal.js").get_data(as_text=True)
         self.assertIn("applyHostFromQuery", script)
@@ -642,7 +673,7 @@ check([...checkIdEl.querySelectorAll("optgroup")].filter(group => group.label ==
             self.assertEqual(job.get("resolved_host"), "custom-lab-host")
             services.terminal_checks.TEST_TERMINAL_JOBS.pop(job_id, None)
 
-    def test_test_terminal_start_defaults_to_jdizzle_username(self) -> None:
+    def test_test_terminal_start_defaults_to_ops_username(self) -> None:
         create_key = self.client.post(
             "/api/ssh/generate",
             json={"key_name": "rack-bootstrap-ed25519", "comment": "test", "mode": "generate"},
@@ -670,7 +701,7 @@ check([...checkIdEl.querySelectorAll("optgroup")].filter(group => group.label ==
             job = services.terminal_checks.TEST_TERMINAL_JOBS.get(job_id)
             self.assertIsNotNone(job)
             command = list(job.get("command") or []) if job else []
-            self.assertIn("jdizzle@10.0.0.10", command)
+            self.assertIn("ops@10.0.0.10", command)
             services.terminal_checks.TEST_TERMINAL_JOBS.pop(job_id, None)
 
     def test_test_terminal_start_returns_400_when_private_key_is_unreadable(self) -> None:

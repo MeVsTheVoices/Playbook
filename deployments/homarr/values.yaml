@@ -1,6 +1,6 @@
 strategyType: Recreate
 env:
-  TZ: America/Los_Angeles
+  TZ: Etc/UTC
 persistence:
   homarrDatabase:
     enabled: true

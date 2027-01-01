@@ -539,7 +539,7 @@ server: https://local-machine-ip:6443
                 <div class="form-grid">
                   <div>
                     <label for="opt_username">Primary Username (optional)</label>
-                    <input id="opt_username" data-option-key="username" value="jdizzle" placeholder="jdizzle">
+                    <input id="opt_username" data-option-key="username" value="{{ node_username_default }}" placeholder="{{ node_username_default }}">
                   </div>
                   <div>
                     <label for="opt_user_password">User Password (optional)</label>
@@ -604,7 +604,7 @@ server: https://local-machine-ip:6443
                   </div>
                   <div>
                     <label for="opt_tailscale_tailnet">Tailnet (optional)</label>
-                    <input id="opt_tailscale_tailnet" data-option-key="tailscale_tailnet" placeholder="tail00c2ce.ts.net">
+                    <input id="opt_tailscale_tailnet" data-option-key="tailscale_tailnet" placeholder="Your tailnet DNS name">
                   </div>
                 </div>
               </details>

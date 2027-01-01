@@ -1,7 +1,8 @@
-import json
 import subprocess
 import unittest
 from pathlib import Path
+
+import yaml
 
 
 DIRECTORY = Path(__file__).resolve().parent
@@ -11,17 +12,9 @@ class RenderTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         manifest = subprocess.check_output(["kubectl", "kustomize", str(DIRECTORY)], text=True)
-        output = subprocess.check_output(
-            ["kubectl", "create", "--dry-run=client", "--validate=false", "-f", "-", "-o", "json"],
-            input=manifest,
-            text=True,
-        )
-        decoder = json.JSONDecoder()
-        cls.resources = {}
-        while output.strip():
-            resource, end = decoder.raw_decode(output.lstrip())
-            output = output.lstrip()[end:]
-            cls.resources[resource["kind"]] = resource
+        cls.resources = {
+            resource["kind"]: resource for resource in yaml.safe_load_all(manifest) if resource
+        }
 
     def test_search_is_reachable_only_from_n8n(self):
         self.assertNotIn("Ingress", self.resources)

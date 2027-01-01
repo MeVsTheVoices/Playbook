@@ -22,8 +22,9 @@
             <span class="hero-badge secondary">🧹 Maintenance on demand</span>
             <span class="hero-badge secondary">🩺 Diagnostics</span>
           </div>
-          <p class="note">Quick maintenance actions for resetting saved state and checking site behavior.</p>
+          <p class="note">Configure optional integrations, review activity, and maintain portal data.</p>
           <div class="quick-links">
+            <a href="{{ url_for('pages.welcome') }}">Setup guide &amp; integrations</a>
             <a href="/images">🖼️ Open Image Library</a>
             <a href="/nodes">🛠️ Open Node Ops</a>
             <a href="/monitor">🖥️ Open Monitor</a>
@@ -68,32 +69,13 @@
         </section>
 
         <div class="panel">
-          <p class="section-kicker">Module health</p>
-          <h2>Module Alignment Snapshot 🧩</h2>
-          <p class="note">Live summary from Images, Node Ops, Monitor, and callback intake. Use this to confirm Settings reflects current module state.</p>
+          <h2>Diagnostic snapshot</h2>
+          <p class="note">Check whether node, callback, and image records are reaching the portal. This check runs on demand.</p>
           <div class="button-row">
-            <button id="refresh-module-sync" class="primary">Refresh Module Snapshot</button>
+            <button id="refresh-data-pipelines" class="primary">Run diagnostics</button>
           </div>
-          <div id="module-sync-status" class="status">Loading module snapshot...</div>
-          <div class="module-grid" id="module-sync-grid"></div>
-        </div>
-
-        <div class="panel">
-          <p class="section-kicker">Data refresh</p>
-          <h2>Data Sets and Pull Pipelines 📦</h2>
-          <p class="note">Tracks the newer source-of-truth data sets, callback payload signals, and image pull state in one place.</p>
-          <div class="button-row">
-            <button id="refresh-data-pipelines" class="primary">Refresh Data/Pull Snapshot</button>
-          </div>
-          <div id="data-pipelines-status" class="status">Loading data/pull snapshot...</div>
-          <div class="module-grid" id="data-pipelines-grid"></div>
-          <div class="status">Sources reviewed:
-- /api/state/source-of-truth
-- /api/sd/images
-- /api/sd/image-catalog
-- /api/sd/options-profiles
-- /api/cloud-init/events
-- /api/kubernetes/summary (kubernetes module)</div>
+          <div id="data-pipelines-status" class="status" role="status" aria-live="polite"></div>
+          <div class="module-grid" id="data-pipelines-grid" data-kubernetes="{{ 'on' if 'kubernetes' in modules else 'off' }}"></div>
         </div>
 
         <div class="panel settings-utilities" id="settings-utilities">

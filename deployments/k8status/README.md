@@ -13,8 +13,8 @@ down, with the JSON report still in the response.
 
 The dashboard has no application authentication. Its Tailscale ingress exposes
 service and namespace names to clients permitted by tailnet access controls;
-review those controls before use. The ingress proxies currently share the
-operator's `tag:k8s`, so changes to that tag's grant can affect other services.
+review those controls before use. If the Tailscale operator shares a tag across
+ingress proxies, changes to that tag's grants can affect other services.
 Ingress NetworkPolicies restrict normal pod traffic to the operator proxy for
 this ingress, but their effect depends on cluster enforcement; other policies
 are additive, node-origin traffic can be exempt and port-forwarding bypasses
@@ -24,7 +24,7 @@ The service account can list namespaces, Services and Pods cluster-wide, not
 Secrets or exec. Pod specifications can nevertheless contain sensitive data.
 Anyone able to modify workloads in the `k8status` namespace can use that
 service account; the namespace-scoped deployer is therefore indirectly
-privileged. The cluster reader Role is managed separately from the workload.
+privileged. The cluster reader RBAC is managed separately from the workload.
 
 ## Install or restore
 
@@ -48,8 +48,8 @@ kubectl rollout status -n k8status deployment/k8status --timeout=5m
 kubectl get ingress -n k8status k8status
 ```
 
-The annotation script includes all **current** namespaces and excludes
-selectorless Services, which upstream otherwise incorrectly matches against
+The annotation script proposes including all namespaces present when it runs
+and excluding selectorless Services, which upstream otherwise incorrectly matches against
 every pod in their namespace. It previews by default. It leaves service
 name/description annotations and existing exclusions intact. Re-run it for
 new namespaces or selectorless Services. Removing the inclusion annotation

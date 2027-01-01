@@ -1,10 +1,9 @@
 # KubeView
 
 This overlay prepares the upstream [KubeView](https://github.com/benc-uk/kubeview)
-chart and image at version 2.2.1. It is not deployed. It complements, rather
-than replaces, the existing Headlamp and Kubernetes dashboard installations.
-Kustomize renders the Helm chart; applying the result with kubectl does not
-create a Helm release.
+chart and image at version 2.2.1. This standalone example does not install or
+replace other dashboards. Kustomize renders the Helm chart; applying the
+result with kubectl does not create a Helm release.
 
 ## Sensitive access
 

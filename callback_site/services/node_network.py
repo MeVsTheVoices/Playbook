@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from domain_defaults import DEFAULT_NODE_USERNAME
 from services.network import _preferred_node_connect_target
 from services.node_inventory import _node_ops_inventory_view
 from services.node_state import _load_node_config
@@ -76,7 +77,7 @@ def run_ansible_module(
     """
     node = next((item for item in _node_ops_inventory_view() if item.get("name") == node_name), {})
     host, source = _preferred_node_connect_target(node_name, str(node.get("address") or "").strip())
-    user = str(node.get("node_username") or _load_node_config().get("username") or "jdizzle").strip()
+    user = str(node.get("node_username") or _load_node_config().get("username") or DEFAULT_NODE_USERNAME).strip()
     cert = str(node.get("certificate") or "").strip()
     key_path = str(KEYS_DIR / (cert if cert and _is_safe_key_name(cert) else "rack-bootstrap-ed25519"))
     result: dict[str, Any] = {

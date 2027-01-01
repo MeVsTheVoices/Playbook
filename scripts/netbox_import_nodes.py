@@ -31,6 +31,7 @@ from extras.models import Tag
 from ipam.models import IPAddress, Prefix, Service
 from netbox.context_managers import event_tracking
 from users.models import Owner, User
+from virtualization.models import VirtualMachine
 
 ROLES = {
     "network_toolkit": ("Network toolkit", "ff9800"),
@@ -200,9 +201,18 @@ def provision_config_context(device, node):
     return device
 
 
+def existing_inventory_device(name):
+    matches = list(Device.objects.filter(name__iexact=name).order_by("pk")[:2])
+    if len(matches) > 1:
+        raise ValidationError("Multiple devices share this name; resolve the ambiguity in NetBox.")
+    if VirtualMachine.objects.filter(name__iexact=name).exists():
+        raise ValidationError("A virtual machine already uses this name; the physical-device importer left it alone.")
+    return matches[0] if matches else None
+
+
 def import_node(node, site, tag):
     name = node["name"]
-    device = Device.objects.filter(name=name).first()
+    device = existing_inventory_device(name)
     created = device is None
     # An existing device keeps its type, role, rack and platform, so only look those up
     # (and create them) when the device needs them.
@@ -241,7 +251,8 @@ def import_node(node, site, tag):
     if status == "planned":
         comments = PLANNED_NOTE.format(date=(node.get("flashed_at") or "")[:10] or "recently")
     # Rack placement is only set on creation, so moving a device out of a rack in NetBox sticks.
-    device = upsert(Device, {"name": name}, site=site, rack=rack, role=role, device_type=device_type,
+    lookup = {"name": name} if created else {"pk": device.pk}
+    device = upsert(Device, lookup, site=site, rack=rack, role=role, device_type=device_type,
                     platform=platform, status=status, serial=node.get("serial") or "",
                     description=", ".join(d for d in details if d)[:200], comments=comments)
     if created:

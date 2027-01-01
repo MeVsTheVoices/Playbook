@@ -361,6 +361,40 @@ check(guide.open && guide.textContent.includes("Merge, do not replace"), "guide 
         self.assertNotIn("pi5_subnets", script)
         self.assertNotIn("tailscale_api_key", script)
 
+    def test_policy_export_requires_a_successful_build_for_current_inputs(self) -> None:
+        inputs = self.client.get("/fragments/tailscale-acl/inputs").get_data(as_text=True)
+        output = self.client.get("/fragments/tailscale-acl/output").get_data(as_text=True)
+        bootstrap = """
+document.getElementById("acl-inputs-section").innerHTML = %s;
+document.getElementById("acl-output-section").innerHTML = %s;
+let finishRequest;
+window.fetch = () => new Promise(resolve => { finishRequest = resolve; });
+""" % (json.dumps(inputs), json.dumps(output))
+        self.browser_probe("/tailscale-acl", ["tailscale_acl.js"], bootstrap, """
+const copy = document.getElementById("copy_policy");
+const download = document.getElementById("download_policy");
+const output = document.getElementById("policy_output");
+const success = {json: async () => ({ok: true, policy_text: '{"grants":[]}', warnings: [], rules: [],
+  summary: {tags: [], grants: 0, routes: 0, tests: 0}})};
+check(copy.disabled && download.disabled, "cannot export placeholders");
+bindAclInputEvents();
+finishRequest(success);
+await tick();
+check(!copy.disabled && !download.disabled, "current policy can be exported");
+const pending = generatePolicy();
+document.getElementById("homelab_tag").dispatchEvent(new Event("input", {bubbles: true}));
+finishRequest(success);
+await pending;
+check(copy.disabled && download.disabled, "earlier response cannot re-enable exports during debounce");
+window.fetch = async () => { throw new Error("offline"); };
+await generatePolicy();
+check(copy.disabled && download.disabled && !output.textContent.includes('"grants"'),
+  "failed rebuild clears superseded output");
+window.fetch = async () => success;
+await generatePolicy();
+check(!copy.disabled && !download.disabled, "successful retry restores exports");
+""")
+
     def test_workload_option_is_sent_and_restored_in_browser(self) -> None:
         inputs = self.client.get("/fragments/tailscale-acl/inputs").get_data(as_text=True)
         output = self.client.get("/fragments/tailscale-acl/output").get_data(as_text=True)

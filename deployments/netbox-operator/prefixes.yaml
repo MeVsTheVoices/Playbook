@@ -1,0 +1,24 @@
+# The cluster's own address plan, declared in Kubernetes and owned by the operator in NetBox.
+# These are the K3s defaults (--cluster-cidr and --service-cidr); change them if yours differ.
+# preserveInNetbox keeps the records if these resources are deleted.
+apiVersion: netbox.dev/v1
+kind: Prefix
+metadata:
+  name: k3s-pods
+  namespace: netbox-operator
+spec:
+  prefix: 10.42.0.0/16
+  tenant: Kubernetes
+  description: K3s pod network (cluster-cidr)
+  preserveInNetbox: true
+---
+apiVersion: netbox.dev/v1
+kind: Prefix
+metadata:
+  name: k3s-services
+  namespace: netbox-operator
+spec:
+  prefix: 10.43.0.0/16
+  tenant: Kubernetes
+  description: K3s service network (service-cidr)
+  preserveInNetbox: true

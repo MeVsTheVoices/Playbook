@@ -1,0 +1,30 @@
+# Legacy HTTP bridge only. Not needed for HTTPS or Tailscale Service egress.
+# Replace 192.0.2.10 with the existing forwarder's IP for rollback only.
+# See docs/netbox.md#tailscale-cutover before removing this path.
+apiVersion: v1
+kind: Service
+metadata:
+  name: netbox
+  namespace: netbox-operator
+spec:
+  ports:
+    - name: http
+      port: 8443
+      targetPort: 8443
+      protocol: TCP
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: netbox-1
+  namespace: netbox-operator
+  labels:
+    kubernetes.io/service-name: netbox
+addressType: IPv4
+ports:
+  - name: http
+    port: 8443
+    protocol: TCP
+endpoints:
+  - addresses:
+      - 192.0.2.10

@@ -45,12 +45,42 @@ def _service_is_active(service_name: str) -> bool:
 
 
 def _has_client_kubeconfig() -> bool:
-    """True when kubectl/helm can reach a cluster without the local k3s.yaml (kubeconfig or in-cluster pod)."""
+    """True when kubectl has a client kubeconfig or in-cluster credentials."""
     return (
         bool(os.getenv("KUBECONFIG", "").strip())
         or bool(os.getenv("KUBERNETES_SERVICE_HOST", "").strip())
         or (Path.home() / ".kube" / "config").is_file()
     )
+
+
+def _kubectl_client() -> list[str]:
+    kubectl = shutil.which("kubectl")
+    k3s = shutil.which("k3s")
+    if _has_client_kubeconfig():
+        if kubectl:
+            return [kubectl]
+        if k3s:
+            return [k3s, "kubectl"]
+    else:
+        local = Path("/etc/rancher/k3s/k3s.yaml")
+        if local.is_file():
+            if kubectl:
+                return [kubectl, "--kubeconfig", str(local)]
+            if k3s:
+                return [k3s, "kubectl", "--kubeconfig", str(local)]
+        else:
+            raise RuntimeError("No Kubernetes credentials configured. Connect a cluster in the deployment first.")
+    raise RuntimeError("No kubectl or k3s command is available.")
+
+
+def _kubectl_command(client: list[str], args: list[str], *, timeout: int = 30) -> str:
+    try:
+        result = subprocess.run([*client, *args], capture_output=True, text=True, check=False, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"kubectl could not complete: {exc}") from exc
+    if result.returncode:
+        raise RuntimeError(f"kubectl failed: {(result.stderr or result.stdout).strip()[:3000]}")
+    return result.stdout
 
 
 def _detect_kubernetes_runtime(force_refresh: bool = False) -> Dict[str, Any]:

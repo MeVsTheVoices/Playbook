@@ -21,6 +21,29 @@ import services.storage
 
 
 class SdCardTests(BaseCallbackSiteTest):
+    def test_device_monitor_recovers_after_a_discovery_error(self) -> None:
+        page = self.client.get("/").get_data(as_text=True)
+        constants = re.search(r"<script>\s*(const imageCatalog = .*?)\s*</script>", page, re.S)
+        self.assertIsNotNone(constants)
+        self.browser_probe("/", ["home/state.js", "home/catalog_filters.js", "home/devices.js"],
+                           constants.group(1) + """
+let stream;
+window.EventSource = class extends EventTarget { constructor() { super(); stream = this; } };
+""", """
+const submit = form.querySelector("button[type='submit']");
+form.profile.value = "pi5";
+startDeviceWebhook();
+const send = data => stream.dispatchEvent(new MessageEvent("devices", {data: JSON.stringify(data)}));
+send({error: "temporarily unavailable"});
+check(submit.disabled && deviceWebhookStatusEl.textContent.includes("temporarily unavailable"),
+  "discovery errors disable writing");
+send({devices: [{path: "/dev/sdz", identity: "a".repeat(64)}]});
+check(!form.device.value && submit.disabled && !form.confirm_overwrite.checked, "recovery does not select or confirm a device");
+form.device.value = "/dev/sdz";
+form.device.dispatchEvent(new Event("change"));
+check(!submit.disabled && deviceWebhookStatusEl.textContent.includes("1 device"), "a valid live update restores device selection");
+""")
+
     def test_desktop_tailnet_and_installer_catalog_scopes(self) -> None:
         page = self.client.get("/").get_data(as_text=True)
         constants = re.search(r"<script>\s*(const imageCatalog = .*?)\s*</script>", page, re.S)
@@ -256,7 +279,8 @@ sdOptionsProfilePiOnlyEl.checked = true;
 sdOptionsProfilePiOnlyEl.dispatchEvent(new Event("change"));
 check(getComputedStyle(pi).display !== "none" && pi.open, "Pi-specific template reveals board options");
 optional.open = true;
-check(document.querySelector("#opt_k3s_config").value.includes("server:"), "K3s configuration is initialized");
+check(document.querySelector("#opt_k3s_config").value.includes("node-name:")
+  && !document.querySelector("#opt_k3s_config").value.includes("server:"), "K3s starts without an assumed API server");
 check(document.getElementById("sd-options-delete").disabled, "template actions initialize");
 check(form.querySelector("button[type='submit']").disabled, "write disabled without selected device");
 form.dispatchEvent(new Event("submit", {cancelable: true}));
@@ -693,6 +717,7 @@ check(options.toolkit_terminal_password_hash === "__CONFIGURED__" && !("toolkit_
                     "cloud_init_options": {
                         "timezone": "UTC",
                         "enable_fail2ban": True,
+                        "k3s_config": "server: https://cluster.example.test:6443\n",
                     },
                 },
             )

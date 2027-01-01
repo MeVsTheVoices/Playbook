@@ -356,7 +356,7 @@ setTimeout(() => {{
         response = self.client.get("/images")
         self.assertEqual(response.status_code, 200)
         text = response.get_data(as_text=True)
-        self.assertIn("Add image manually", text)
+        self.assertIn("add an image manually", text)
         self.assertIn("Pull", text)
         self.assertIn('id="managed-images-body"', text)
         self.assertIn('id="image-catalog-body"', text)
@@ -403,7 +403,8 @@ window.__IMAGE_CATALOG__ = [];
 const requests = [];
 const entries = [
   {id: "cached", label: "Cached", image_url: "https://example.invalid/cached", local_available: true},
-  {id: "missing", label: "Missing", image_url: "https://example.invalid/missing", local_available: false}
+  {id: "missing", label: "Missing", image_url: "https://example.invalid/missing", local_available: false},
+  {id: "manual", label: "Manual", image_url: "", local_available: false}
 ];
 window.fetch = async (url, options = {}) => {
   if (options.method === "POST") requests.push(JSON.parse(options.body));
@@ -425,6 +426,16 @@ document.dispatchEvent(new Event("DOMContentLoaded"));
 await tick();
 const group = (name) => document.querySelector(`details[data-group="${name}"]`);
 check(!group("downloaded").open && !group("missing").open, "groups initially collapsed");
+const manual = document.querySelector('[data-catalog-id="manual"]');
+check(!manual.querySelector('[data-role="catalog-pull-button"]')
+  && manual.textContent.includes("No download URL"), "manual presets offer no invalid pull action");
+const cached = document.querySelector('[data-catalog-id="cached"]');
+check(cached.querySelector('[data-role="catalog-pull-button"]').textContent === "Pull again"
+  && cached.textContent.includes("Cached"), "cached presets are identified before any pull job");
+const jump = document.querySelector('a[href="/images#retrieved-image-manager"]');
+jump.addEventListener("click", event => event.preventDefault());
+jump.click();
+check(document.getElementById("retrieved-image-manager").open, "jump link opens managed images");
 group("downloaded").open = true;
 group("downloaded").querySelector("input.catalog-select").click();
 document.getElementById("refresh-catalog-availability").click();
@@ -602,7 +613,7 @@ check(log.querySelector(".hljs-attr") && log.querySelector(".hljs-string") && !l
         self.assertFalse(any(entry["id"] == record_id for entry in after_delete.get_json()["entries"]))
 
     def test_image_relative_download_path_availability(self) -> None:
-        rel_dir = TEST_DATA_DIR / "cache" / "images"
+        rel_dir = services.storage.DATA_DIR / "cache" / "images"
         rel_dir.mkdir(parents=True, exist_ok=True)
         rel_file = rel_dir / "example.img.xz"
         rel_file.write_text("dummy", encoding="utf-8")

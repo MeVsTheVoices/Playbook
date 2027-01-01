@@ -1,7 +1,7 @@
 # Mullvad proxy pool
 
-This is an independent, cluster-internal HTTP CONNECT and SOCKS5 TCP proxy,
-not part of Servarr. It uses the [3proxy container image](https://github.com/tarampampam/3proxy)
+This is an independent, cluster-internal HTTP CONNECT and SOCKS5 TCP proxy.
+It uses the [3proxy container image](https://github.com/tarampampam/3proxy)
 and one Tailscale sidecar per exit node. Check that project's license and the
 licenses of its dependencies before redistributing it.
 
@@ -15,9 +15,8 @@ a transparent gateway. SOCKS UDP and IPv6 destinations are not supported.
 Proxy connections to private, loopback, link-local, and Tailscale/CGNAT IPv4
 addresses are blocked. Proxy DNS uses 1.1.1.1 and 1.0.0.1 over the selected
 exit node, rather than cluster DNS. The Tailscale bootstrap itself uses
-Kubby's cluster DNS (`10.43.0.10`) and can use the underlying network. The
-guard routes replies to Kubby's pod CIDR (`10.42.0.0/16`) locally; adjust both
-addresses if the cluster configuration changes. The proxy process can only
+cluster DNS and can use the underlying network. The guard routes replies
+to the pod CIDR locally. The proxy process can only
 connect outward through `tailscale0`; its IPv6 traffic is blocked. Readiness
 requires an online exit, an IPv4 default route through Tailscale, and an
 authenticated HTTP CONNECT to `am.i.mullvad.net:443` through the local proxy.
@@ -44,6 +43,17 @@ flowchart LR
 
 ## Deployment and credentials
 
+Make a local copy. Replace the documentation-only `192.0.2.10` and
+`192.0.2.20` in the [exit overlays](overlays/) with your own Mullvad exit
+node addresses and check the advertised tag. In [network-guard.sh](network-guard.sh),
+check the pod CIDR and cluster DNS address, shown with typical K3s defaults
+(`10.42.0.0/16` and `10.43.0.10`); update both DNS firewall rules and the
+DNS routing rule if the address differs. Render locally from the repository
+root with `kubectl kustomize deployments/mullvad-proxy` after customization.
+These example overlay names create different Deployments than a prior
+location-named setup. Preserve your existing names for in-place updates or
+plan their retirement explicitly before using these names.
+
 The namespace-local Secrets are managed separately from the workload.
 Do not delete or recreate them when removing the proxies. Initial credential
 provisioning or rotation remains an administrator operation:
@@ -53,7 +63,8 @@ underscore, or hyphen, without trailing newlines. Create them from protected
 local files with `kubectl create secret generic mullvad-proxy-auth -n mullvad-proxy
 --from-file=username=PATH --from-file=password=PATH`; do not commit them.
 Generate a reusable, ephemeral, preauthorized Tailscale auth key tagged
-`tag:needs-exit`, and create the other Secret with `--from-file=authkey=PATH`.
+`tag:needs-exit`, and create the `mullvad-proxy-tailscale` Secret in the
+same namespace with `--from-file=authkey=PATH`.
 The tailnet policy must grant that tag access to Mullvad exit nodes and
 internet traffic. Each active proxy consumes a Mullvad device slot. Initial
 registration may take several minutes.
@@ -105,6 +116,6 @@ Inspect ready endpoints and Tailscale status with:
 
 ```sh
 kubectl get endpointslices -n mullvad-proxy -l kubernetes.io/service-name=mullvad-proxy
-kubectl exec -n mullvad-proxy deployment/mullvad-proxy-los-angeles -c tailscale -- tailscale status
-kubectl exec -n mullvad-proxy deployment/mullvad-proxy-seattle -c tailscale -- tailscale status
+kubectl exec -n mullvad-proxy deployment/mullvad-proxy-exit-a -c tailscale -- tailscale status
+kubectl exec -n mullvad-proxy deployment/mullvad-proxy-exit-b -c tailscale -- tailscale status
 ```

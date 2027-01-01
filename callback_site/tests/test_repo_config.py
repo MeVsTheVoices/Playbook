@@ -95,7 +95,7 @@ class RepoConfigTests(BaseCallbackSiteTest):
         self.assertIn('SOURCE_IP="\\$(/usr/local/bin/rack-local-ip', script_text)
         self.assertIn('PAYLOAD_JSON="\\$(INSTANCE_ID="\\${INSTANCE_ID:-\\$(hostname)}"', script_text)
         self.assertIn('INFLUX_URL="\\${CLOUD_INIT_TELEGRAF_INFLUX_URL:-}"', script_text)
-        self.assertIn('CLOUD_INIT_USERNAME="${CLOUD_INIT_USERNAME:-jdizzle}"', script_text)
+        self.assertIn('CLOUD_INIT_USERNAME="${CLOUD_INIT_USERNAME:-ops}"', script_text)
         self.assertIn('CLOUD_INIT_USER_PASSWORD="${CLOUD_INIT_USER_PASSWORD:-}"', script_text)
         self.assertIn('CLOUD_INIT_DISABLE_SSH_PASSWORD_AUTH="${CLOUD_INIT_DISABLE_SSH_PASSWORD_AUTH:-false}"', script_text)
         self.assertIn('CLOUD_INIT_DISABLE_ROOT_SSH="${CLOUD_INIT_DISABLE_ROOT_SSH:-false}"', script_text)

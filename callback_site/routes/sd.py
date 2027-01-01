@@ -14,7 +14,7 @@ from typing import Any, Dict
 
 from flask import g, jsonify, request, Response, stream_with_context
 
-from k3s_lightweight import ROLE_PROFILES as K3S_ROLE_PROFILES
+from k3s_lightweight import ROLE_CONTROL_PLANE, ROLE_OPTION_ID, ROLE_PROFILES as K3S_ROLE_PROFILES
 from network_toolkit import PROFILE as TOOLKIT_PROFILE, TERMINAL_PASSWORD_HASH
 from playbook_server import PROFILE as SERVER_PROFILE
 from services.ssh_keys import _is_safe_key_name
@@ -206,12 +206,12 @@ def register_sd_routes(app: Any) -> None:
 
     @app.get("/api/sd/devices")
     def sd_devices() -> Any:
-        _ensure_device_monitor_started()
         try:
             if request.args.get("workflow") == "uefi-installer":
                 if not flash_helper.enabled():
                     return jsonify(devices=[], errors=["UEFI USB creation requires the configured flash-helper service."]), 503
                 return jsonify(devices=flash_helper.devices(), errors=[])
+            _ensure_device_monitor_started()
             prereq_errors = _ensure_prereqs()
             if prereq_errors:
                 return jsonify(devices=[], errors=prereq_errors), 503
@@ -334,7 +334,9 @@ def register_sd_routes(app: Any) -> None:
             errors = payload["config_errors"]
             return jsonify({"ok": False, "errors": errors}), 400
         if distribution == "k3s":
-            k3s_check = _check_longform("k3s_config", payload["cloud_init_options"].get("k3s_config", ""))
+            options = payload["cloud_init_options"]
+            k3s_check = _check_longform("k3s_config", options.get("k3s_config", ""),
+                                       require_k3s_server=options.get(ROLE_OPTION_ID) != ROLE_CONTROL_PLANE)
             if not k3s_check["ok"]:
                 return jsonify({"ok": False, "errors": [f"K3s config: {err}" for err in k3s_check["errors"]]}), 400
         device = payload.get("device")

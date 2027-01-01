@@ -74,7 +74,10 @@ class FreshInstallTests(BaseCallbackSiteTest):
 
         created = self.setup_account()
         self.assertEqual(created.status_code, 302)
-        self.assertEqual(created.headers["Location"], "/")
+        self.assertEqual(created.headers["Location"], "/welcome?first_run=1")
+        welcome = self.client.get(created.headers["Location"]).get_data(as_text=True)
+        self.assertIn("Welcome to Playbook", welcome)
+        self.assertIn("Save and open Imager", welcome)
         cookie = self.client.get_cookie("playbook_admin")
         self.assertTrue(cookie.http_only)
         self.assertEqual(cookie.same_site, "Strict")

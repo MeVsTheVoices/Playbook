@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List
 
+from domain_defaults import DEFAULT_NODE_USERNAME
 from services.network import _preferred_node_connect_target
 from services.node_inventory import _node_ops_inventory_view
 from services.node_state import _load_node_config
@@ -147,7 +148,7 @@ def _fetch_boot_logs(node_name: str, trigger: str = "manual", address: str | Non
         meta["error"] = "No node address known yet."
         return _write_entry(name, meta, "")
 
-    user = (route.user if route else "") or str(node_entry.get("node_username", "") or "").strip() or str(_load_node_config().get("username", "") or "").strip() or "jdizzle"
+    user = (route.user if route else "") or str(node_entry.get("node_username", "") or "").strip() or str(_load_node_config().get("username", "") or "").strip() or DEFAULT_NODE_USERNAME
     cert = (route.key if route else "") or str(node_entry.get("certificate", "") or "").strip()
     key_path = str(KEYS_DIR / (cert if cert and _is_safe_key_name(cert) else "rack-bootstrap-ed25519"))
     meta["target"] = f"{user}@{host} ({source})"

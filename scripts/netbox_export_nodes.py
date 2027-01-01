@@ -18,8 +18,9 @@ import re
 from services import planned_nodes, terminal_facts
 from services.node_inventory import _latest_hardware_by_host, _node_ops_inventory_view, group_for_profile
 from services.racks import with_racks
+from services.storage import APPDATA_DIR
 
-REPORTS = os.path.join(os.environ.get("CALLBACK_APPDATA_DIR", "/data"), "node_reports")
+REPORTS = APPDATA_DIR / "node_reports"
 INTERFACE = re.compile(r"^(eth|en|wlan|wl|tailscale)\w*$")
 
 def load_pi_port_profiles():

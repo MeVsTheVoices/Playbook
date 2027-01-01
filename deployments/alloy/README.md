@@ -24,8 +24,8 @@ the pod is replaced; its remote-write buffer is not durable.
 
 Prometheus keeps data on a 2Gi Longhorn PVC with seven-day and 1GB TSDB
 retention limits. WAL and other files also consume space, so monitor the
-volume; Longhorn's inspected two-replica configuration needs approximately
-4Gi of schedulable replica capacity. Do not delete the claim without accepting
+volume; two Longhorn replicas need approximately 4Gi of schedulable replica
+capacity. Do not delete the claim without accepting
 the loss of stored metrics. Prometheus requests 50m CPU and 128Mi RAM, with a
 512Mi memory limit. Its unauthenticated ClusterIP API accepts remote writes.
 The supplied policies deny ingress except from pods matching Alloy's labels in
@@ -33,13 +33,9 @@ this namespace; verify NetworkPolicy enforcement and other additive policies.
 Label spoofing, node-origin traffic and privileged port-forward access are not
 prevented. Traffic inside the cluster is unencrypted.
 
-The currently inspected K3s cluster already has metrics-server and the
-Kubernetes dashboard metrics scraper, but no Prometheus or Loki release.
-This overlay does not replace or reconfigure either. The cluster mixes Linux
-arm64 and amd64 nodes; the pinned image publishes both architectures.
-The `rack/dedicated=true:NoSchedule` node is intentionally not tolerated.
-Check the target context and existing observability installations again before
-deployment; another cluster may have different constraints.
+This overlay does not replace or reconfigure other observability workloads.
+Check the target context, existing collectors and node scheduling constraints
+before deployment. The pinned image publishes Linux arm64 and amd64 variants.
 
 Rendering and local pipeline tests do not verify image pulls, scheduling,
 NetworkPolicy enforcement, admission policies or startup in the cluster.
@@ -85,9 +81,7 @@ The rendered file is ignored and can be removed after review. Do not use
 `--prune`. `kubectl apply` does **not** create a Helm release even though
 Helm renders the chart. Do not install a second Helm release over these
 resources; plan ownership and removal before switching deployment methods.
-The Playbook portal's existing Alloy example imports the upstream chart
-independently: it does not automatically use these values, and saved chart
-snapshots do not update when this overlay changes.
+This overlay is standalone; its values are not synchronized to the portal.
 
 For local Alloy inspection on a trusted machine, use
 `kubectl port-forward -n observability deployment/alloy 12345:12345` and open
@@ -121,9 +115,8 @@ ConfigMaps, chart snapshots, Git, command arguments or rendered manifests.
 Mount Secret files or use Secret-backed environment variables and refer to
 them from Alloy configuration. Use TLS and restrict backend access.
 
-The separately managed n8n deployment leaves its metrics disabled. Do not
-enable or scrape n8n telemetry without coordinating its endpoint, access and
-the desired collection with that deployment.
+Coordinate endpoint access and collection with application owners before
+enabling or scraping application metrics.
 
 For Kubernetes discovery or log collection, explicitly enable the service
 account token and grant only the RBAC required by the chosen components and

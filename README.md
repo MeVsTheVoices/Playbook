@@ -74,22 +74,19 @@ flowchart LR
 3. **Shape** it. Apply modules with Ansible from the Nodes page. K3s nodes join
    over Tailscale, including pod networking, so a Pi behind someone's NAT still
    works.
-4. **Use** it. Deploy Helm charts, and reach the Kubernetes API from any of
-   your tailnet devices through the Tailscale operator. Watch the dashboards.
+4. **Operate** it. Use Monitor and Node Ops to check your fleet. If you use
+   Kubernetes, connect the dashboard to inspect your cluster. Deploy
+   application charts and n8n workflows through their own tooling, not Playbook.
 
 Doing it once teaches you the pattern. After that, every new node is just
 another card.
 
 **Optional inventory with NetBox.** Run the [bundled stack](docs/netbox.md#enable)
 or [connect an existing NetBox](docs/netbox.md#use-an-existing-netbox-instead).
-In either setup, Node Ops can look up matching devices and VMs without writing
-to NetBox. The bundled stack can also [sync node reports and Terminal inventory
-facts](docs/netbox.md#automatic-sync): it creates missing records and fills
-blank fields without overwriting edits in NetBox.
-
-Playbook still keeps its own node inventory and handles provisioning. Using
-NetBox as the inventory backend for Node Ops and writing provisioning results
-back to NetBox are [future steps](docs/netbox.md#speaking-netbox).
+In either setup, Node Ops can look up devices and VMs. The bundled stack can
+also [sync node reports, Terminal facts, and successful module applies](docs/netbox.md#automatic-sync).
+Playbook creates missing records and fills blank fields without overwriting
+manual inventory edits. NetBox does not replace Playbook's provisioning inventory.
 
 ## What's in the box
 
@@ -100,7 +97,7 @@ back to NetBox are [future steps](docs/netbox.md#speaking-netbox).
 | 🗂️ **Inventory** *(optional NetBox integration)* | Device and VM lookup in Node Ops, a status card in the Settings Activity Dock, and opt-in fill-only sync with the bundled stack. |
 | 🧩 **Configure** | Reusable node modules backed by Ansible roles. Profile-specific options show up only where they apply. |
 | 📡 **Routers** | OpenWrt SSH onboarding, key push, and an organized UCI readout: LAN, WAN, DHCP, Wi-Fi. |
-| ☸️ **Kubernetes** *(optional module)* | Cluster page, Helm workflows, and the Tailscale operator's API proxy, with live health checks. Optional Pi 5 Longhorn storage is NVMe-only and protected from destructive disk or directory writes. K3s provisioning itself is always available in Node Ops. |
+| ☸️ **Kubernetes** *(optional dashboard)* | Cluster status, cleanup, and Tailscale operator health and RBAC. Optional Pi 5 Longhorn storage is NVMe-only. K3s provisioning is available in Node Ops even with the dashboard off. |
 | 🔐 **Access** | A Tailscale policy builder for tags, grants and operator access, so the ACL file isn't hand-written. |
 
 <a id="modules"></a>
@@ -112,9 +109,9 @@ carry a cluster dashboard it will never use.
 
 | Module | Turn it on with | What it adds |
 | --- | --- | --- |
-| `kubernetes` | `compose.kubernetes.yaml` overlay, or `PLAYBOOK_MODULES=kubernetes` | `/kubernetes`: cluster status, node/pod cleanup, Helm configurations, Tailscale operator and RBAC. Needs a kubeconfig or in-cluster credentials. |
+| Kubernetes | Enable it in the setup guide. Use the `compose.kubernetes.yaml` overlay to mount a kubeconfig for Compose. | `/kubernetes`: cluster status, node/pod cleanup, Tailscale operator health and RBAC. Needs a kubeconfig or in-cluster credentials. |
 | Flash helper | [charts/flash-helper](charts/flash-helper/) (`flashHelper.enabled` in the portal chart) | A cluster-run SD/USB writer on the machine with the reader. |
-| NetBox | [`compose.netbox.yaml`](compose.netbox.yaml) for the bundled stack, or `NETBOX_URL` and `NETBOX_API_TOKEN` for an existing instance | Read-only Node Ops lookup. The bundled stack also supports opt-in inventory sync, change notifications, and LDAP/SSO sign-in. See the [NetBox guide](docs/netbox.md). |
+| NetBox | Configure the bundled overlay or an existing instance, then use the setup guide to choose lookup and, separately, inventory sync. | Read-only Node Ops lookup. The bundled stack also supports opt-in inventory sync, change notifications, and LDAP/SSO sign-in. See the [NetBox guide](docs/netbox.md). |
 
 The portal itself runs from Docker Compose (below) or, once you have a cluster,
 from the [Playbook Helm chart](charts/playbook/).
@@ -134,10 +131,17 @@ docker compose ps
 ```
 
 Open **[http://127.0.0.1:8091/](http://127.0.0.1:8091/)** on the host for
-first-time account setup and the Playbook portal. **Imager** is the landing
-page for writing media and reviewing callbacks. Port `8088` is reserved for node
-callbacks and other node-only endpoints. This starts the portal only; it does
-not configure the router or provision nodes.
+first-time account setup. In the welcome guide, choose whether to show the
+Kubernetes dashboard. After configuring [NetBox](docs/netbox.md), you can also
+enable lookup and, with the bundled stack, automatic inventory sync. Enabling
+both Kubernetes and lookup unlocks the optional [NetBox Operator status
+panel](docs/netbox.md#netbox-operator-experimental). Revisit these choices
+under **Settings > Setup guide & integrations**.
+
+**Imager** is the landing page for writing media and reviewing callbacks.
+Port `8088` is reserved for node callbacks and other node-only endpoints.
+These commands start the portal only; they do not configure the router or
+provision nodes.
 
 > **Keep management private.** Base Compose binds the portal to localhost by
 > default. Setting `CALLBACK_ADMIN_BIND=0.0.0.0` exposes it on host interfaces;
@@ -156,6 +160,11 @@ For the Linux K3s cluster connection, see
 
 Before committing deployment changes, install the
 [secret checks and follow the credential-handling guide](SECURITY.md).
+The checked-in [Ansible inventory](inventory.yml) is a topology example. Set
+real host addresses, SSH users, and any Tailscale provisioning inputs in your
+own configuration before running it; `CHANGE_ME_*` is not a host address.
+The [Pi host-variable examples](host_vars/) do not advertise subnet routes or
+exit nodes until you explicitly configure them for a host.
 
 ## Where to next
 
@@ -163,7 +172,7 @@ Before committing deployment changes, install the
 | --- | --- |
 | **Understand the purpose and intended architecture** | [SOHO rack vision](docs/soho-rack-vision.md) |
 | **Run the portal with Docker Desktop** | [Docker Compose setup](callback_site/README.md#docker-compose) |
-| **Connect the local Kubernetes cluster** | [Linux K3s](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard) · [Docker Desktop Kubernetes and Helm](callback_site/README.md#docker-desktop-kubernetes-and-helm) |
+| **Connect the local Kubernetes cluster** | [Linux K3s](callback_site/README.md#linux-k3s-and-the-kubernetes-dashboard) · [Docker Desktop Kubernetes](callback_site/README.md#docker-desktop-kubernetes) |
 | **Track which rack each node is in** | [Racks](docs/racks.md) |
 | **Use a dedicated network toolkit device** | [Network Toolkit setup](callback_site/README.md#network-toolkit-pi-3b) |
 | **Provision NVMe-backed Longhorn storage** | [Longhorn notes](callback_site/README.md#longhorn-notes) |
@@ -183,7 +192,7 @@ Before committing deployment changes, install the
 | [roles/](roles/) | Ansible provisioning: one `rack_node` role for every Pi board and x86_64 host, the generic x86_64 baseline, OpenWrt and the network toolkit. |
 | [inventory.yml](inventory.yml) · [site.yml](site.yml) | Device inventory and the main provisioning playbook. |
 | [compose.yaml](compose.yaml) · [compose.kubernetes.yaml](compose.kubernetes.yaml) | Portal runtime, plus the optional Kubernetes module and its kubeconfig mount. |
-| [charts/](charts/) | Helm charts: the portal itself, the flash helper, and the optional bundled Headlamp web UI. |
+| [charts/](charts/) | Infrastructure packaging for installing Playbook itself and its flash helper from outside the portal. |
 
 ---
 

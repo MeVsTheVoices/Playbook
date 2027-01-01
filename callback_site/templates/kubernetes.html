@@ -24,7 +24,7 @@
               <span class="kube-badge"><strong id="kube-runtime-service">waiting</strong> runtime</span>
               <span class="kube-badge">Observed <strong id="kube-observed-at">--</strong></span>
             </div>
-            <p class="note">Live snapshot of the connected cluster: every server and worker, its pods, jobs and storage. Ship it, scale it, sail it ⛵</p>
+            <p class="note">Inspect nodes, workloads and storage in the connected cluster. Install applications through your separate deployment workflow.</p>
             <div class="kube-hero-badges">
               <span class="kube-badge">🧠 Nodes <strong id="kube-nodes-total-hero">0</strong></span>
               <span class="kube-badge">🟢 Ready <strong id="kube-nodes-ready-hero">0</strong></span>
@@ -65,7 +65,7 @@
 
         <section class="panel kube-section" id="tailnet-api">
           <h2>Kubernetes API over Tailscale 🛰️</h2>
-          <p class="kube-subtle">Installs the Tailscale Kubernetes operator with its in-process API server proxy. kubectl then reaches the cluster at <code>https://&lt;hostname&gt;.&lt;tailnet&gt;</code> from any tailnet device, without exposing port 6443. In auth mode the proxy acts as your Tailscale identity, so Kubernetes RBAC decides what you can do.</p>
+          <p class="kube-subtle">Checks the Tailscale operator and its API server proxy. In auth mode the proxy uses your Tailscale identity, so Kubernetes RBAC decides what you can do without exposing port 6443.</p>
           <dl class="tailnet-api-status" id="tailnet-api-status"><dt>Status</dt><dd>Checking...</dd></dl>
           <details class="tailnet-api-panel" id="tailnet-api-live" name="tailnet-api-panels">
             <summary>📡 Live checks <small class="kube-subtle" id="tailnet-api-checked"></small></summary>
@@ -77,7 +77,7 @@
             </div>
           </details>
           <details class="tailnet-api-panel" id="tailnet-api-setup" name="tailnet-api-panels">
-            <summary id="tailnet-api-setup-title">Install operator</summary>
+            <summary>Operator setup</summary>
             <details class="tailnet-api-prereqs">
               <summary>📝 Before the first install</summary>
               <ol>
@@ -87,27 +87,34 @@
                 <li>Create an <a href="https://login.tailscale.com/admin/settings/trust-credentials" target="_blank" rel="noopener noreferrer">OAuth client</a> with <em>Devices Core</em>, <em>Auth Keys</em> and <em>Services</em> write scopes, tagged <code>tag:k8s-operator</code>.</li>
               </ol>
             </details>
-            <form id="tailnet-api-form" class="helm-fields tailnet-api-form" autocomplete="off">
-              <label>Proxy hostname <input id="tailnet-api-hostname" value="tailscale-operator" maxlength="63" required title="One operator per cluster. With several clusters on one tailnet, give each operator its own hostname, e.g. rack-operator and lab-operator."></label>
-              <label>Proxy mode
-                <select id="tailnet-api-mode">
-                  <option value="auth" selected>auth: Tailscale identity + RBAC</option>
-                  <option value="noauth">noauth: connectivity only</option>
-                </select>
-              </label>
-              <label>OAuth client ID <input id="tailnet-api-client-id" placeholder="blank keeps the installed one" spellcheck="false"></label>
-              <label>OAuth client secret <input id="tailnet-api-client-secret" type="password" placeholder="tskey-client-… (not saved)" autocomplete="new-password"></label>
-              <label class="tailnet-api-check"><input id="tailnet-api-readers" type="checkbox"> <span>👀 Bind <code>tailnet-readers</code> to the read-only <code>view</code> role</span></label>
-            </form>
-            <div class="kube-actions">
-              <button type="button" class="kube-btn" id="tailnet-api-install">Install / upgrade operator</button>
-            </div>
+            <p class="kube-subtle">Install or upgrade outside Playbook using the <a href="https://tailscale.com/kb/1236/kubernetes-operator">Tailscale operator guide</a>. These checks expect the standard <code>tailscale/operator</code> deployment. Use the RBAC panel below to grant a tailnet group access.</p>
           </details>
           <div class="tailnet-api-footer">
             <button type="button" class="kube-btn" id="tailnet-api-refresh">🔄 Refresh</button>
             <div class="status" id="tailnet-api-message" role="status" aria-live="polite"></div>
           </div>
         </section>
+
+        {% if netbox_operator_enabled %}
+        <section class="panel kube-section" id="netbox-operator">
+          <h2>NetBox Operator</h2>
+          <p class="kube-subtle">Last status reported to Kubernetes, not a live NetBox check. Each claim and its resulting prefix, address or range are separate rows.</p>
+          <p role="status">{{ netbox_operator_status.summary if netbox_operator_status else "Run a check to see the controller and its declared resources." }}</p>
+          {% if netbox_operator_status and netbox_operator_status.resources %}
+          <div style="max-height: 18rem; overflow: auto;">
+            <table class="kube-table">
+              <thead><tr><th>Kind</th><th>Resource</th><th>Requested or assigned value</th><th>NetBox ID</th><th>Tenant</th><th>State</th></tr></thead>
+              <tbody>
+                {% for item in netbox_operator_status.resources %}
+                <tr><td>{{ item.kind }}</td><td><code>{{ item.name }}</code></td><td><code>{{ item.value }}</code></td><td>{{ item.id or "-" }}</td><td>{{ item.tenant }}</td><td>{{ "Ready" if item.ready else item.message }}</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% endif %}
+          <a class="kube-btn" href="{{ url_for('kubernetes.kubernetes_page', netbox_operator='status', _anchor='netbox-operator') }}">Check operator status</a>
+        </section>
+        {% endif %}
 
         <section class="panel kube-section" id="rbac-bindings">
           <h2>Tailnet RBAC bindings 🪪</h2>
@@ -118,7 +125,7 @@
               <tbody id="rbac-rows"><tr><td colspan="4">Loading bindings...</td></tr></tbody>
             </table>
           </div>
-          <form id="rbac-form" class="helm-fields" autocomplete="off">
+          <form id="rbac-form" class="kube-fields" autocomplete="off">
             <label>Binding name <input id="rbac-name" maxlength="253" placeholder="tailscale-homelab-controller-admin" spellcheck="false" required></label>
             <label>ClusterRole
               <select id="rbac-role">
@@ -140,84 +147,6 @@
           <div class="status" id="rbac-message" role="status" aria-live="polite"></div>
         </section>
 
-        <section class="panel kube-section" id="helm-workspace">
-          <h2>Helm configurations ⎈</h2>
-          <p class="kube-subtle">Choose an included chart or import a public GitHub chart. Save, preview, and explicitly deploy it to the configured cluster. Only import charts you trust.</p>
-          <form id="helm-form">
-            <div class="helm-fields">
-              <label>Configuration
-                <select id="helm-selection"><option value="">New configuration</option></select>
-              </label>
-            </div>
-            <details id="helm-panel" class="tailnet-api-panel">
-              <summary>Configure Helm chart</summary>
-              <p class="kube-subtle">Select a bundled chart above and choose Import defaults, or enter a GitHub repository below.</p>
-              <div id="helm-repository-fields">
-                <div class="helm-fields">
-                  <label>GitHub repository
-                    <input id="helm-repository" type="url" placeholder="https://github.com/owner/repository">
-                  </label>
-                  <label>Chart path (only needed if there are several)
-                    <input id="helm-chart-path" placeholder="charts/hello-world">
-                  </label>
-                </div>
-              </div>
-            <div class="kube-actions">
-              <button type="button" class="kube-btn" id="helm-import">Import defaults</button>
-              <button type="button" class="kube-btn" id="helm-new">New configuration</button>
-            </div>
-            <div id="helm-editor" hidden>
-              <p class="kube-subtle" id="helm-source"></p>
-              <details class="tailnet-api-panel" open>
-                <summary>Chart setup guide</summary>
-                <p class="kube-subtle">Guide text comes from the chart and is displayed as plain text; review third-party instructions before following them.</p>
-                <textarea id="helm-guide" rows="12" readonly aria-label="Chart setup guide"></textarea>
-              </details>
-              <div class="helm-fields">
-                <label>Name <input id="helm-name" maxlength="60" required></label>
-                <label>Release <input id="helm-release" maxlength="53" required></label>
-                <label>Namespace <input id="helm-namespace" maxlength="63" required></label>
-              </div>
-              <label>Values YAML (imported chart defaults)
-                <textarea id="helm-values" rows="14" spellcheck="false"></textarea>
-              </label>
-              <details class="tailnet-api-panel">
-                <summary>Tailscale workload exposure</summary>
-                <p class="kube-subtle" id="helm-tailscale-status">Checking operator...</p>
-                <p class="kube-subtle">Optional. Select a Service rendered by this chart. Save and preview with exposure Off to find its Service names. HTTPS requires tailnet certificates; access is controlled by tailnet policy, not Kubernetes API RBAC. Alloy still needs its own collection and destination configuration; n8n may need its public URL and webhook settings.</p>
-                <div class="helm-fields">
-                  <label>Exposure
-                    <select id="helm-ts-mode">
-                      <option value="off">Off</option>
-                      <option value="https">HTTPS ingress</option>
-                      <option value="service">Service (TCP/UDP)</option>
-                    </select>
-                  </label>
-                  <label>Rendered Service name <input id="helm-ts-service" placeholder="release-service"></label>
-                  <label>Tailscale hostname <input id="helm-ts-hostname" placeholder="my-app"></label>
-                  <label>Service TCP port (HTTPS) <input id="helm-ts-port" type="number" min="1" max="65535" placeholder="80"></label>
-                  <label>Existing ProxyClass (standalone) <input id="helm-ts-proxy-class"></label>
-                  <label>Existing ingress ProxyGroup <input id="helm-ts-proxy-group"></label>
-                  <label>Standalone tags (comma-separated) <input id="helm-ts-tags" placeholder="tag:k8s"></label>
-                </div>
-                <p class="kube-subtle">ProxyGroups must already exist and have ingress permissions; configure their tags and ProxyClass on the group. Service exposure with a ProxyGroup changes the Service to a Tailscale LoadBalancer. Custom standalone tags must be owned by the operator tag.</p>
-              </details>
-              <div class="kube-actions">
-                <button type="button" class="kube-btn" id="helm-save">Save configuration</button>
-                <button type="button" class="kube-btn" id="helm-refresh-source">Refresh chart source</button>
-                <button type="button" class="kube-btn" id="helm-preview">Preview manifests</button>
-                <button type="button" class="kube-btn" id="helm-release-status">Check release</button>
-                <button type="button" class="kube-btn" id="helm-deploy">Deploy / upgrade</button>
-              </div>
-              <p class="kube-subtle" id="helm-submission"></p>
-              <p class="kube-subtle" id="helm-release-status-text"></p>
-              <details><summary>Rendered manifests</summary><pre class="kube-raw" id="helm-manifest" data-format="yaml">Preview before deploying.</pre></details>
-            </div>
-            </details>
-            <div class="status" id="helm-status" role="status" aria-live="polite"></div>
-          </form>
-        </section>
-
         <section class="panel kube-section">
           <h2>Cluster Snapshot 📸</h2>
           <div class="kube-grid">
@@ -235,7 +164,7 @@
           </div>
           <details>
             <summary>External slow storage (NFS CSI)</summary>
-            <p class="kube-subtle">Use a NAS outside the cluster, preferably on Tailscale, for bulk data. In the Tailscale policy planner opt in to the external storage tag; then configure the NAS export and install the NFS CSI driver using the Helm example above. The tag is an access identity, not automatic NAS discovery. Configure a separate non-default StorageClass and opt in with a PVC; existing Longhorn volumes are unchanged.</p>
+            <p class="kube-subtle">Use a NAS outside the cluster for bulk data. Opt in to the external storage tag in the Tailscale policy planner if using Tailscale, configure the NAS export, and install the NFS CSI driver separately. Use a separate non-default StorageClass and opt in with a PVC; existing Longhorn volumes are unchanged.</p>
             <p class="kube-subtle">See <a href="https://github.com/MeVsTheVoices/Playbook/blob/main/docs/external-storage.md" target="_blank" rel="noopener noreferrer">external storage setup and safety guide</a>. Test node-to-NAS routing, permissions and a restore before relying on it.</p>
           </details>
           <details>
@@ -373,7 +302,6 @@
     </main>
 
     <script src="{{ url_for('static', filename='kubernetes.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='helm.js') }}" defer></script>
     <script src="{{ url_for('static', filename='tailnet_api.js') }}" defer></script>
     <script src="{{ url_for('static', filename='kubernetes_rbac.js') }}" defer></script>
   </body>

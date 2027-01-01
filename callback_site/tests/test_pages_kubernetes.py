@@ -299,7 +299,7 @@ try {
         match = re.search(r'<pre id="matrix-result">(.*?)</pre>', result.stdout, re.DOTALL)
         self.assertIsNotNone(match, result.stdout)
         snapshots = json.loads(html_lib.unescape(match.group(1)))
-        general = {"identity", "network", "packages", "nfs", "misc", "hardening", "access", "tailscale", "telemetry"}
+        general = {"identity", "network", "packages", "desktop", "nfs", "misc", "hardening", "access", "tailscale", "telemetry"}
         toolkit = {"toolkit", "toolkit-tools", "identity", "access", "tailscale", "telemetry", "nfs"}
         for snapshot in snapshots:
             with self.subTest(profile=snapshot["profile"], distribution=snapshot["distribution"]):
@@ -321,7 +321,7 @@ try {
                     self.assertIn("username", snapshot["enabled"])
                     self.assertIn("tailscale_auth_key", snapshot["enabled"])
                     self.assertIn("enable_unattended_upgrades", snapshot["enabled"])
-                    for key in ("wifi_ssid", "packages", "k3s_config", "install_telegraf",
+                    for key in ("wifi_ssid", "packages", "desktop_environment", "k3s_config", "install_telegraf",
                                 "tailscale_advertise_routes", "disable_ssh_password_auth", "ssh_port"):
                         self.assertNotIn(key, snapshot["enabled"])
                         self.assertNotIn(key, snapshot["options"])

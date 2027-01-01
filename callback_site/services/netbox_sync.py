@@ -26,6 +26,7 @@ from types import ModuleType
 from typing import Any, Dict, Optional
 
 from package_options import package_names
+from services import integrations
 from services.storage import BASE_DIR, _atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,16 @@ def sync_dir() -> Optional[Path]:
 
 def owner() -> str:
     return os.environ.get("NETBOX_SYNC_OWNER", "").strip()
+
+
+def enabled() -> bool:
+    if not integrations.available()["netbox_sync"]:
+        return False
+    try:
+        return integrations.current()["netbox_sync"]
+    except (OSError, ValueError):
+        logger.exception("NetBox sync paused: could not read integration choices")
+        return False
 
 
 def interval() -> float:
@@ -262,7 +273,7 @@ def tailnet_dns_names(node: Dict[str, Any]) -> Dict[str, str]:
 def publish() -> bool:
     """Write the snapshot when it changed; returns True if a new version was written."""
     directory = sync_dir()
-    if directory is None:
+    if directory is None or not enabled():
         return False
     nodes = build_snapshot()
     text = json.dumps(nodes, indent=1, sort_keys=True) + "\n"
@@ -270,7 +281,7 @@ def publish() -> bool:
     now = datetime.now(timezone.utc).isoformat()
     try:
         unchanged = target.read_text(encoding="utf-8") == text
-    except OSError:
+    except FileNotFoundError:
         unchanged = False
     if not unchanged:
         _atomic_write_text(target, text, mode=0o644)
@@ -285,12 +296,12 @@ def publish() -> bool:
 def status() -> Dict[str, Any]:
     with _STATE_LOCK:
         state = dict(_STATE)
-    return {"enabled": sync_dir() is not None, "owner": owner(), **state}
+    return {"enabled": enabled(), "owner": owner(), **state}
 
 
 def request() -> bool:
     """Ask for a publish soon; returns whether automatic sync is on."""
-    if sync_dir() is None:
+    if not enabled():
         return False
     _WAKE.set()
     return True
@@ -321,5 +332,5 @@ def start() -> bool:
     directory.mkdir(parents=True, exist_ok=True)
     _THREAD = threading.Thread(target=_loop, name="netbox-sync", daemon=True)
     _THREAD.start()
-    logger.info("NetBox sync: publishing to %s every %ds (owner %s)", directory, interval(), owner() or "not set")
+    logger.info("NetBox sync: watching for enabled inventory publishing every %ds", interval())
     return True

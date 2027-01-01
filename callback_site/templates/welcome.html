@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% if first_run %}Welcome to Playbook{% else %}Playbook setup guide{% endif %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='settings.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='common.css') }}">
+  </head>
+  <body>
+    {% include "_sidebar.html" %}
+    <main class="content">
+      <div class="wrap">
+        <section class="panel">
+          <h1>{% if first_run %}Welcome to Playbook{% else %}Setup guide{% endif %}</h1>
+          <p>Start in <a href="/">Imager</a> to prepare a Pi or installer drive, or add an existing Linux host in <a href="/nodes">Node Ops</a>. You can use either workflow without Kubernetes or NetBox.</p>
+        </section>
+        <form class="panel" method="post" action="{{ url_for('pages.welcome') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if first_run %}<input type="hidden" name="first_run" value="1">{% endif %}
+          <h2>Optional integrations</h2>
+          <p class="note">These settings control the portal. They do not install services, provision nodes, or store credentials.</p>
+          {% if error %}<p role="alert" class="status">{{ error }}</p>{% endif %}
+          <fieldset>
+            <legend>Kubernetes</legend>
+            <label class="checkbox-row"><input type="checkbox" name="kubernetes" {% if choices.kubernetes %}checked{% endif %}> Show the Kubernetes dashboard</label>
+            <p class="note">Inspect a connected cluster, manage stale resources, and view Tailscale operator status. <a href="https://github.com/MeVsTheVoices/Playbook/blob/main/callback_site/README.md#optional-modules">Configure cluster credentials separately</a>. K3s node provisioning remains available either way.</p>
+          </fieldset>
+          <fieldset>
+            <legend>NetBox inventory</legend>
+            <label class="checkbox-row"><input type="checkbox" name="netbox" {% if choices.netbox and supported.netbox %}checked{% endif %} {% if not supported.netbox %}disabled{% endif %}> Look up inventory in NetBox</label>
+            <p class="note">Shows matching devices and VMs in Node Ops. <a href="https://github.com/MeVsTheVoices/Playbook/blob/main/docs/netbox.md">Set up the bundled NetBox overlay or connect an existing instance</a> with a read-only token.</p>
+            <label class="checkbox-row"><input type="checkbox" name="netbox_sync" {% if choices.netbox and choices.netbox_sync and supported.netbox_sync %}checked{% endif %} {% if not (supported.netbox and supported.netbox_sync) %}disabled{% endif %}> Automatically send Playbook inventory to NetBox</label>
+            <p class="note">Requires lookup enabled above and the bundled importer with <code>NETBOX_SYNC_OWNER</code>. Sync creates missing inventory and fills blanks. It also reconciles Playbook-managed planned devices and updates Playbook's own applied-configuration context.</p>
+            <label class="checkbox-row"><input type="checkbox" name="netbox_operator" {% if choices.netbox_operator and supported.netbox %}checked{% endif %} {% if not supported.netbox %}disabled{% endif %}> Show the NetBox Operator in Kubernetes (experimental)</label>
+            <p class="note">Requires Kubernetes and NetBox lookup. The <a href="https://github.com/netbox-community/netbox-operator">NetBox Operator</a> reserves prefixes and addresses declared as Kubernetes resources, separate from inventory sync. Install it with <code>scripts/netbox.sh operator-bootstrap --owner USER</code> and the files in <code>deployments/netbox-operator/</code> (<a href="https://github.com/MeVsTheVoices/Playbook/blob/main/docs/netbox.md#netbox-operator-experimental">guide</a>); this switch adds its status panel but does not start or stop it.</p>
+            {% if sync.enabled %}
+            <p class="note">Import identity: <strong>{{ sync.owner }}</strong>.
+              {% if sync.error %}Snapshot publishing failed: {{ sync.error }}
+              {% elif sync.published_at %}Last snapshot: {{ sync.published_at }}.
+              {% else %}No snapshot has been published yet.{% endif %}
+              See the <code>netbox-sync</code> service logs for import results.</p>
+            {% endif %}
+          </fieldset>
+          <div class="button-row">
+            {% if first_run %}<button class="primary" type="submit" name="finish" value="1">Save and open Imager</button>
+            {% else %}<button class="primary" type="submit">Save integration choices</button>{% endif %}
+          </div>
+        </form>
+      </div>
+    </main>
+    <script src="{{ url_for('static', filename='welcome.js') }}" defer></script>
+  </body>
+</html>

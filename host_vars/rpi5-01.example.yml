@@ -1,0 +1,5 @@
+---
+# Optional primary network egress. Copy to the real host name and set your subnet.
+rack_node_tailscale_advertise_exit_node: true
+rack_node_tailscale_advertise_routes:
+  - 192.0.2.0/24

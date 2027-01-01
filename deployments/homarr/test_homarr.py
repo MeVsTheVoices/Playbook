@@ -9,6 +9,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
+import yaml
+
 import integrate_servarr as setup
 
 
@@ -210,16 +212,10 @@ class RenderTest(unittest.TestCase):
             ["kubectl", "kustomize", str(DIRECTORY), "--enable-helm"],
             check=True, capture_output=True, text=True,
         ).stdout
-        output = subprocess.run(
-            ["kubectl", "create", "--dry-run=client", "--validate=false", "-f", "-", "-o", "json"],
-            input=manifest, check=True, capture_output=True, text=True,
-        ).stdout
-        decoder = json.JSONDecoder()
-        resources = {}
-        while output.strip():
-            resource, end = decoder.raw_decode(output.lstrip())
-            output = output.lstrip()[end:]
-            resources[resource["kind"], resource["metadata"]["name"]] = resource
+        resources = {
+            (resource["kind"], resource["metadata"]["name"]): resource
+            for resource in yaml.safe_load_all(manifest) if resource
+        }
         for (kind, _), resource in resources.items():
             if kind != "Namespace":
                 self.assertEqual(resource["metadata"].get("namespace"), "homarr")

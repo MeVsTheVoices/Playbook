@@ -6,6 +6,7 @@ set -uo pipefail
 SNAPSHOT=${NETBOX_SYNC_FILE:-/sync/nodes.json}
 POLL=${NETBOX_SYNC_POLL:-30}
 RETRY=${NETBOX_SYNC_RETRY:-900}
+CHOICES=${NETBOX_SYNC_CHOICES:-/integrations/choices.json}
 MANAGE=(/opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell)
 
 log() { echo "$(date -u +%FT%TZ) $*"; }
@@ -20,7 +21,7 @@ failed=""
 retry_at=0
 log "Watching $SNAPSHOT; importing as $NETBOX_SYNC_OWNER${NETBOX_SYNC_DRY_RUN:+ (dry run)}."
 while true; do
-  if [[ -s "$SNAPSHOT" ]]; then
+  if [[ -s "$SNAPSHOT" ]] && /opt/netbox/venv/bin/python /opt/playbook/sync_enabled.py "$CHOICES"; then
     hash=$(sha256sum "$SNAPSHOT" | cut -d' ' -f1)
     now=$(date +%s)
     if [[ "$hash" != "$imported" && ( "$hash" != "$failed" || $now -ge $retry_at ) ]]; then

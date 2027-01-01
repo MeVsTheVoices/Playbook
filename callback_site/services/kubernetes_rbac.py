@@ -14,8 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
-from services import helm
-from services.tailscale_operator import _kubectl
+from services.kubernetes import _kubectl_client, _kubectl_command
 
 API_GROUP = "rbac.authorization.k8s.io"
 MANAGED_LABEL = "app.kubernetes.io/managed-by"
@@ -86,7 +85,7 @@ def _row(item: Dict[str, Any]) -> Dict[str, Any]:
 
 def _get(connection: List[str], name: str) -> Dict[str, Any] | None:
     try:
-        data = json.loads(helm._command([*_kubectl(), *connection, "get", "clusterrolebinding", name, "--ignore-not-found", "-o", "json"], timeout=30) or "{}")
+        data = json.loads(_kubectl_command(connection, ["get", "clusterrolebinding", name, "--ignore-not-found", "-o", "json"]) or "{}")
     except json.JSONDecodeError as exc:
         raise RuntimeError("kubectl returned non-JSON output") from exc
     return data if isinstance(data, dict) and data else None
@@ -98,10 +97,9 @@ def _is_managed(item: Dict[str, Any]) -> bool:
 
 
 def list_bindings() -> Dict[str, Any]:
-    connection = helm._helm_connection()
-    output = helm._command(
-        [*_kubectl(), *connection, "get", "clusterrolebindings", "-l", f"{MANAGED_LABEL}={MANAGED_VALUE}", "-o", "json"],
-        timeout=30,
+    connection = _kubectl_client()
+    output = _kubectl_command(
+        connection, ["get", "clusterrolebindings", "-l", f"{MANAGED_LABEL}={MANAGED_VALUE}", "-o", "json"],
     )
     try:
         items = json.loads(output or "{}").get("items") or []
@@ -118,26 +116,26 @@ def save_binding(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     if role not in ALLOWED_ROLES:
         raise ValueError(f"Role must be one of: {', '.join(ALLOWED_ROLES)}.")
     subjects = _validated_subjects(payload.get("subjects"))
-    connection = helm._helm_connection()
+    connection = _kubectl_client()
     existing = _get(connection, name)
     if existing and not _is_managed(existing):
         raise PermissionError(f"ClusterRoleBinding {name} exists but is not managed by Playbook; it was left unchanged.")
     if existing and (existing.get("roleRef") or {}).get("name") != role:
-        helm._command([*_kubectl(), *connection, "delete", "clusterrolebinding", name], timeout=60)
+        _kubectl_command(connection, ["delete", "clusterrolebinding", name], timeout=60)
     manifest = _manifest(name, role, subjects)
     with tempfile.TemporaryDirectory(prefix="playbook-rbac-") as directory:
         path = Path(directory) / "binding.json"
         path.write_text(json.dumps(manifest), encoding="utf-8")
-        helm._command([*_kubectl(), *connection, "apply", "-f", str(path)], timeout=60)
+        _kubectl_command(connection, ["apply", "-f", str(path)], timeout=60)
     return {"binding": _row(manifest), "created": existing is None}
 
 
 def delete_binding(name: str) -> None:
     name = _validated_name(name)
-    connection = helm._helm_connection()
+    connection = _kubectl_client()
     existing = _get(connection, name)
     if existing is None:
         raise KeyError(f"ClusterRoleBinding {name} not found.")
     if not _is_managed(existing):
         raise PermissionError(f"ClusterRoleBinding {name} is not managed by Playbook; it was left unchanged.")
-    helm._command([*_kubectl(), *connection, "delete", "clusterrolebinding", name], timeout=60)
+    _kubectl_command(connection, ["delete", "clusterrolebinding", name], timeout=60)

@@ -57,7 +57,7 @@ document.querySelectorAll("details").forEach(d => { d.open = true; });
 document.querySelectorAll("[hidden]").forEach(el => { el.hidden = false; });
 document.querySelectorAll(".tab-panel, [role=tabpanel]").forEach(el => { el.style.display = "block"; });
 const rows = [...document.querySelectorAll(
-  ".form-grid > .checkbox-row, .form-grid > :has(> .checkbox-row), .helm-fields > .tailnet-api-check")]
+  ".form-grid > .checkbox-row, .form-grid > :has(> .checkbox-row)")]
   .filter(row => row.getClientRects().length);
 check(rows.length > 0, "page has checkbox rows in a grid");
 // Wide enough for several columns, so a checkbox left in one cell would show.
@@ -66,9 +66,7 @@ for (const row of rows) {
   check(Math.abs(row.offsetWidth - row.parentElement.clientWidth) <= 2, "checkbox row spans its grid: " + (row.querySelector("input") || {}).id);
 }
 """
-        for path in ("/", "/kubernetes"):
-            with self.subTest(path=path):
-                self.browser_probe(path, [], "", probe)
+        self.browser_probe("/", [], "", probe)
 
     def test_every_page_uses_shared_styles_and_navigation(self) -> None:
         for path in PAGES:
@@ -201,8 +199,6 @@ function measure(frame) {
       taskCardBackground: taskCards ? style(taskCards.firstElementChild).backgroundColor : null,
       taskCardInk: taskCards ? style(taskCards.firstElementChild).color : null,
       taskCardLayout: taskCards ? style(taskCards.firstElementChild).display : null,
-      helmSelectionHeight: doc.querySelector("#helm-selection")?.getBoundingClientRect().height ?? null,
-      helmSelectionArrow: doc.querySelector("#helm-selection") ? style(doc.querySelector("#helm-selection")).backgroundImage : null,
       cloudGridColumns: doc.querySelector("#cloud-init-optional-settings > .form-grid")
         ? style(doc.querySelector("#cloud-init-optional-settings > .form-grid")).gridTemplateColumns.split(" ").length : null,
       cloudFieldsFit: doc.querySelector("#cloud-init-optional-settings")
@@ -320,9 +316,6 @@ function measure(frame) {
                     self.assertEqual(snapshot["taskCardLayout"], "grid")
                     self.assertEqual(snapshot["taskCardBackground"], "rgb(234, 250, 243)")
                     self.assertEqual(snapshot["taskCardInk"], "rgb(22, 32, 45)")
-                if snapshot["path"] == "/kubernetes":
-                    self.assertGreaterEqual(snapshot["helmSelectionHeight"], 42)
-                    self.assertNotEqual(snapshot["helmSelectionArrow"], "none")
         for width in (360, 390, 768, 1024, 1440):
             headings = {snapshot["heading"] for snapshot in snapshots if snapshot["viewport"] == width}
             self.assertEqual(len(headings), 1, (width, headings))

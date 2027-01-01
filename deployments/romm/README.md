@@ -7,11 +7,6 @@ resources; this does **not** create a Helm release. Do not mix deployment
 methods without planning ownership and backing up data. Review release notes and the
 upstream chart before upgrading: RomM 5.3+ requires a configured library layout.
 
-On 2026-11-29, RomM, MariaDB and Valkey reached readiness on the inspected
-cluster. HTTPS through the Tailscale operator and administrator login worked;
-all six Longhorn claims bound. The library was empty; scans, game transfers,
-WebSockets and tailnet authorization from other devices were not tested.
-
 The overlay creates one RomM, MariaDB and Valkey instance in `romm`, with
 ClusterIP services and a Tailscale operator ingress. It assumes the existing
 `tailscale` IngressClass, operator namespace and proxy labels. The requested
@@ -45,11 +40,12 @@ background-task state; its snapshot configuration can lose recent tasks.
 These single instances are not highly available. Chart-provided CPU and memory
 requests and limits require node headroom; check scheduling and disk capacity.
 RomM runs as UID/GID 1000 with fsGroup 1000; MariaDB runs as UID/GID 999
-with fsGroup 999. Confirm the storage driver honors fsGroup. MariaDB is
-scheduled on arm64 nodes: on the inspected NUC's 7.0.0-44 kernel, its `gosu`
-and bootstrap processes hung. This is a cluster-specific constraint; recheck
-node compatibility before changing it. The app waits for ready DB and Valkey
-service endpoints before startup; check logs if it does not recover.
+with fsGroup 999. Confirm the storage driver honors fsGroup. The MariaDB
+example is restricted to arm64 nodes. If targeting another architecture,
+verify the image and database startup on the target nodes before adjusting
+the selector in [kustomization.yaml](kustomization.yaml). The app waits for
+ready DB and Valkey service endpoints before startup; check logs if it does
+not recover.
 
 ## Render and prepare
 
@@ -135,9 +131,8 @@ kubectl apply -f deployments/romm/rendered.yaml
 kubectl get pvc,pods,ingress -n romm
 ```
 
-Confirm the assigned HTTPS hostname, access and setup from an authorized
-tailnet device, denial from an unauthorized device and unrelated cluster pod,
-and upload/download and scan behavior. Large transfers and WebSockets have not
-been verified through this proxy. The TCP readiness probe only checks that the
-port is listening. Inspect logs and actual functionality as well. If the
-operator labels differ, adjust the policy before expecting access.
+Confirm the assigned HTTPS hostname, access from an authorized tailnet
+device, and denial from an unauthorized device and unrelated cluster pod.
+Test scans, transfers and WebSockets separately: the TCP readiness probe
+only checks that the port is listening. If the operator labels differ,
+adjust the policy before expecting access.

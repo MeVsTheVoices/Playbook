@@ -33,6 +33,15 @@ def _ansible_run_recording_inventory(seen: dict):
     return fake_run
 
 class NodeProvisioningTests(BaseCallbackSiteTest):
+    def _add_provisioning_fixture_node(self) -> str:
+        name = "provision-test-pi"
+        response = self.client.post("/api/nodes/manual-nodes", json={
+            "name": name, "group": "rpi5_active", "certificate": "test-cert",
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.addCleanup(self.client.delete, f"/api/nodes/manual-nodes/{name}")
+        return name
+
     def test_tailscale_settings_can_run_without_saved_auth_credentials(self) -> None:
         state = {"node_inputs": {"node": {"tailscale": {"hostname": "rack-node"}}}}
         self.assertEqual(services.node_state._missing_required_inputs("node", ["tailscale"], state), [])
@@ -332,7 +341,7 @@ check(!("action" in collectModuleInputs()), "reboot action cannot be saved as mo
         self.assertIn("Longhorn data lives only on NVMe", text)
         self.assertIn("default replica count at 2", text)
         self.assertIn("On Pi workers this module only prepares the node", text)
-        self.assertIn("install the chart separately using a Helm configuration", text)
+        self.assertIn("install Longhorn through your cluster deployment tooling", text)
 
     def test_longhorn_install_guidance_is_visible_when_configuring_a_worker(self) -> None:
         from domain_defaults import NODE_PROVISION_PROFILES
@@ -347,7 +356,7 @@ selectedModuleId = "longhorn";
 renderModuleSection();
 const detail = document.getElementById("module-detail").textContent;
 check(detail.includes("On Pi workers this module only prepares the node"), "worker limitation is visible");
-check(detail.includes("install the chart separately using a Helm configuration"), "separate installation is visible");
+check(detail.includes("install Longhorn through your cluster deployment tooling"), "separate installation is visible");
 """.replace("PROFILE", json.dumps(profile)))
 
     def test_live_read_marks_unselected_module_present_without_rebuilding_form(self) -> None:
@@ -377,13 +386,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
 """)
 
     def test_settings_reset_node_ops(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        nodes = summary.get_json().get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for settings reset test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
 
         set_profiles = self.client.post(
             "/api/nodes/node-configs",
@@ -444,16 +447,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertFalse(any(k.get("key_name") == "reset-me-key" for k in after_keys))
 
     def test_node_profile_assignment_and_check(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        summary_payload = summary.get_json()
-        self.assertTrue(summary_payload["ok"])
-
-        nodes = summary_payload.get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for node provisioning test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
 
         set_profiles = self.client.post(
             "/api/nodes/node-configs",
@@ -575,12 +569,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         )
 
     def test_node_module_input_saves_merge_and_redact_secrets(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        nodes = summary.get_json().get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes for module input merge test")
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
 
         set_profiles = self.client.post(
             "/api/nodes/node-configs",
@@ -624,14 +613,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertNotIn("test-k3s-token-secret", json.dumps(summary_response.get_json()))
 
     def test_node_provision_check_mode_uses_background_job_when_ansible_enabled(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        payload = summary.get_json()
-        nodes = payload.get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for async provision job test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
         with patch("services.provision_jobs.threading.Thread") as thread:
             response = self.client.post(
                 "/api/nodes/provision",
@@ -650,14 +632,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertIn(job["status"], {"queued", "running", "completed", "failed"})
 
     def test_node_provision_apply_mode_persists_plan_only_results(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        payload = summary.get_json()
-        nodes = payload.get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for apply-mode provisioning test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
 
         set_profiles = self.client.post(
             "/api/nodes/node-configs",
@@ -682,13 +657,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertTrue(all(item["status"] == "planned" for item in node_results.values()))
 
     def test_node_provision_supports_profile_filter_for_single_module(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        nodes = summary.get_json().get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for module filter test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
         set_profiles = self.client.post(
             "/api/nodes/node-configs",
             json={"node": node_name, "profile_ids": ["baseline", "tailscale"]},
@@ -788,7 +757,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         inventory_text = seen["text"]
         self.assertIn("192.0.2.10", inventory_text)
         self.assertIn("he-test-node-1-aug-7", inventory_text)
-        self.assertIn("ansible_user: jdizzle", inventory_text)
+        self.assertIn("ansible_user: ops", inventory_text)
         self.assertIn("ansible_ssh_private_key_file", inventory_text)
         self.assertIn("rack-bootstrap-ed25519", inventory_text)
         self.assertIn("PreferredAuthentications=publickey", inventory_text)
@@ -926,14 +895,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         run_mock.assert_not_called()
 
     def test_node_inputs_ignore_unselected_profiles(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        payload = summary.get_json()
-        nodes = payload.get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for profile input scope test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
 
         set_profiles = self.client.post(
             "/api/nodes/node-configs",
@@ -969,14 +931,7 @@ check(chip("docker").textContent === "active", "a saved selection still reads ac
         self.assertNotIn("telegraf", node_inputs)
 
     def test_node_provision_check_mode_does_not_require_profile_inputs(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        payload = summary.get_json()
-        nodes = payload.get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for input requirement test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
 
         set_profiles = self.client.post(
             "/api/nodes/node-configs",
@@ -1257,13 +1212,7 @@ check(document.getElementById("provision-status").textContent.includes("finished
         self.assertNotIn("Connect target source: callback", text)
 
     def test_nodes_telegraf_test_uses_current_profile_inputs(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        nodes = summary.get_json().get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for telegraf test endpoint")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
 
         with patch_in("_telegraf_influx_dummy_check",
             return_value={"ok": True, "checks": [{"name": "health", "ok": True}]},
@@ -1293,13 +1242,7 @@ check(document.getElementById("provision-status").textContent.includes("finished
         self.assertEqual(called_inputs.get("influx_bucket"), "telegraf")
 
     def test_nodes_telegraf_test_reports_missing_inputs(self) -> None:
-        summary = self.client.get("/api/nodes/summary")
-        self.assertEqual(summary.status_code, 200)
-        nodes = summary.get_json().get("nodes") or []
-        if not nodes:
-            self.skipTest("No active nodes in inventory for telegraf validation test")
-
-        node_name = nodes[0]["name"]
+        node_name = self._add_provisioning_fixture_node()
         response = self.client.post(
             "/api/nodes/telegraf/test",
             json={

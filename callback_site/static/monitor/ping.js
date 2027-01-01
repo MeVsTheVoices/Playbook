@@ -29,7 +29,13 @@ function resetPingButton(button) {
     clearTimeout(pendingTimer);
     pingResetTimers.delete(button);
   }
-  button.disabled = false;
+  const selector = {
+    "summary-run-ping": monitorPingNodeSelectEl,
+    "monitor-run-ping": monitorNodeSelectEl,
+    "monitor-run-check": monitorNodeSelectEl,
+    "pull-cert": certNodeEl,
+  }[button.id];
+  button.disabled = Boolean(selector && !selector.value);
   setPingVisualState(button, "", button.dataset.defaultLabel || "Simple Ping");
 }
 

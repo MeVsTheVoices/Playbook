@@ -70,7 +70,7 @@ def register_auth_routes(app: Any) -> None:
             return redirect(url_for("auth_login"))
         logger.info("Playbook account %r created", username)
         admin_auth.start_session(account)
-        return redirect("/")
+        return redirect(url_for("pages.welcome", first_run=1))
 
     @app.route("/login", methods=["GET", "POST"])
     def auth_login() -> Any:

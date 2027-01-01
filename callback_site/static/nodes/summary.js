@@ -1,10 +1,10 @@
 async function fetchNodeState() {
   const sotRes = await fetch("/api/state/source-of-truth");
   const sotData = await sotRes.json();
-  if (!sotRes.ok || !sotData.ok) {
-    return null;
+  if (!sotRes.ok || !sotData.ok || !Array.isArray(sotData.state?.nodes)) {
+    throw new Error(sotData.error || "Node state unavailable.");
   }
-  return sotData.state || {};
+  return sotData.state;
 }
 
 // Keeps reachability already measured for a node unless its address changed underneath it.
@@ -32,9 +32,11 @@ function applyNodeState(state) {
 }
 
 async function loadSummary() {
-  const state = await fetchNodeState();
-  if (!state) {
-    monitorStatus.textContent = "Failed to load node summary.";
+  let state;
+  try {
+    state = await fetchNodeState();
+  } catch (error) {
+    monitorStatus.textContent = `Failed to load node summary: ${error.message}`;
     return;
   }
 
@@ -69,7 +71,6 @@ async function loadSummary() {
 async function syncNodes() {
   try {
     const state = await fetchNodeState();
-    if (!state) return;
     applyNodeState(state);
     await loadBootLogHosts();
     renderManualNodeSelector();
@@ -92,14 +93,17 @@ async function refreshMonitor(sendWebhook) {
   monitorStatus.textContent = sendWebhook ? "Refreshing and sending webhook..." : "Refreshing monitoring...";
   await syncNodes();
   renderRows();
-  const res = await fetch("/api/nodes/monitor", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ send_webhook: sendWebhook }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    monitorStatus.textContent = "Failed to refresh monitor.";
+  let data;
+  try {
+    const res = await fetch("/api/nodes/monitor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ send_webhook: sendWebhook }),
+    });
+    data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  } catch (error) {
+    monitorStatus.textContent = `Failed to refresh monitor: ${error.message}`;
     return;
   }
 

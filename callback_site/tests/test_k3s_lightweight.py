@@ -372,6 +372,12 @@ class LightweightUiAndSpecTests(BaseCallbackSiteTest):
 
     def test_node_ops_page_data_path_carries_the_module_specs(self) -> None:
         # The page builds its module forms from /api/state/source-of-truth, not /api/nodes/profiles.
+        name = "k3s-spec-test"
+        added = self.client.post("/api/nodes/manual-nodes", json={"name": name, "certificate": "test-cert"})
+        self.assertEqual(added.status_code, 200, added.get_json())
+        self.addCleanup(self.client.delete, f"/api/nodes/manual-nodes/{name}")
+        selected = self.client.post("/api/nodes/node-configs", json={"node": name, "profile_ids": ["kubernetes"]})
+        self.assertEqual(selected.status_code, 200, selected.get_json())
         state = self.client.get("/api/state/source-of-truth").get_json()["state"]
         kube = next(p for p in state["profiles"] if p["id"] == "kubernetes")
         specs = {s["id"]: s for s in kube["input_specs"]}
@@ -379,13 +385,12 @@ class LightweightUiAndSpecTests(BaseCallbackSiteTest):
         self.assertEqual(specs["node_role"]["options_by_group"]["rpi5_active"], ["worker", "control-plane", "utility"])
         self.assertEqual(specs["node_role"]["options_by_group"]["rpi4_active"], ["worker", "control-plane", "utility"])
         self.assertEqual(specs["k3s_taint"]["only_roles"], ["worker", "light-worker", "control-plane"])
-        self.assertEqual(kube["groups"], ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active"])
+        self.assertCountEqual(kube["groups"], ["rpi5_active", "rpi4_active", "rpi_3bplus_active", "linux_x64_active", "manual"])
         for profile in state["profiles"]:
             self.assertIn("input_specs", profile, profile["id"])
-        node_records = state["nodes"]
-        for record in node_records:
-            for how in record.get("provision_how", []):
-                self.assertNotIn("input_specs", how, "per-node records must stay lean")
+        record = next(node for node in state["nodes"] if node["name"] == name)
+        self.assertEqual([how["id"] for how in record["provision_how"]], ["kubernetes"])
+        self.assertNotIn("input_specs", record["provision_how"][0], "per-node records must stay lean")
 
     def test_nodes_page_parses_string_defaults_instead_of_treating_false_as_true(self) -> None:
         html = self.page_text(self.client.get("/nodes"))

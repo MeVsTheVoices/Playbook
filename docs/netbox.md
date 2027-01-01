@@ -492,12 +492,60 @@ links from `NETBOX_PUBLIC_URL`. Playbook does not depend on NetBox to start: if
 NetBox is down, only the lookup reports that it cannot reach it. A
 `NETBOX_API_TOKEN` set in `.env` overrides the bootstrapped token file.
 
-The bundled NetBox image includes **Topology Views** (Plugins → Topology) and
-the existing QR-code plugin. Topology Views 5.0.3 is pinned for NetBox 4.7.8;
-it displays connections modeled with cables in NetBox. Its static images,
+The bundled NetBox image includes **Topology Views** 5.0.3 (Plugins → Topology),
+**NetBox Inventory** 2.7.2 for hardware asset tracking, and **NetBox Labels**
+0.5.2 for single and bulk label printing, all pinned for NetBox 4.7.8.
+Topology Views displays connections modeled with cables in NetBox. Its static images,
 JavaScript and styles are included in the image. In Topology's individual
 options, enable **Show Cables** and select **Device Name** under node labels
 to make the connections and device names visible.
+
+### Hardware inventory
+
+[NetBox Inventory](https://github.com/ArnesSI/netbox-inventory) adds an
+**Inventory** menu for assets, purchases, storage locations and audits.
+Assets are separate from NetBox devices and inventory items: installing the
+plugin does not create, import or link any. Create assets after reviewing
+their identities and link them to the matching hardware when known. Linking
+or unlinking an asset may change its status.
+
+Copying asset serial numbers and asset tags onto linked hardware is turned
+off in `deployments/netbox/plugins.py`, so linking an asset never overwrites
+identifiers already on the device. Enable it only after reviewing the
+plugin's documented overwrite and unlink behavior.
+
+### Labels
+
+The [NetBox Labels](https://github.com/N34AY/netbox-labels) plugin prints from
+supported object pages and, with the list-page **Bulk print labels** button,
+onto sheets or supported label printers. It includes a visual template editor.
+Its QR and printer libraries run locally. Direct USB or Bluetooth printing
+needs a compatible printer and a Chromium-based browser; browser printing uses
+the printer of the computer running the browser. Template authors can supply
+HTML and JavaScript, so grant template editing only to trusted administrators.
+The print buttons do not cover Inventory assets yet; device, cable, module and
+inventory item labels work.
+
+Add Playbook's two templates once, as your NetBox user (existing templates with
+the same slug are left alone, so designer edits win):
+
+```sh
+scripts/netbox.sh label-templates --owner <your NetBox username>
+```
+
+- **Asset label (50 x 25 mm)**, for every object type: a QR link to the
+  record, the name, the asset tag (or the object type and record ID when there
+  is none; it never assigns tags), the serial, and `INV #` with the linked
+  Inventory asset's record ID.
+- **Niimbot D110 Label (40x12mm)**, for devices, cables, modules and inventory
+  items: a QR link, the object type, the name (the model for modules, with
+  `INV #` telling identical units apart) and the linked `INV #`. Names are
+  1.5 mm high to fit; very small text may be hard to read on some stock.
+
+`INV #` is a record ID, not an asset tag, and stays blank for unlinked objects.
+Scanning a QR code opens the record, so the phone needs to reach
+`NETBOX_PUBLIC_URL` and sign in. Test the printer, label stock, scaling and QR
+readability with one label before printing in bulk.
 
 ### Where NetBox listens
 
@@ -591,6 +639,11 @@ them with `docker compose up -d --no-build --wait netbox netbox-worker netbox-sy
 directory with the NetBox overlay in `COMPOSE_FILE`.
 NetBox applies migrations on start. Follow NetBox's release notes and do not
 skip major versions.
+The Inventory and Labels plugins add their own tables and seed data. Back up
+before adding or upgrading plugins: going back to an older image disables a
+plugin but leaves its tables behind. Images built before the Labels plugin
+carried `netbox-qrcode` as `playbook-netbox-topology`; build `netbox` and
+`netbox-worker` once to switch to `playbook-netbox-inventory`.
 
 ## Disable or remove
 
